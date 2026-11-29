@@ -125,6 +125,8 @@ npm.cmd run build
 
 ### 7. Démarrer les workers Docker locaux (mode recommandé)
 
+Le [cache des catalogues](<documentation et recherche/asynchrone.md>) partage le volume Herd/Docker. Activez les nouveaux TTL après la [sonde de cohérence](<documentation et recherche/Verification-Cache-Windows-Docker.md>).
+
 Voir [Workers Docker locaux](<documentation et recherche/Workers-Docker-Locaux.md>) pour la construction locale de l’image, le `.env`, les droits MySQL et les contrôles. Après activation de `AYDRA_LOCAL_WORKERS=docker`, `php artisan serve` ou `composer dev` démarre les trois workers et le Scheduler. Ne pas démarrer les anciennes tâches Windows ni un deuxième Scheduler.
 
 #### Ancien mode Windows (uniquement si Docker non activé)

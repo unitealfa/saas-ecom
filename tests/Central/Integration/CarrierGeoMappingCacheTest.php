@@ -19,6 +19,11 @@ use Tests\TestCase;
 pest()->extend(TestCase::class);
 
 beforeEach(function (): void {
+    config([
+        'central.reference_cache.deployment' => 'test-'.bin2hex(random_bytes(12)),
+        'central.reference_cache.validated' => true,
+        'central.reference_cache.direct_reads' => false,
+    ]);
     $this->artisan('migrate', ['--no-interaction' => true])->assertSuccessful();
     $this->seed([CountrySeeder::class, AuthorizationSeeder::class]);
 });

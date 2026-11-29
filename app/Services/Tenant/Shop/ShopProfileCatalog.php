@@ -4,6 +4,7 @@ namespace App\Services\Tenant\Shop;
 
 use App\Models\Central\Tenants\Tenant;
 use App\Models\Tenant\Shop\Shop;
+use App\Services\ReferenceCacheGeneration;
 use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
@@ -17,15 +18,15 @@ class ShopProfileCatalog
     /** @return array<string, mixed> */
     public function publicProfile(): array
     {
-        $this->assertTenant();
-        $shop = new Shop;
-        if ($shop->getConnection()->transactionLevel() > 0) {
-            return $this->read();
-        }
-        $cache = Cache::store('file');
-        $version = (string) $cache->get($this->versionKey(), 'initial');
+        $tenant = $this->assertTenant();
+        $read = $this->read(...);
 
-        return $cache->remember($this->dataKey($version), self::TTL_SECONDS, fn (): array => $this->read());
+        return ReferenceCacheGeneration::catalog((new Shop)->getConnection(), 'shop-profile', 'public', $read, function () use ($read): array {
+            $cache = Cache::store('file');
+            $version = (string) $cache->get($this->versionKey(), 'initial');
+
+            return $cache->remember($this->dataKey($version), self::TTL_SECONDS, $read);
+        }, $tenant->uuid);
     }
 
     public function invalidate(): void

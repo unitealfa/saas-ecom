@@ -6,6 +6,7 @@ use App\Enums\Central\Features\ValueTypeEnum;
 use App\Models\Central\Features\Feature;
 use App\Models\Central\Plans\Plan;
 use App\Models\Central\Plans\PlanFeature;
+use App\Services\ReferenceCacheGeneration;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
@@ -29,19 +30,14 @@ class PublicPlanCatalog
     {
         abort_if(tenancy()->initialized, 403);
 
-        // Ne pas utiliser le cache pendant une transaction.
-        if ((new Plan)->getConnection()->transactionLevel() > 0) {
-            return $this->rows();
-        }
+        $read = $this->rows(...);
 
-        $store = Cache::store('file');
-        $version = $store->get($this->versionKey(), 'initial');
+        return ReferenceCacheGeneration::catalog((new Plan)->getConnection(), 'plans', 'available', $read, function () use ($read): array {
+            $store = Cache::store('file');
+            $version = $store->get($this->versionKey(), 'initial');
 
-        return $store->remember(
-            $this->entryKey($version),
-            self::TTL,
-            fn (): array => $this->rows()
-        );
+            return $store->remember($this->entryKey($version), self::TTL, $read);
+        });
     }
 
     /** Invalide le cache après modification du catalogue. */

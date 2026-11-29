@@ -40,3 +40,86 @@ Tests Laravel non exécutés lors de la livraison. Vérifier les suites `Provisi
 ## État local au 25 novembre 2026
 
 Le journal PowerShell fourni confirme 18 fichiers modifiés, 19 créés, 33 contrôles PHP 8.5.12 réussis et 37 cibles déjà appliquées au second passage. Les tests Laravel ont été bloqués à la découverte par `Pest\Exceptions\TestCaseAlreadyInUse` dans `TenantAccountMailEventsTest.php` : `tests/Pest.php` associe déjà le dossier Tenant à `Tests\TestCase`. Retirer uniquement la déclaration locale redondante `pest()->extend(TestCase::class);` dans ce nouveau test, puis relancer les tests sur une base locale isolée. Aucun résultat métier positif n’est établi par ce journal.
+
+
+## Vérification de l’adresse e-mail centrale
+
+En mode `QUEUE_ACCOUNT_MAIL_CONNECTION=database`, la demande est chiffrée et confiée à la file `default`. Le traitement ignore les demandes expirées et les adresses remplacées. Une erreur SMTP au résultat incertain ne provoque pas de nouvel envoi automatique. En mode `sync`, le comportement existant est conservé.
+
+La validation Windows/Docker et les mesures des catalogues sont consignées dans le suivi.
+
+## Cache des sept catalogues
+
+Sans identifiant ou validation, les catalogues lisent directement MySQL. Définir
+`AYDRA_REFERENCE_CACHE_DEPLOYMENT` avec un identifiant non secret, unique pour
+chaque déploiement MySQL, identique dans Herd et Docker pour la même base. Tant
+que `AYDRA_REFERENCE_CACHE_VALIDATED=false`, les catalogues configurés lisent
+MySQL directement. `AYDRA_REFERENCE_CACHE_DIRECT_READS=true` force aussi cette
+lecture.
+
+Après validation, les six catalogues centraux disposent de 2 592 000 secondes
+et le profil boutique de 86 400 secondes. Le répertoire dédié
+`storage/framework/cache/aydra-catalogs-v1` isole la base, le catalogue,
+la version et, pour le profil, l’UUID boutique. Spatie conserve son cache.
+Redis reste écarté. Les mesures du 29 novembre sont consignées dans Suivi-Developpement-Aydra.md.
+
+La connexion MySQL Laravel marque les écritures avant exécution. Ce point
+commun couvre Eloquent, Query Builder, imports et seeders utilisant cette
+connexion. Le commit ou rollback externe libère le marqueur et change la
+génération. Les écritures de pays touchent aussi la géographie. Zones et
+transporteurs invalident les projections de livraison concernées. Les offres
+dépendent des plans, liaisons et fonctionnalités. Le profil dépend de shop,
+shop_addresses et des métadonnées des médias de sa boutique.
+
+Une lecture chaude compare les métadonnées avant et après la lecture du fichier. Le verrou d’écriture reste utilisé pour publier une reconstruction, faire tourner une génération ou nettoyer. Un remplissage commencé sous une génération remplacée est rejeté. Un
+marqueur abandonné impose la lecture MySQL. Si l’enregistrement du marqueur
+échoue, l’écriture concernée est suspendue pour éviter un cache périmé.
+
+Avant un SQL externe, du PDO direct ou une désactivation temporaire, suspendre
+les écritures, désactiver le cache validé sur tous les processus et les
+redémarrer proprement. Reprendre les écritures seulement après la bascule.
+Pour réactiver, choisir un nouvel identifiant commun. Appliquer la même
+procédure après incident. Ne jamais retirer un marqueur selon son âge.
+Avant un rollback du code, suspendre les écritures et invalider les sept
+caches historiques avant de les resservir.
+
+Le planificateur lance `aydra:prune-reference-cache` quotidiennement.
+`aydra:prune-reference-cache --dry-run` compte les entrées expirées,
+supplantées et les fichiers temporaires abandonnés. Un temporaire n'est
+supprimé que sous le même verrou que sa publication, avec des métadonnées
+valides et aucun écrivain enregistré. Les métadonnées et les verrous restent en place.
+
+Après une interruption, les lectures reviennent à MySQL. La [procédure de récupération hors ligne](<Verification-Cache-Windows-Docker.md#récupération-administrative>) couvre les verrous et marqueurs abandonnés. Après une période sans invalidations, activer le cache sur un identifiant inédit commun à Herd et Docker.
+
+### Validation SMTP de bout en bout
+
+Effectuer ce contrôle uniquement avec une boîte de test contrôlée et explicitement autorisée. La réception SMTP réelle reste à vérifier.
+
+1. Dans une copie de test, utiliser une base MySQL locale dédiée et vide (`aydra_test_smtp`) et un compte MySQL limité à cette base. Configurer `DB_CONNECTION=mysql`, `DB_HOST=127.0.0.1`, `DB_DATABASE=aydra_test_smtp`, `DB_URL=null`, `APP_URL=http://aydra.localhost:8010`, `SAAS_BASE_DOMAIN=aydra.localhost`, `SESSION_COOKIE=aydra_smtp_test`, `SESSION_CONNECTION=mysql`, `QUEUE_ACCOUNT_MAIL_CONNECTION=database`, `DB_QUEUE_CONNECTION=mysql`, `DB_QUEUE=default`, `DB_QUEUE_TABLE=jobs` et `DB_QUEUE_RETRY_AFTER=90`. Configurer aussi une clé applicative propre à la copie et le transport autorisé (`MAIL_MAILER=smtp`, relais, port, identifiants et expéditeur). Garder le planificateur et les autres workers de la copie arrêtés.
+2. Dans la copie, contrôler d'abord les deux bases affichées, le mode `database`, la file `default`, le transport `smtp` et l'URL de test. Exécuter les commandes d'écriture uniquement si les deux connexions désignent `aydra_test_smtp`.
+
+   ```powershell
+   $aydraPhp = 'C:/Users/habou/.config/herd/bin/php85/php.exe'
+   $probe = @'
+   dump(DB::connection()->getDatabaseName(), DB::connection(config('queue.connections.database.connection'))->getDatabaseName(), config('queue.account_mail_connection'), config('queue.connections.database.queue'), config('mail.default'), config('app.url'));
+   '@
+   & $aydraPhp artisan tinker --no-interaction --execute $probe
+   & $aydraPhp artisan migrate --no-interaction
+   & $aydraPhp artisan db:seed --class='Database\Seeders\Central\CountrySeeder' --no-interaction
+   & $aydraPhp artisan db:seed --class='Database\Seeders\Central\FreePlanSeeder' --no-interaction
+   & $aydraPhp artisan serve --host=127.0.0.1 --port=8010 --no-interaction
+   ```
+
+3. En navigation privée, inscrire le commerçant fictif sur `http://aydra.localhost:8010/register` avec la boîte autorisée, puis se connecter. L'inscription demande déjà la vérification. Renvoyer seulement si aucun job n'a été créé. Dans un second terminal de la même copie, vérifier qu'il y a un seul job et que la commande du listener se déchiffre avec la clé de la copie. Le contrôle affiche seulement un booléen.
+
+   ```powershell
+   $aydraPhp = 'C:/Users/habou/.config/herd/bin/php85/php.exe'
+   $probe = @'
+   $p = json_decode(DB::table('jobs')->where('queue', 'default')->sole()->payload, true, flags: JSON_THROW_ON_ERROR); dump(str_contains($p['displayName'], 'SendAccountVerification') && str_starts_with(decrypt($p['data']['command']), 'O:'));
+   '@
+   & $aydraPhp artisan tinker --no-interaction --execute $probe
+   & $aydraPhp artisan queue:work database --queue=default --once --tries=3 --timeout=60 --no-interaction
+   & $aydraPhp artisan queue:failed --no-interaction
+   ```
+
+4. Vérifier l'acceptation dans les traces du relais SMTP puis la réception dans la boîte. Dans la session du compte fictif, ouvrir le lien avant expiration et vérifier que l'adresse devient vérifiée, puis que le compte attend toujours l'approbation administrative. Pour vérifier l'expiration sur un compte encore non vérifié, faire un second essai avec une autre boîte explicitement autorisée et attendre l'heure du paramètre `expires` avant le premier clic. Le lien doit être refusé et l'adresse doit rester non vérifiée. Ne reporter aucun lien signé ni secret SMTP.

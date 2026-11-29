@@ -3,18 +3,20 @@
 namespace App\Providers;
 
 use App\Events\Central\Auth\AccountInvitationRequested;
+use App\Events\Central\Auth\AccountVerificationRequested;
 use App\Events\Central\Auth\StaffInvitationResent;
+use App\Events\Tenant\Auth\EmployeePasswordResetRequested;
+use App\Events\Tenant\Users\EmployeeEmailConfirmationRequested;
 use App\Events\Tenant\Users\TeamInvitationMailRequested;
 use App\Events\Tenant\Users\TeamInvitationMailResent;
 use App\Events\Tenant\Users\WelcomeEmployeeMailRequested;
-use App\Events\Tenant\Users\EmployeeEmailConfirmationRequested;
-use App\Events\Tenant\Auth\EmployeePasswordResetRequested;
+use App\Http\Middleware\Central\Auth\EnsureActiveCentralAccount;
 use App\Listeners\Central\Auth\SendAccountInvitation;
+use App\Listeners\Central\Auth\SendAccountVerification;
+use App\Listeners\Tenant\Auth\SendEmployeePasswordReset;
+use App\Listeners\Tenant\Users\SendEmployeeEmailConfirmation;
 use App\Listeners\Tenant\Users\SendTeamInvitation;
 use App\Listeners\Tenant\Users\SendWelcomeEmployee;
-use App\Listeners\Tenant\Users\SendEmployeeEmailConfirmation;
-use App\Listeners\Tenant\Auth\SendEmployeePasswordReset;
-use App\Http\Middleware\Central\Auth\EnsureActiveCentralAccount;
 use App\Models\Central\Audit\Activity;
 use App\Models\Central\Billing\BillingRule;
 use App\Models\Central\Billing\BillingSequence;
@@ -47,10 +49,10 @@ use App\Models\Tenant\Audit\Activity as TenantActivity;
 use App\Models\Tenant\Media\Media as TenantMedia;
 use App\Models\Tenant\Permissions\Permission as TenantPermission;
 use App\Models\Tenant\Roles\Role as TenantRole;
-use App\Models\Tenant\Users\TeamInvitation as TenantTeamInvitation;
 use App\Models\Tenant\Shop\Shop;
 use App\Models\Tenant\Shop\ShopAddress;
 use App\Models\Tenant\Shop\ShopSocialLink;
+use App\Models\Tenant\Users\TeamInvitation as TenantTeamInvitation;
 use App\Models\Tenant\Users\User as ShopUser;
 use App\Models\User;
 use App\Policies\Central\ActivityPolicy;
@@ -78,17 +80,19 @@ use App\Policies\Central\SubscriptionRequestPolicy;
 use App\Policies\Central\TenantPolicy;
 use App\Policies\Central\TenantSchemaDeploymentPolicy;
 use App\Policies\Central\UserPolicy;
+use App\Policies\Tenant\PermissionPolicy as TenantPermissionPolicy;
+use App\Policies\Tenant\RolePolicy as TenantRolePolicy;
 use App\Policies\Tenant\ShopAddressPolicy;
 use App\Policies\Tenant\ShopPolicy;
 use App\Policies\Tenant\ShopSocialLinkPolicy;
-use App\Policies\Tenant\RolePolicy as TenantRolePolicy;
-use App\Policies\Tenant\PermissionPolicy as TenantPermissionPolicy;
-use App\Policies\Tenant\UserPolicy as TenantUserPolicy;
 use App\Policies\Tenant\TeamInvitationPolicy as TenantTeamInvitationPolicy;
+use App\Policies\Tenant\UserPolicy as TenantUserPolicy;
 use App\Services\Central\Subscriptions\DefaultSubscription;
 use App\Services\Central\Tenants\TenantStatusService;
+use App\Services\ReferenceCacheMySqlConnection;
 use App\Services\SchemaBlueprint;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Date;
@@ -140,6 +144,7 @@ class AppServiceProvider extends ServiceProvider
 
     public function register(): void
     {
+        Connection::resolverFor('mysql', static fn ($pdo, $database, $prefix, array $config): ReferenceCacheMySqlConnection => new ReferenceCacheMySqlConnection($pdo, $database, $prefix, $config));
         $this->app->bind(Blueprint::class, SchemaBlueprint::class);
     }
 
@@ -149,6 +154,7 @@ class AppServiceProvider extends ServiceProvider
         $this->registerPolicies();
         Event::listen(DefaultSubscription::EFFECTIVE_CHANGED, [TenantStatusService::class, 'applySubscriptionQuota']);
         Event::listen(AccountInvitationRequested::class, [SendAccountInvitation::class, 'send']);
+        Event::listen(AccountVerificationRequested::class, [SendAccountVerification::class, 'send']);
         Event::listen(StaffInvitationResent::class, [SendAccountInvitation::class, 'send']);
         Event::listen(TeamInvitationMailRequested::class, [SendTeamInvitation::class, 'send']);
         Event::listen(TeamInvitationMailResent::class, [SendTeamInvitation::class, 'send']);

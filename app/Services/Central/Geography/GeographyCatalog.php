@@ -4,6 +4,7 @@ namespace App\Services\Central\Geography;
 
 use App\Enums\Central\Geography\GeoZoneTypeEnum;
 use App\Models\Central\Geography\GeographicArea;
+use App\Services\ReferenceCacheGeneration;
 use Closure;
 use Illuminate\Cache\CacheManager;
 use Illuminate\Cache\Repository;
@@ -101,14 +102,11 @@ class GeographyCatalog
      */
     private function remember(string $key, Closure $read): array
     {
-        // Dans une transaction, on lit toujours la base : le cache n'a pas encore vu les écritures en cours.
-        if ($this->connection()->transactionLevel() > 0) {
-            return $read();
-        }
+        return ReferenceCacheGeneration::catalog($this->connection(), 'geography', $key, $read, function () use ($read, $key): array {
+            $store = $this->store();
 
-        $store = $this->store();
-
-        return $store->remember($store->get('version', 'initial').':'.$key, self::TTL, $read);
+            return $store->remember($store->get('version', 'initial').':'.$key, self::TTL, $read);
+        });
     }
 
     /** Un cache fichier par base de données, pour ne jamais mélanger deux environnements. */
