@@ -13,6 +13,7 @@ use App\Services\Central\Tenants\TenantDeploymentService;
 use App\Services\Central\Tenants\TenantProvisioner;
 use App\Services\Central\Tenants\TenantSchemaVersions;
 use Database\Seeders\Central\AuthorizationSeeder;
+use Database\Seeders\Central\FreePlanSeeder;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -24,12 +25,15 @@ pest()->extend(TestCase::class);
 
 test('a real queued migration recovers from failure without losing its history or crossing databases', function (): void {
     $this->artisan('migrate', ['--no-interaction' => true])->assertSuccessful();
-    $this->seed(AuthorizationSeeder::class);
+    $this->seed([AuthorizationSeeder::class, FreePlanSeeder::class]);
     $admin = User::factory()->create();
     $admin->assignRole(Role::findByName('root', 'central'));
     $owner = User::factory()->create(['legal_profile_version' => 1, 'legal_verification_status' => VerificationStatusEnum::VERIFIED,
         'legal_verified_at' => now(), 'legal_verified_by_id' => $admin->id]);
     $database = null;
+    $fixtureDirectory = sys_get_temp_dir().DIRECTORY_SEPARATOR.'aydra-migration-'.Str::uuid();
+    $fixtureVersion = '2099_01_01_000000_add_deployment_probe_to_shop_table';
+    $fixture = $fixtureDirectory.DIRECTORY_SEPARATOR.$fixtureVersion.'.php';
     try {
         $this->actingAs($admin, 'central')->post(route('central.users.tenants.store', $owner), [
             'shop_name' => 'Deployment integration', 'slug' => 'deployment-integration', 'creation_key' => (string) Str::uuid(),
@@ -41,11 +45,15 @@ test('a real queued migration recovers from failure without losing its history o
         expect(TenantSchemaDeployment::where('tenant_id', $tenant->id)->firstOrFail()->status)->toBe(StatusEnum::SUCCEEDED);
         $tenant->run(fn () => expect(Schema::hasColumn('shop', 'deployment_probe'))->toBeFalse());
 
-        app()->instance(TenantSchemaVersions::class, new class extends TenantSchemaVersions
+        expect(mkdir($fixtureDirectory))->toBeTrue();
+        expect(copy(base_path('tests/Fixtures/TenantMigrations/2026_10_26_192213_add_deployment_probe_to_shop_table.php'), $fixture))->toBeTrue();
+        app()->instance(TenantSchemaVersions::class, new class($fixture) extends TenantSchemaVersions
         {
+            public function __construct(private readonly string $fixture) {}
+
             public function files(): array
             {
-                return [...parent::files(), base_path('tests/Fixtures/TenantMigrations/2026_10_26_192213_add_deployment_probe_to_shop_table.php')];
+                return [...parent::files(), $this->fixture];
             }
         });
         $service = app(TenantDeploymentService::class);
@@ -99,7 +107,7 @@ test('a real queued migration recovers from failure without losing its history o
         expect($retry->refresh()->status)->toBe(StatusEnum::SUCCEEDED);
         expect($migration->refresh()->status)->toBe(StatusEnum::FAILED);
         expect($tenant->refresh()->status)->toBe(TenantStatus::ACTIVE);
-        expect($tenant->schema_version)->toBe('2026_10_26_192213_add_deployment_probe_to_shop_table');
+        expect($tenant->schema_version)->toBe($fixtureVersion);
         expect(tenancy()->initialized)->toBeFalse();
         expect(DB::getDefaultConnection())->toBe(config('tenancy.database.central_connection'));
         expect(Schema::hasTable('shop'))->toBeFalse();
@@ -118,6 +126,12 @@ test('a real queued migration recovers from failure without losing its history o
         tenancy()->end();
         if ($database !== null) {
             TestCase::dropIsolatedMysqlDatabase($database);
+        }
+        if (is_file($fixture)) {
+            unlink($fixture);
+        }
+        if (is_dir($fixtureDirectory)) {
+            rmdir($fixtureDirectory);
         }
     }
 });

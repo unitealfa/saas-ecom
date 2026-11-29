@@ -3,6 +3,7 @@
 namespace App\Services\Central\Shipping;
 
 use App\Models\Central\Shipping\ShippingCarrier;
+use App\Services\ReferenceCacheGeneration;
 use Illuminate\Cache\CacheManager;
 use Illuminate\Cache\Repository;
 use Illuminate\Database\Connection;
@@ -25,14 +26,11 @@ class ShippingCarrierCatalog
             ->map(static fn (ShippingCarrier $carrier): array => $carrier->only(self::COLUMNS))
             ->all());
 
-        // Dans une transaction, on lit toujours la base : le cache n'a pas encore vu les écritures en cours.
-        if ($this->connection()->transactionLevel() > 0) {
-            return $read();
-        }
+        return ReferenceCacheGeneration::catalog($this->connection(), 'carriers', 'active', $read, function () use ($read): array {
+            $store = $this->store();
 
-        $store = $this->store();
-
-        return $store->remember($store->get('version', 'initial').':active', self::TTL, $read);
+            return $store->remember($store->get('version', 'initial').':'.'active', self::TTL, $read);
+        });
     }
 
     /** Change la version du cache : toutes les entrées existantes deviennent inaccessibles. */

@@ -2522,3 +2522,43 @@ Migration additive : 2026_11_16_171548_add_default_plan_and_effective_subscripti
 - Inclure toutes les boutiques précédemment mises hors quota, même après un changement manuel des priorités, sans les réactiver avant le choix. Ne pas confondre restrictions de quota et suspensions ou problèmes techniques.
 - Tout futur quota ajouté doit suivre cette logique.
 - Pour un paramètre numérique plafonné, appliquer directement le plafond de la nouvelle offre : par exemple une durée du panier de 25 jours devient 15 si le nouveau maximum est 15 ; une valeur inférieure reste inchangée. Ne pas demander de sélection pour ces paramètres. Les boutiques, rôles et membres restent soumis au choix du commerçant.
+
+## Validation locale des catalogues, 29 novembre 2026
+
+Les sept catalogues ont ete verifies sur le volume Windows/Docker. Les points
+relais ont utilise une base temporaire avec rollback et commit. Les six autres
+ont utilise des donnees locales en lecture seule. Une lecture chaude Docker
+ne fait aucune requete SQL apres remplissage Herd et retourne le meme contenu.
+TTL observe : 2 592 000 s pour le central, 86 400 s pour le profil boutique.
+
+| Catalogue | P50 final (ms) | P95 historique (ms) | P95 final (ms) | SQL a chaud |
+|---|---:|---:|---:|---:|
+| Pays | 1,075 | 1,592 | 1,722 | 0 |
+| Geographie | 3,835 | 4,168 | 5,509 | 0 |
+| Transporteurs | 0,721 | 0,785 | 1,163 | 0 |
+| Correspondances | 1,058 | 1,208 | 1,588 | 0 |
+| Offres | 0,875 | 1,348 | 1,244 | 0 |
+| Profil boutique | 0,821 | 1,048 | 1,214 | 0 |
+| Points relais | 1,075 | - | 1,671 | 0 sur la base temporaire |
+
+Mediane de trois series de 30 lectures de prechauffage et 300 lectures
+mesurees sur Herd. Le verrou exclusif par lecture chaude a ete remplace
+par deux lectures des metadonnees et une comparaison. La geographie reste plus lente. Le profilage attribue principalement cet ecart au decodage JSON de la projection. Sans echappement UTF-8, l entree testee passe de 335 a 287 Ko, et le decodage isole de 3,50 a 2,76 ms. Les valeurs finales ci-dessus ont ete mesurees pendant les verifications MySQL temporaires. Les sondes ont teste
+le verrou dans les deux sens, la mort d un processus et la reconstruction
+concurrente. Les quatre conteneurs sont sains et aucune tache n a echoue.
+
+### Comparaison HTTP finale
+
+Route historique `/reference/geography` via `127.0.0.1:80`, avec `Host: aydra.localhost`, `Accept: application/json` et `Connection: close`. Trente requêtes de préchauffage par niveau, puis trois séries de 300. Les 2 700 requêtes mesurées se sont terminées sans erreur. Valeurs finales médianes des séries.
+
+| Concurrence | P50 final (ms) | P95 initial → final (ms) | P99 final (ms) | Débit initial → final (req/s) |
+|---:|---:|---:|---:|---:|
+| 1 | 111,50 | 177,61 → 158,21 | 182,19 | 7,53 → 8,84 |
+| 10 | 219,23 | 690,54 → 374,31 | 419,14 | 18,89 → 41,57 |
+| 30 | 795,83 | 1 688,85 → 1 002,38 | 1 017,38 | 19,17 → 35,81 |
+
+La route utilise la liste paginée. Mesures Herd à chaud, hors charge du benchmark HTTP, sur les mêmes données. En P95, le cache partagé prend 0,723 ms contre 0,518 ms pour la liste et 4,047 ms contre 1,865 ms pour la projection complète des adresses (`shopAddressOptions`). La projection complète avait mesuré 5,509 ms pendant les vérifications MySQL. Les contenus sont identiques et les lectures à chaud font zéro requête SQL dans les deux modes. Le décodage de la projection et la vérification de la génération restent les coûts du chemin partagé. Le benchmark HTTP mesure le parcours complet.
+
+Revue des tests existants : offre par défaut ajoutée aux fixtures de provisionnement, version de migration temporaire postérieure aux migrations présentes, ordre vérifié des seeders aligné sur l'orchestrateur inchangé. Les deux scénarios de renvoi sont exécutés hors transaction englobante et gardent toutes leurs assertions. Aucun test déjà validé n'a été relancé pour cette revue.
+
+La réception SMTP réelle reste à vérifier selon [la procédure dédiée](asynchrone.md#validation-smtp-de-bout-en-bout). La restauration du code utilise le manifeste `20261129-094851-6fb9a61c`, après bascule coordonnée vers MySQL et arrêt des workers. Le script préserve `.env`.

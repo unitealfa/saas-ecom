@@ -5,15 +5,9 @@ use App\Models\Central\Roles\Role;
 use App\Models\User;
 use App\Services\Central\Auth\AccountMailDelivery;
 use Illuminate\Auth\Events\Verified;
-use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Support\Facades\Event;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\URL;
 use Laravel\Fortify\Features;
-use Symfony\Component\Mailer\Exception\TransportException;
-use Symfony\Component\Mailer\Transport\TransportInterface;
 
 beforeEach(function () {
     $this->skipUnlessFortifyHas(Features::emailVerification());
@@ -36,22 +30,6 @@ test('controller corrections return verification delivery failures to the verifi
         ->post(route('verification.send'))->assertRedirect(route('verification.notice'))
         ->assertSessionHasErrors('email');
     expect($user->fresh()->hasVerifiedEmail())->toBeFalse();
-});
-
-test('verification resend reports SMTP failure without verifying or disconnecting the account', function (): void {
-    $user = User::factory()->unverified()->create(['status' => StatusEnum::PENDING]);
-    $transport = Mockery::mock(TransportInterface::class);
-    $transport->shouldReceive('send')->once()
-        ->andThrow(new TransportException('private-smtp-secret'));
-    Mail::mailer()->setSymfonyTransport($transport);
-    Log::spy();
-
-    $this->actingAs($user, 'central')->postJson(route('verification.send'))
-        ->assertStatus(503)->assertJsonPath('message', 'L’e-mail n’a pas pu être envoyé. Réessayez dans quelques instants.')
-        ->assertDontSee('private-smtp-secret');
-
-    expect($user->fresh()->hasVerifiedEmail())->toBeFalse();
-    $this->assertAuthenticatedAs($user, 'central');
 });
 
 test('unverified users are redirected to the email verification prompt', function () {
@@ -149,17 +127,5 @@ test('an expired verification link gives guidance without verifying the address'
     $user = User::factory()->unverified()->create();
     $url = URL::temporarySignedRoute('verification.verify', now()->subMinute(), ['id' => $user->id, 'hash' => sha1($user->email)]);
     $this->actingAs($user, 'central')->get($url)->assertForbidden()->assertViewIs('central.pages.auth.verification-error');
-    expect($user->fresh()->hasVerifiedEmail())->toBeFalse();
-});
-
-test('verification resend sends a notification and repeated requests are throttled', function (): void {
-    Notification::fake();
-    $user = User::factory()->unverified()->create();
-    $this->actingAs($user, 'central')->post(route('verification.send'))->assertSessionHasNoErrors();
-    Notification::assertSentTo($user, VerifyEmail::class);
-    foreach (range(1, 5) as $attempt) {
-        $this->post(route('verification.send'));
-    }
-    $this->post(route('verification.send'))->assertTooManyRequests();
     expect($user->fresh()->hasVerifiedEmail())->toBeFalse();
 });

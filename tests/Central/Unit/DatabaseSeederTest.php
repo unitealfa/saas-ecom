@@ -1,12 +1,17 @@
 <?php
 
 use Database\Seeders\Central\AuthorizationSeeder;
+use Database\Seeders\Central\CartLifetimeFeatureSeeder;
 use Database\Seeders\Central\CountrySeeder;
+use Database\Seeders\Central\DomainQuotaFeatureSeeder;
 use Database\Seeders\Central\FreePlanSeeder;
 use Database\Seeders\Central\GeographicAreaSeeder;
 use Database\Seeders\Central\LocalAuthenticationSeeder;
 use Database\Seeders\Central\LocalDevelopmentSeeder;
+use Database\Seeders\Central\SamexGeoMappingSeeder;
+use Database\Seeders\Central\SamexShippingRateSeeder;
 use Database\Seeders\Central\ShippingCarrierSeeder;
+use Database\Seeders\Central\TenantTeamQuotaFeatureSeeder;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\TestCase;
 
@@ -44,9 +49,20 @@ test('the default seeder initializes authorization before demonstration accounts
 
     $seeder->run();
 
-    $expected = [CountrySeeder::class, ShippingCarrierSeeder::class, GeographicAreaSeeder::class, FreePlanSeeder::class, AuthorizationSeeder::class];
-    $expected[] = LocalDevelopmentSeeder::class;
-    $expected[] = LocalAuthenticationSeeder::class;
+    $expected = [
+        CountrySeeder::class,
+        ShippingCarrierSeeder::class,
+        GeographicAreaSeeder::class,
+        SamexGeoMappingSeeder::class,
+        SamexShippingRateSeeder::class,
+        FreePlanSeeder::class,
+        TenantTeamQuotaFeatureSeeder::class,
+        DomainQuotaFeatureSeeder::class,
+        CartLifetimeFeatureSeeder::class,
+        AuthorizationSeeder::class,
+        LocalDevelopmentSeeder::class,
+        LocalAuthenticationSeeder::class,
+    ];
 
     expect($seeder->calls)->toBe($expected);
 })->with([

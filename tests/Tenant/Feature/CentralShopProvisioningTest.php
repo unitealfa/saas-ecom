@@ -12,6 +12,7 @@ use App\Models\Tenant\Users\User as ShopUser;
 use App\Models\User;
 use App\Policies\Central\TenantPolicy;
 use Database\Seeders\Central\AuthorizationSeeder;
+use Database\Seeders\Central\FreePlanSeeder;
 use Illuminate\Database\Eloquent\MassAssignmentException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Artisan;
@@ -24,7 +25,7 @@ use Tests\TestCase;
 
 test('the durable central queue provisions two isolated MySQL shops with real owner links and retries safely', function (): void {
     Artisan::call('migrate', ['--force' => true, '--no-interaction' => true]);
-    $this->seed(AuthorizationSeeder::class);
+    $this->seed([AuthorizationSeeder::class, FreePlanSeeder::class]);
     $admin = User::factory()->create();
     $admin->assignRole(Role::findByName('root', 'central'));
     $owner = User::factory()->create(['legal_profile_version' => 1,

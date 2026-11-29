@@ -3,6 +3,7 @@
 namespace App\Services\Central\Shipping;
 
 use App\Models\Central\Shipping\PickupPoint;
+use App\Services\ReferenceCacheGeneration;
 use Illuminate\Cache\CacheManager;
 use Illuminate\Cache\Repository;
 use Illuminate\Database\Connection;
@@ -35,14 +36,11 @@ class PickupPointCatalog
             ];
         };
 
-        // Dans une transaction, on lit toujours la base : le cache n'a pas encore vu les écritures en cours.
-        if ($this->connection()->transactionLevel() > 0) {
-            return $read();
-        }
+        return ReferenceCacheGeneration::catalog($this->connection(), 'pickup-points', $uuid, $read, function () use ($read, $uuid): array {
+            $store = $this->store();
 
-        $store = $this->store();
-
-        return $store->remember($store->get('version', 'initial').':'.$uuid, self::TTL, $read);
+            return $store->remember($store->get('version', 'initial').':'.$uuid, self::TTL, $read);
+        });
     }
 
     /** Change la version du cache : toutes les entrées existantes deviennent inaccessibles. */

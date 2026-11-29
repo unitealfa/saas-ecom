@@ -3,6 +3,7 @@
 namespace App\Services\Central\Countries;
 
 use App\Models\Central\Countries\Country;
+use App\Services\ReferenceCacheGeneration;
 use Illuminate\Cache\CacheManager;
 use Illuminate\Cache\Repository;
 use Illuminate\Database\Connection;
@@ -73,20 +74,16 @@ class CountryCatalog
     /** @return Collection<int, Country> */
     private function all(): Collection
     {
-        if ($this->connection()->transactionLevel() > 0) {
-            return $this->fromDatabase();
-        }
+        $read = fn (): array => $this->fromDatabase()
+            ->map(fn (Country $country): array => $country->getAttributes())
+            ->all();
 
-        $store = $this->store();
-        $version = $store->get(self::VERSION_KEY, self::INITIAL_VERSION);
+        $rows = ReferenceCacheGeneration::catalog($this->connection(), 'countries', 'all', $read, function () use ($read): array {
+            $store = $this->store();
+            $version = $store->get(self::VERSION_KEY, self::INITIAL_VERSION);
 
-        $rows = $store->remember(
-            self::ROWS_PREFIX.$version,
-            self::TTL_SECONDS,
-            fn (): array => $this->fromDatabase()
-                ->map(fn (Country $country): array => $country->getAttributes())
-                ->all(),
-        );
+            return $store->remember(self::ROWS_PREFIX.$version, self::TTL_SECONDS, $read);
+        });
 
         return Country::hydrate($rows);
     }
@@ -106,7 +103,7 @@ class CountryCatalog
     {
         return $this->store ??= $this->cache->build([
             'driver' => 'file',
-            'path' => storage_path('framework/cache/central-reference/'.$this->connectionIdentity()),
+            'path' => base_path('storage/framework/cache/central-reference/'.$this->connectionIdentity()),
         ]);
     }
 

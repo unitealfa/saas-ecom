@@ -28,3 +28,5 @@ Contrôles attendus : check, status (4 services actifs), test de création d'une
 ## Correctif de préparation Composer
 
 Composer installe d'abord les paquets dans un répertoire temporaire Linux, puis les copie dans le volume dédié et génère l'autoloader depuis /app. Le volume est identifié aussi par le script d'installation et utilise nocopy, afin de ne jamais importer les dépendances Windows. Aucun ancien volume n'est supprimé. Les services exécutent la sonde avant leur commande et créent le marqueur de disponibilité. Ne pas effacer vendor Windows ni utiliser docker system prune pour ce dépannage.
+
+La vérification e-mail centrale utilise également account-mail avec la file database/default. Les sept catalogues partagent /app/storage avec Herd. Avant leur activation, suivre la [sonde et la procédure de bascule](<Verification-Cache-Windows-Docker.md>). Une bascule sûre suspend les écritures, redémarre les processus avec la même configuration et utilise un nouvel identifiant après incident ou repli.

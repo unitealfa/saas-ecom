@@ -5,7 +5,7 @@
         <flux:text>Ouvrez le message reçu à {{ auth('central')->user()->email }} et cliquez sur le lien de vérification. Vérifiez aussi vos courriers indésirables. Si le lien est expiré, demandez-en un nouveau ici.</flux:text>
         <flux:text>Après la vérification de votre e-mail, votre demande sera transmise à l’administration pour approbation. Vous pourrez ensuite configurer votre première boutique.</flux:text>
         @if (session('status') === 'verification-link-sent')
-            <flux:text role="status">Un nouvel e-mail de vérification a été envoyé.</flux:text>
+            <flux:text role="status">{{ config('queue.account_mail_connection', 'sync') === 'database' ? 'La demande d’envoi a été enregistrée.' : 'Un nouvel e-mail de vérification a été envoyé.' }}</flux:text>
         @endif
         @if (session('status') && session('status') !== 'verification-link-sent')
             <flux:callout>{{ session('status') }}</flux:callout>
