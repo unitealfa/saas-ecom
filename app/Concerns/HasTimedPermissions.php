@@ -223,6 +223,9 @@ trait HasTimedPermissions
             ? $this->roles->filter(fn ($role): bool => $role->pivot->assigned_at <= $now)
             : $this->roles()->wherePivot('assigned_at', '<=', $now)->get();
         foreach ($roles as $role) {
+            if ($this->getMorphClass() === 'shop_user' && $role->getAttribute('quota_disabled_at') !== null) {
+                continue;
+            }
             if ($role->getAttribute('is_super_admin')) {
                 return true;
             }

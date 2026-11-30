@@ -21,6 +21,6 @@ final class RolePolicy
     }
     public function assign(User $actor, Role $role): bool
     {
-        return TenantAccess::allows($actor, 'shop.roles.assign') && ! $role->is_super_admin;
+        return TenantAccess::allows($actor, 'shop.roles.assign') && ! $role->is_super_admin && $role->quota_disabled_at === null;
     }
 }

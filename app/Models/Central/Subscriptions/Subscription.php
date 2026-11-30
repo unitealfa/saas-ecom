@@ -135,12 +135,20 @@ class Subscription extends Model
     /** @param Builder<static> $query */
     public function scopeCurrentlyEffective(Builder $query): void
     {
-        $query->whereRaw('COALESCE(effective_starts_at, period_starts_at) <= ?', [now()])
-            ->where(fn (Builder $query) => $query->whereRaw('COALESCE(effective_ends_at, period_ends_at) IS NULL')
-                ->orWhereRaw('COALESCE(effective_ends_at, period_ends_at) > ?', [now()]))
-            ->where(fn (Builder $query) => $query->whereNull('ended_at')->orWhere('ended_at', '>', now()))
-            ->where(fn (Builder $query) => $query->where('status', '!=', StatusEnum::TRIAL)
-                ->orWhereNull('trial_ends_at')->orWhere('trial_ends_at', '>', now()));
+        $query->where(function (Builder $dates): void {
+            $dates->whereRaw('COALESCE(effective_starts_at, period_starts_at) <= ?', [now()])
+                ->where(fn (Builder $query) => $query->whereRaw('COALESCE(effective_ends_at, period_ends_at) IS NULL')
+                    ->orWhereRaw('COALESCE(effective_ends_at, period_ends_at) > ?', [now()]))
+                ->where(fn (Builder $query) => $query->whereNull('ended_at')->orWhere('ended_at', '>', now()))
+                ->where(fn (Builder $query) => $query->where('status', '!=', StatusEnum::TRIAL)
+                    ->orWhereNull('trial_ends_at')->orWhere('trial_ends_at', '>', now()));
+        })->orWhere(function (Builder $grace): void {
+            $grace->whereIn('status', [StatusEnum::ACTIVE, StatusEnum::TRIAL])
+                ->whereIn('subscriptions.id', function ($pending): void {
+                    $pending->select('source_subscription_id')->from('merchant_quota_choices')
+                        ->whereColumn('merchant_quota_choices.user_id', 'subscriptions.user_id');
+                });
+        });
     }
 
     /** @param Builder<static> $query */

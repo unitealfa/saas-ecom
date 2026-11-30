@@ -84,6 +84,9 @@ class SubscriptionTransitionService
             $next->forceFill(['effective_starts_at' => $start, 'effective_ends_at' => $end,
                 'transition_mode' => TransitionModeEnum::IMMEDIATE, 'replaces_subscription_id' => $previous?->id])->save();
             $this->activation->activatePaidSubscription($actor, $next, $due);
+            if ($next->status !== StatusEnum::ACTIVE) {
+                return;
+            }
             $this->notifications->activated($next);
             activity()->causedBy($actor)->performedOn($next)->event('subscription_scheduled_started_early')
                 ->withProperties(['previous_subscription_uuid' => $previous?->uuid,
@@ -134,6 +137,10 @@ class SubscriptionTransitionService
                     throw ValidationException::withMessages(['subscription' => 'Cet abonnement ne peut pas être désactivé.']);
                 }
                 $this->assertNoScheduled($current);
+                $plan = app(\App\Services\Central\Plans\FreePlanCatalog::class)->current();
+                if (app(QuotaChoices::class)->defer($current->owner, $current, $plan->id)) {
+                    return;
+                }
                 $endedAt = now();
                 $current->forceFill(['status' => StatusEnum::CANCELLED, 'ended_at' => $endedAt, 'auto_renew' => false])->save();
                 $this->defaults->ensure($current->owner, $actor);

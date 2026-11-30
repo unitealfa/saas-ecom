@@ -101,7 +101,6 @@ class PlanActivationService
                     ->orderBy('user_id')->lockForUpdate()->get();
                 foreach ($subscriptions as $subscription) {
                     $owner = User::whereKey($subscription->user_id)->lockForUpdate()->firstOrFail();
-                    $subscription->forceFill(['status' => StatusEnum::EXPIRED, 'ended_at' => now()])->save();
                     $this->subscriptions->ensure($owner, $actor);
                 }
                 $this->change($actor, $previous, false, $target->uuid);

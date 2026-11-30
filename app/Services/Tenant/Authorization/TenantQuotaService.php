@@ -56,7 +56,7 @@ final class TenantQuotaService
     public function assertCanCreateCustomRole(): void
     {
         $limit = $this->limit('team.custom_roles');
-        $used = Role::where('is_system', false)->where('is_protected', false)->count();
+        $used = Role::where('is_system', false)->where('is_protected', false)->where('is_super_admin', false)->whereNull('quota_disabled_at')->count();
         if ($limit !== null && $used >= $limit) {
             throw ValidationException::withMessages(['quota' => "Limite de l’offre atteinte : {$limit} profil(s) personnalisé(s) maximum."]);
         }
@@ -67,10 +67,10 @@ final class TenantQuotaService
     {
         $limit = $this->limit('team.members');
         $email = mb_strtolower(trim($email));
-        $members = User::whereNull('central_user_uuid')->whereNull('deleted_at')
+        $members = User::whereNull('central_user_uuid')->whereNull('deleted_at')->whereNull('quota_disabled_at')
             ->where('membership_status', '<>', MembershipStatusEnum::REVOKED->value)
             ->pluck('email')->map(fn ($value) => mb_strtolower((string) $value))->unique();
-        $pending = TeamInvitation::whereNull('accepted_at')->whereNull('revoked_at')
+        $pending = TeamInvitation::whereNull('accepted_at')->whereNull('revoked_at')->whereNull('quota_disabled_at')
             ->where('expires_at', '>', now())->pluck('email')
             ->map(fn ($value) => mb_strtolower((string) $value))->unique();
         $seats = $members->merge($pending)->unique();
