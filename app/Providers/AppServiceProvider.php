@@ -182,6 +182,7 @@ class AppServiceProvider extends ServiceProvider
             'saas_sequence' => BillingSequence::class,
             'central_user' => User::class,
             'shop_user' => ShopUser::class,
+            'shop_category' => \App\Models\Tenant\Catalog\Category::class,
             'shop' => Shop::class,
             'shop_address' => ShopAddress::class,
             'shop_social_link' => ShopSocialLink::class,

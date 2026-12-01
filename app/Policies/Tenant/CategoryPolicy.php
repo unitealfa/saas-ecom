@@ -11,6 +11,13 @@ final class CategoryPolicy
     public function viewAny(User $actor): bool
     {
         return (TenantAccess::active($actor) && TenantAuthorizationMode::individualOnly() && TenantAccess::isOwner($actor))
-            || TenantAccess::allows($actor, 'shop.categories.view');
+            || TenantAccess::allows($actor, 'shop.categories.view')
+            || TenantAccess::allows($actor, 'shop.categories.create');
+    }
+
+    public function create(User $actor): bool
+    {
+        return (TenantAccess::active($actor) && TenantAuthorizationMode::individualOnly() && TenantAccess::isOwner($actor))
+            || TenantAccess::allows($actor, 'shop.categories.create');
     }
 }

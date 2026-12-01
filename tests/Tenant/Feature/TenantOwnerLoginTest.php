@@ -7,6 +7,7 @@ use App\Models\Central\Features\Feature;
 use App\Models\Central\Plans\Plan;
 use App\Models\Central\Plans\PlanFeature;
 use App\Models\Central\Tenants\Tenant;
+use App\Models\Tenant\Catalog\Category;
 use App\Models\Tenant\Users\User as LocalUser;
 use App\Models\User;
 use App\Services\Central\Subscriptions\DefaultSubscription;
@@ -20,6 +21,7 @@ use Database\Seeders\Central\TenantTeamQuotaFeatureSeeder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 afterEach(function (): void {
@@ -79,8 +81,21 @@ test('verified owners enter their shop once through a browser-bound signed grant
     $this->get($base.'/admin/shop/profile')->assertOk();
     $this->get($base.'/admin/permissions')->assertOk();
     $this->get($base.'/admin/categories')->assertOk()->assertSee('Catégories')->assertSee('Aucune catégorie trouvée.');
+    $this->get($base.'/admin/categories/create')->assertOk()->assertSee('Catégorie parente');
+    $this->post($base.'/admin/categories', ['name' => 'Vêtements', 'slug' => 'vetements'])
+        ->assertRedirect();
+    tenancy()->end();
+    $parentUuid = $tenant->run(fn () => Category::where('slug', 'vetements')->sole()->uuid);
+    $this->post($base.'/admin/categories', ['name' => 'Chemises', 'slug' => 'chemises', 'parent_uuid' => $parentUuid])
+        ->assertRedirect();
+    $this->get($base.'/admin/categories?search=Chemises')->assertOk()->assertSee('Chemises')->assertSee('Vêtements');
+    $this->post($base.'/admin/categories', ['name' => 'Autre', 'slug' => 'chemises'])->assertRedirect();
+    $this->post($base.'/admin/categories', ['name' => 'Autre', 'slug' => 'autre', 'parent_uuid' => (string) Str::uuid()])
+        ->assertRedirect();
     $this->get($target)->assertForbidden();
     $tenant->run(function () use ($owner): void {
+        expect(Category::where('record_type', 1)->count())->toBe(2);
+        expect(Category::where('slug', 'chemises')->sole()->parent?->slug)->toBe('vetements');
         $local = LocalUser::where('central_user_uuid', $owner->uuid)->sole();
         expect(TenantAuthorizationMode::individualOnly())->toBeTrue()
             ->and($local->can('shop.roles.view'))->toBeTrue()

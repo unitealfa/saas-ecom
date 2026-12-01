@@ -2,6 +2,7 @@
 
 namespace App\Models\Tenant\Catalog;
 
+use App\Concerns\HasPublicUuid;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -9,7 +10,7 @@ use Stancl\Tenancy\Database\Concerns\TenantConnection;
 
 class Category extends Model
 {
-    use SoftDeletes, TenantConnection;
+    use HasPublicUuid, SoftDeletes, TenantConnection;
 
     protected $guarded = ['*'];
 

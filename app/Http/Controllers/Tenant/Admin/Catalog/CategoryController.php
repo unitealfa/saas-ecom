@@ -3,14 +3,18 @@
 namespace App\Http\Controllers\Tenant\Admin\Catalog;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Tenant\Catalog\StoreCategoryRequest;
 use App\Models\Tenant\Catalog\Category;
+use App\Services\ReferenceCacheGeneration;
+use App\Services\Tenant\Catalog\CategoryCreator;
 use Illuminate\Contracts\View\View;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 
 final class CategoryController extends Controller
 {
-    public function __invoke(Request $request): View
+    public function index(Request $request): View
     {
         Gate::forUser($request->user('tenant'))->authorize('viewAny', Category::class);
         $value = $request->query('search', '');
@@ -20,5 +24,22 @@ final class CategoryController extends Controller
             ->orderBy('position')->orderBy('name')->orderBy('id')->paginate(20)->withQueryString();
 
         return view('tenant.pages.admin.categories.index', compact('categories', 'search'));
+    }
+
+    public function create(Request $request): View
+    {
+        Gate::forUser($request->user('tenant'))->authorize('create', Category::class);
+        $read = fn (): array => Category::query()->where('record_type', 1)
+            ->orderBy('name')->get(['uuid', 'name', 'slug'])->toArray();
+        $parents = ReferenceCacheGeneration::catalog((new Category)->getConnection(), 'categories', 'parents:v2', $read, $read, tenant()->uuid);
+
+        return view('tenant.pages.admin.categories.create', compact('parents'));
+    }
+
+    public function store(StoreCategoryRequest $request, CategoryCreator $creator): RedirectResponse
+    {
+        $creator->create($request->user('tenant'), $request->validated());
+
+        return to_route('tenant.admin.categories.index')->with('status', 'Catégorie créée.');
     }
 }

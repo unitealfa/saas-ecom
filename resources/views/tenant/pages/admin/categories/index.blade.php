@@ -4,6 +4,9 @@
         <div>
             <flux:heading size="xl">Catégories</flux:heading>
             <flux:text>Consultez les catégories de votre boutique.</flux:text>
+            @can('create', \App\Models\Tenant\Catalog\Category::class)
+                <flux:button :href="route('tenant.admin.categories.create', absolute: false)" icon="plus" class="mt-4">Créer une catégorie</flux:button>
+            @endcan
         </div>
         <form method="GET" class="flex flex-wrap items-end gap-3">
             <flux:input name="search" label="Rechercher" :value="$search" placeholder="Nom de catégorie" class="max-w-sm" />
