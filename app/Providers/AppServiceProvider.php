@@ -107,6 +107,7 @@ class AppServiceProvider extends ServiceProvider
 {
     /** @var array<class-string, class-string> Modèle => policy. */
     private const array POLICIES = [
+        \App\Models\Tenant\Catalog\Category::class => \App\Policies\Tenant\CategoryPolicy::class,
         DatabaseNotification::class => NotificationPolicy::class,
         Activity::class => ActivityPolicy::class,
         SaasCreditNote::class => SaasCreditNotePolicy::class,

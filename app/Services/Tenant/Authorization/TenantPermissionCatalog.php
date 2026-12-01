@@ -7,6 +7,7 @@ use App\Models\Tenant\Permissions\Permission;
 final class TenantPermissionCatalog
 {
     public const array ALL = [
+        'shop.categories.view' => 'Consulter les catégories',
         'shop.roles.view' => 'Consulter les profils locaux',
         'shop.roles.create' => 'Créer un profil local',
         'shop.roles.update' => 'Modifier un profil local',

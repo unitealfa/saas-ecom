@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Storefront\ShopBrandingController;
 use App\Http\Controllers\Tenant\Admin\Dashboard\DashboardController;
+use App\Http\Controllers\Tenant\Admin\Catalog\CategoryController;
 use App\Http\Controllers\Tenant\Auth\AcceptTeamInvitationController;
 use App\Http\Controllers\Tenant\Auth\LoginController;
 use App\Http\Controllers\Tenant\Auth\OwnerLoginController;
@@ -62,6 +63,7 @@ Route::middleware([
     require __DIR__.'/tenant/admin/shop-profile.php';
 
     Route::middleware(['auth:tenant', EnsureActiveTenantAccount::class])->group(function (): void {
+        Route::get('admin/categories', CategoryController::class)->name('admin.categories.index');
         Route::get('settings', [AccountSettingsController::class, 'show'])->name('settings.show');
         Route::put('settings/profile', [AccountSettingsController::class, 'updateProfile'])->name('settings.profile');
         Route::put('settings/password', [AccountSettingsController::class, 'updatePassword'])->name('settings.password');

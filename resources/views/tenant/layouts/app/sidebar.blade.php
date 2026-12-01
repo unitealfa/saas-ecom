@@ -42,6 +42,9 @@
                         || $actor->can('viewAny', \App\Models\Tenant\Users\User::class)
                     );
                 @endphp
+                @can('viewAny', \App\Models\Tenant\Catalog\Category::class)
+                    <flux:sidebar.item icon="squares-2x2" :href="route('tenant.admin.categories.index', absolute: false)" :current="request()->routeIs('tenant.admin.categories.*')">Catégories</flux:sidebar.item>
+                @endcan
                 @if ($showPersonnel)
                     <flux:sidebar.group heading="Personnel" icon="user-group" expandable :expanded="request()->routeIs('tenant.admin.roles.*', 'tenant.admin.permissions.*', 'tenant.admin.users.*')">
                         @can('viewAny', \App\Models\Tenant\Roles\Role::class)

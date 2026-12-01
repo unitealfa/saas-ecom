@@ -1,0 +1,31 @@
+@php($shopName = \App\Models\Tenant\Shop\Shop::sole()->shop_name)
+<x-tenant::layouts.app title="Catégories" :shop-name="$shopName">
+    <div class="mx-auto max-w-6xl space-y-6">
+        <div>
+            <flux:heading size="xl">Catégories</flux:heading>
+            <flux:text>Consultez les catégories de votre boutique.</flux:text>
+        </div>
+        <form method="GET" class="flex flex-wrap items-end gap-3">
+            <flux:input name="search" label="Rechercher" :value="$search" placeholder="Nom de catégorie" class="max-w-sm" />
+            <flux:button type="submit" icon="magnifying-glass">Rechercher</flux:button>
+        </form>
+        <flux:table :paginate="$categories">
+            <flux:table.columns>
+                <flux:table.column>Catégorie</flux:table.column>
+                <flux:table.column>Catégorie parente</flux:table.column>
+                <flux:table.column>Statut</flux:table.column>
+            </flux:table.columns>
+            <flux:table.rows>
+                @forelse ($categories as $category)
+                    <flux:table.row :key="$category->uuid">
+                        <flux:table.cell variant="strong">{{ $category->name }}</flux:table.cell>
+                        <flux:table.cell>{{ $category->parent?->name ?? '—' }}</flux:table.cell>
+                        <flux:table.cell><flux:badge size="sm" :color="$category->is_active ? 'green' : 'zinc'">{{ $category->is_active ? 'Active' : 'Inactive' }}</flux:badge></flux:table.cell>
+                    </flux:table.row>
+                @empty
+                    <flux:table.row><flux:table.cell colspan="3">Aucune catégorie trouvée.</flux:table.cell></flux:table.row>
+                @endforelse
+            </flux:table.rows>
+        </flux:table>
+    </div>
+</x-tenant::layouts.app>

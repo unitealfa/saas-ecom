@@ -78,6 +78,7 @@ test('verified owners enter their shop once through a browser-bound signed grant
         ->assertSee('Personnel')->assertSee('Profils et rôles')->assertSee('Permissions')->assertSee('Équipe');
     $this->get($base.'/admin/shop/profile')->assertOk();
     $this->get($base.'/admin/permissions')->assertOk();
+    $this->get($base.'/admin/categories')->assertOk()->assertSee('Catégories')->assertSee('Aucune catégorie trouvée.');
     $this->get($target)->assertForbidden();
     $tenant->run(function () use ($owner): void {
         $local = LocalUser::where('central_user_uuid', $owner->uuid)->sole();
