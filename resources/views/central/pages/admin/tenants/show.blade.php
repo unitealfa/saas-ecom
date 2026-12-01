@@ -30,7 +30,10 @@
             @endforeach
         </dl></section>
         @if ($tenant->trashed() || $tenant->status === \App\Enums\Central\Tenants\StatusEnum::DELETED)
-            <flux:callout>Cette boutique est archivée. Son activation n’est pas disponible.</flux:callout>
+            <flux:callout>Cette boutique est archivée. Restaurez-la avant de demander son activation.</flux:callout>
+            @can('restore', $tenant)
+                <form method="POST" action="{{ route('central.tenants.restore', $tenant) }}">@csrf <flux:button type="submit">Restaurer la boutique</flux:button></form>
+            @endcan
         @elseif ($tenant->status === \App\Enums\Central\Tenants\StatusEnum::ACTIVE)
             <flux:callout>Cette boutique est déjà active. Aucune activation supplémentaire n’est nécessaire.</flux:callout>
         @elseif ($tenant->status === \App\Enums\Central\Tenants\StatusEnum::PROVISIONING)

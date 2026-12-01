@@ -1,5 +1,33 @@
 {
   "services": {
+    "redis": {
+      "image": "redis:8.10.3-alpine",
+      "restart": "unless-stopped",
+      "ports": [
+        "127.0.0.1:6379:6379"
+      ],
+      "mem_limit": "384m",
+      "volumes": [
+        "redis-data:/data"
+      ],
+      "secrets": [
+        "aydra_redis_password"
+      ],
+      "entrypoint": [
+        "/bin/sh",
+        "-ec",
+        "password=$$(cat /run/secrets/aydra_redis_password)\ncase \"$$password\" in ''|*[!0-9a-f]*) exit 1 ;; esac\n[ \"$${#password}\" -eq 64 ]\nhash=$$(printf '%s' \"$$password\" | sha256sum)\nacl=$$(mktemp /tmp/aydra-redis.XXXXXX)\nprintf 'user default on #%s ~* &* +@all\\n' \"$${hash%% *}\" > \"$$acl\"\nchown redis:redis \"$$acl\"\nexec /usr/local/bin/docker-entrypoint.sh redis-server --aclfile \"$$acl\" --dir /data --appendonly yes --appendfsync everysec --maxmemory 128mb --maxmemory-policy noeviction"
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "password=$$(cat /run/secrets/aydra_redis_password) && test \"$$(REDISCLI_AUTH=\"$$password\" redis-cli --raw ping)\" = PONG"
+        ],
+        "interval": "5s",
+        "timeout": "3s",
+        "retries": 12
+      }
+    },
     "provisioning": {
       "image": "${AYDRA_WORKER_IMAGE:?Use php artisan aydra:docker-workers start}",
       "pull_policy": "never",
@@ -12,7 +40,8 @@
         "MAIL_HOST": "${AYDRA_CONTAINER_MAIL_HOST:-host.docker.internal}",
         "AYDRA_CONFIG_SIGNATURE": "${AYDRA_CONFIG_SIGNATURE:-}",
         "DB_URL": "",
-        "DB_SOCKET": ""
+        "DB_SOCKET": "",
+        "REDIS_HOST": "redis"
       },
       "volumes": [
         {
@@ -82,7 +111,15 @@
         "timeout": "3s",
         "retries": 3,
         "start_period": "30s"
-      }
+      },
+      "depends_on": {
+        "redis": {
+          "condition": "service_healthy"
+        }
+      },
+      "profiles": [
+        "mysql-workers"
+      ]
     },
     "documents": {
       "image": "${AYDRA_WORKER_IMAGE:?Use php artisan aydra:docker-workers start}",
@@ -96,7 +133,8 @@
         "MAIL_HOST": "${AYDRA_CONTAINER_MAIL_HOST:-host.docker.internal}",
         "AYDRA_CONFIG_SIGNATURE": "${AYDRA_CONFIG_SIGNATURE:-}",
         "DB_URL": "",
-        "DB_SOCKET": ""
+        "DB_SOCKET": "",
+        "REDIS_HOST": "redis"
       },
       "volumes": [
         {
@@ -166,7 +204,15 @@
         "timeout": "3s",
         "retries": 3,
         "start_period": "30s"
-      }
+      },
+      "depends_on": {
+        "redis": {
+          "condition": "service_healthy"
+        }
+      },
+      "profiles": [
+        "mysql-workers"
+      ]
     },
     "account-mail": {
       "image": "${AYDRA_WORKER_IMAGE:?Use php artisan aydra:docker-workers start}",
@@ -180,7 +226,8 @@
         "MAIL_HOST": "${AYDRA_CONTAINER_MAIL_HOST:-host.docker.internal}",
         "AYDRA_CONFIG_SIGNATURE": "${AYDRA_CONFIG_SIGNATURE:-}",
         "DB_URL": "",
-        "DB_SOCKET": ""
+        "DB_SOCKET": "",
+        "REDIS_HOST": "redis"
       },
       "volumes": [
         {
@@ -250,7 +297,15 @@
         "timeout": "3s",
         "retries": 3,
         "start_period": "30s"
-      }
+      },
+      "depends_on": {
+        "redis": {
+          "condition": "service_healthy"
+        }
+      },
+      "profiles": [
+        "mysql-workers"
+      ]
     },
     "scheduler": {
       "image": "${AYDRA_WORKER_IMAGE:?Use php artisan aydra:docker-workers start}",
@@ -264,7 +319,8 @@
         "MAIL_HOST": "${AYDRA_CONTAINER_MAIL_HOST:-host.docker.internal}",
         "AYDRA_CONFIG_SIGNATURE": "${AYDRA_CONFIG_SIGNATURE:-}",
         "DB_URL": "",
-        "DB_SOCKET": ""
+        "DB_SOCKET": "",
+        "REDIS_HOST": "redis"
       },
       "volumes": [
         {
@@ -327,6 +383,11 @@
         "timeout": "3s",
         "retries": 3,
         "start_period": "30s"
+      },
+      "depends_on": {
+        "redis": {
+          "condition": "service_healthy"
+        }
       }
     },
     "dependencies": {
@@ -391,11 +452,103 @@
         "-c",
         "tr -d '\\r' < deployment/docker/install-dependencies.sh | sh"
       ]
+    },
+    "horizon": {
+      "image": "${AYDRA_WORKER_IMAGE:?Use php artisan aydra:docker-workers start}",
+      "pull_policy": "never",
+      "working_dir": "/app",
+      "init": true,
+      "environment": {
+        "AYDRA_LOCAL_WORKERS": "off",
+        "AYDRA_DOCKER_WORKER": "1",
+        "DB_HOST": "host.docker.internal",
+        "MAIL_HOST": "${AYDRA_CONTAINER_MAIL_HOST:-host.docker.internal}",
+        "AYDRA_CONFIG_SIGNATURE": "${AYDRA_CONFIG_SIGNATURE:-}",
+        "DB_URL": "",
+        "DB_SOCKET": "",
+        "REDIS_HOST": "redis"
+      },
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "../..",
+          "target": "/app",
+          "read_only": true
+        },
+        {
+          "type": "bind",
+          "source": "../../storage",
+          "target": "/app/storage"
+        },
+        {
+          "type": "volume",
+          "source": "vendor",
+          "target": "/app/vendor",
+          "read_only": true,
+          "volume": {
+            "nocopy": true
+          }
+        }
+      ],
+      "tmpfs": [
+        "/app/bootstrap/cache"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "restart": "unless-stopped",
+      "stop_grace_period": "330s",
+      "labels": {
+        "aydra.local.revision": "${AYDRA_WORKER_REVISION:-unknown}"
+      },
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      },
+      "command": [
+        "php",
+        "artisan",
+        "horizon",
+        "--no-interaction"
+      ],
+      "entrypoint": [
+        "sh",
+        "-c",
+        "set -eu; rm -f /tmp/aydra-ready; php artisan aydra:docker-workers probe --no-interaction; touch /tmp/aydra-ready; exec \"$@\"",
+        "aydra-worker"
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "php artisan aydra:horizon-health --no-interaction >/dev/null 2>&1"
+        ],
+        "interval": "5s",
+        "timeout": "3s",
+        "retries": 3,
+        "start_period": "90s"
+      },
+      "depends_on": {
+        "redis": {
+          "condition": "service_healthy"
+        }
+      },
+      "profiles": [
+        "redis-workers"
+      ]
     }
   },
   "volumes": {
     "vendor": {
       "name": "${AYDRA_VENDOR_VOLUME:?Use Artisan}"
+    },
+    "redis-data": {}
+  },
+  "secrets": {
+    "aydra_redis_password": {
+      "file": "../../storage/app/private/aydra-redis.password"
     }
   }
 }

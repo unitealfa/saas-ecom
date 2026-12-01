@@ -18,7 +18,8 @@ class RegistrationResponse implements RegisterResponse
                 'status' => StatusEnum::PENDING->value,
                 'message' => $message,
                 'email_sent' => config('queue.account_mail_connection', 'sync') === 'sync' && $request->session()->get('registration_email_sent', false),
-                'email_queued' => config('queue.account_mail_connection', 'sync') === 'database' && $request->session()->get('registration_email_sent', false),
+                'email_queued' => in_array(config('queue.account_mail_connection'), ['database', 'redis'], true)
+                    && $request->session()->get('registration_email_sent', false),
                 'redirect' => route('verification.notice'),
             ], 201);
         }

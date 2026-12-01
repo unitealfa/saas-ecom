@@ -89,18 +89,23 @@ use App\Policies\Tenant\TeamInvitationPolicy as TenantTeamInvitationPolicy;
 use App\Policies\Tenant\UserPolicy as TenantUserPolicy;
 use App\Services\Central\Subscriptions\DefaultSubscription;
 use App\Services\Central\Tenants\TenantStatusService;
+use App\Services\Central\Authorization\CentralUserAccess;
+use App\Services\Central\Console\OwnedScheduleMutex;
 use App\Services\ReferenceCacheMySqlConnection;
 use App\Services\SchemaBlueprint;
 use Carbon\CarbonImmutable;
+use Illuminate\Console\Scheduling\EventMutex;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
+use Laravel\Horizon\Horizon;
 use Livewire\Livewire;
 
 class AppServiceProvider extends ServiceProvider
@@ -146,10 +151,20 @@ class AppServiceProvider extends ServiceProvider
     {
         Connection::resolverFor('mysql', static fn ($pdo, $database, $prefix, array $config): ReferenceCacheMySqlConnection => new ReferenceCacheMySqlConnection($pdo, $database, $prefix, $config));
         $this->app->bind(Blueprint::class, SchemaBlueprint::class);
+        if (config('cache.scheduler_store') === 'redis-locks') {
+            $this->app->singleton(EventMutex::class, OwnedScheduleMutex::class);
+        }
     }
 
     public function boot(): void
     {
+        Horizon::auth(static function (Request $request): bool {
+            $user = $request->user('central');
+
+            return app()->environment('local') && config('queue.default') === 'redis' && ! tenancy()->initialized
+                && $user instanceof CentralUser && $user->hasVerifiedEmail()
+                && app(CentralUserAccess::class)->isSuperAdmin($user);
+        });
         $this->registerMorphMap();
         $this->registerPolicies();
         Event::listen(DefaultSubscription::EFFECTIVE_CHANGED, [TenantStatusService::class, 'applySubscriptionQuota']);

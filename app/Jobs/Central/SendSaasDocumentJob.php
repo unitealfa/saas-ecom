@@ -17,7 +17,7 @@ class SendSaasDocumentJob implements ShouldQueue
     public function __construct(
         public readonly int $deliveryId
     ) {
-        $this->onConnection('database');
+        $this->onConnection(config('queue.documents_connection'));
         $this->onQueue('saas-documents');
     }
 

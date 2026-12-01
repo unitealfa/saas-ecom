@@ -40,7 +40,8 @@
                                 <input type="hidden" name="plan_uuid" value="{{ $defaultPlan->uuid }}">
                                 <input type="hidden" name="expected_plan_state" value="{{ $defaultPlan->compositionState($defaultPlan->features) }}">
                                 <flux:checkbox name="confirmed" value="1" required label="J’accepte de perdre les avantages de mon offre actuelle." />
-                                <flux:button type="submit" :disabled="$pending">Confirmer le passage au plan par défaut</flux:button>
+                                @if ($pending)<flux:text>Votre période prévue reste programmée et pourra être activée à sa date ou démarrée plus tôt si elle est validée.</flux:text>@endif
+                                <flux:button type="submit">Confirmer le passage au plan par défaut</flux:button>
                             </form>
                         </details>
                     @endif
@@ -74,7 +75,11 @@
             <article class="aydra-users-panel flex flex-col items-start gap-3 p-5 sm:p-6">
                 <flux:button :href="route('owner.subscriptions.show', $subscription)">{{ $subscription->plan->name }} — {{ $subscription->status->label() }} — {{ $subscription->effectiveStartsAt()->format('d/m/Y') }}</flux:button>
                 @can('startNow', $subscription)
-                    <flux:button :href="route('owner.subscriptions.show', $subscription).'#demarrer'">Appliquer ce plan maintenant</flux:button>
+                    <flux:button variant="primary" :href="route('owner.subscriptions.show', $subscription).'#demarrer'">Utiliser ce plan maintenant</flux:button>
+                @else
+                    @if ($subscription->status === \App\Enums\Central\Subscriptions\StatusEnum::SCHEDULED)
+                        <flux:text>Ce plan pourra être utilisé dès que sa demande sera acceptée et son paiement confirmé si nécessaire.</flux:text>
+                    @endif
                 @endcan
                 @if ($subscription->request?->current_subscription_id === $subscription->id)
                     <div class="flex flex-wrap gap-2">

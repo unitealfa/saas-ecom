@@ -24,11 +24,16 @@ beforeEach(function (): void {
     config(['central.reference_cache.direct_reads' => true]);
 });
 
-test('six central catalogues respect the chosen cache mode', function (bool $direct): void {
+test('six central catalogues respect the chosen cache mode', function (string $mode): void {
+    if ($mode === 'redis') {
+        $this->useIsolatedRedis();
+    }
+    $direct = $mode === 'mysql';
     config([
         'central.reference_cache.deployment' => 'test-'.bin2hex(random_bytes(12)),
         'central.reference_cache.validated' => true,
         'central.reference_cache.direct_reads' => $direct,
+        'central.reference_cache.backend' => $mode === 'redis' ? 'redis' : 'file',
     ]);
     $carrier = ShippingCarrier::factory()->create();
     $area = new GeographicArea;
@@ -63,7 +68,7 @@ test('six central catalogues respect the chosen cache mode', function (bool $dir
         $db->disableQueryLog();
         $db->flushQueryLog();
     }
-})->with([true, false]);
+})->with(['mysql', 'file', 'redis']);
 
 test('an unconfigured reference cache reads current SQL on every call', function (): void {
     config([

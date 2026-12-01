@@ -78,6 +78,21 @@ test('geography administrators can render management screens using UUID binding'
     $this->get(route('central.geography.show', $area->id))->assertNotFound();
 });
 
+test('geography table respects archived rows and revocation after rendering', function (): void {
+    $active = geographyArea();
+    $archived = geographyArea(['code' => '31', 'name_fr' => 'Oran']);
+    $archived->delete();
+    $user = User::factory()->create();
+    $user->assignRole(Role::createWithPermissions('geography-table-editor', ['saas.geography.view' => 7, 'saas.geography.update' => 7]));
+
+    $this->actingAs($user, 'central')->get(route('central.geography.index', ['state' => 'all']))
+        ->assertOk()->assertSee(route('central.geography.edit', $active), false)
+        ->assertDontSee(route('central.geography.edit', $archived), false);
+
+    $user->revokePermissionTo('saas.geography.update');
+    $this->actingAs($user->fresh(), 'central')->get(route('central.geography.edit', $active))->assertForbidden();
+});
+
 test('geography searches treat SQL wildcard characters as literal text', function (): void {
     $literal = geographyArea(['name_fr' => 'Zone_100%']);
     geographyArea(['code' => '31', 'name_fr' => 'Zone X 100']);

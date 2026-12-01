@@ -18,6 +18,56 @@ $mysqlOptions = extension_loaded('pdo_mysql') && is_string($sslCa) && $sslCa !==
     ? [Mysql::ATTR_SSL_CA => $sslCa, Mysql::ATTR_SSL_VERIFY_SERVER_CERT => true]
     : [];
 
+$localDocker = env('APP_ENV') === 'local' && (env('AYDRA_LOCAL_WORKERS') === 'docker' || (string) env('AYDRA_DOCKER_WORKER') === '1');
+$redisPassword = env('REDIS_PASSWORD');
+if ($localDocker) {
+    $passwordFile = base_path('storage/app/private/aydra-redis.password');
+    $redisPassword = is_file($passwordFile) && is_readable($passwordFile) ? trim((string) file_get_contents($passwordFile)) : null;
+}
+
+$redisConnection = [
+    'url' => env('REDIS_URL'),
+    'host' => env('REDIS_HOST', '127.0.0.1'),
+    'username' => env('REDIS_USERNAME'),
+    'password' => $redisPassword,
+    'port' => env('REDIS_PORT', '6379'),
+    'timeout' => 2.0,
+    'read_timeout' => 5.0,
+    'max_retries' => env('REDIS_MAX_RETRIES', 3),
+    'backoff_algorithm' => env('REDIS_BACKOFF_ALGORITHM', 'decorrelated_jitter'),
+    'backoff_base' => env('REDIS_BACKOFF_BASE', 100),
+    'backoff_cap' => env('REDIS_BACKOFF_CAP', 1000),
+];
+$redisPrefix = env('REDIS_PREFIX', Str::slug((string) env('APP_NAME', 'laravel')).'-database-');
+$redisDatabases = [
+    'default' => env('REDIS_DB', '0'),
+    'cache' => env('REDIS_CACHE_DB', '1'),
+    'sessions' => env('REDIS_SESSIONS_DB', '2'),
+    'queues' => env('REDIS_QUEUES_DB', '3'),
+    'locks' => env('REDIS_LOCKS_DB', '4'),
+    'permissions' => env('REDIS_PERMISSIONS_DB', '5'),
+    'rate_limiter' => env('REDIS_RATE_LIMITER_DB', '6'),
+    'catalogs' => env('REDIS_CATALOGS_DB', '7'),
+    'horizon_meta' => env('REDIS_HORIZON_DB', '8'),
+];
+if ($localDocker) {
+    $numbers = array_map(
+        static fn (mixed $value): int|false => filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 15]]),
+        $redisDatabases,
+    );
+    if (in_array(false, $numbers, true) || count(array_unique($numbers)) !== count($numbers) || $redisConnection['url']) {
+        throw new InvalidArgumentException('Local Docker requires distinct Redis databases and no REDIS_URL.');
+    }
+}
+$redisConnections = [];
+foreach ($redisDatabases as $name => $database) {
+    $redisConnections[$name] = [...$redisConnection, 'database' => $database];
+    if ($name !== 'default') {
+        $prefix = $redisPrefix.$name.':';
+        $redisConnections[$name]['prefix'] = $name === 'permissions' ? env('REDIS_PERMISSIONS_PREFIX', $prefix) : $prefix;
+    }
+}
+
 return [
 
     /*
@@ -148,35 +198,11 @@ return [
 
         'options' => [
             'cluster' => env('REDIS_CLUSTER', 'redis'),
-            'prefix' => env('REDIS_PREFIX', Str::slug((string) env('APP_NAME', 'laravel')).'-database-'),
+            'prefix' => $redisPrefix,
             'persistent' => env('REDIS_PERSISTENT', false),
         ],
 
-        'default' => [
-            'url' => env('REDIS_URL'),
-            'host' => env('REDIS_HOST', '127.0.0.1'),
-            'username' => env('REDIS_USERNAME'),
-            'password' => env('REDIS_PASSWORD'),
-            'port' => env('REDIS_PORT', '6379'),
-            'database' => env('REDIS_DB', '0'),
-            'max_retries' => env('REDIS_MAX_RETRIES', 3),
-            'backoff_algorithm' => env('REDIS_BACKOFF_ALGORITHM', 'decorrelated_jitter'),
-            'backoff_base' => env('REDIS_BACKOFF_BASE', 100),
-            'backoff_cap' => env('REDIS_BACKOFF_CAP', 1000),
-        ],
-
-        'cache' => [
-            'url' => env('REDIS_URL'),
-            'host' => env('REDIS_HOST', '127.0.0.1'),
-            'username' => env('REDIS_USERNAME'),
-            'password' => env('REDIS_PASSWORD'),
-            'port' => env('REDIS_PORT', '6379'),
-            'database' => env('REDIS_CACHE_DB', '1'),
-            'max_retries' => env('REDIS_MAX_RETRIES', 3),
-            'backoff_algorithm' => env('REDIS_BACKOFF_ALGORITHM', 'decorrelated_jitter'),
-            'backoff_base' => env('REDIS_BACKOFF_BASE', 100),
-            'backoff_cap' => env('REDIS_BACKOFF_CAP', 1000),
-        ],
+        ...$redisConnections,
 
     ],
 

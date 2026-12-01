@@ -1,5 +1,7 @@
 <?php
 
+$redisQueues = env('QUEUE_CONNECTION', 'database') === 'redis';
+
 return [
 
     /*
@@ -17,6 +19,7 @@ return [
 
     // Account mail is immediate unless a dedicated worker is available.
     'account_mail_connection' => env('QUEUE_ACCOUNT_MAIL_CONNECTION', 'sync'),
+    'documents_connection' => $redisQueues ? 'redis' : 'database',
 
     /*
     |--------------------------------------------------------------------------
@@ -79,10 +82,10 @@ return [
 
         'redis' => [
             'driver' => 'redis',
-            'connection' => env('REDIS_QUEUE_CONNECTION', 'default'),
+            'connection' => 'queues',
             'queue' => env('REDIS_QUEUE', 'default'),
             'retry_after' => (int) env('REDIS_QUEUE_RETRY_AFTER', 90),
-            'block_for' => null,
+            'block_for' => 2,
             'after_commit' => false,
         ],
 

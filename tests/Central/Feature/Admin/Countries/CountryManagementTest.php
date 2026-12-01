@@ -43,6 +43,19 @@ test('countries have independent creation editing activation and removal permiss
     $this->delete(route('central.countries.destroy', $country))->assertForbidden();
 });
 
+test('country actions displayed before revocation cannot be executed afterwards', function (): void {
+    $editor = User::factory()->create();
+    $editor->assignRole(Role::createWithPermissions('country-view-update', ['saas.countries.view' => 7, 'saas.countries.update' => 7]));
+    $country = Country::where('code', 'FR')->firstOrFail();
+
+    $this->actingAs($editor, 'central')->get(route('central.countries.index'))
+        ->assertOk()->assertSee(route('central.countries.edit', $country), false);
+    $editor->revokePermissionTo('saas.countries.update');
+    $this->actingAs($editor->fresh(), 'central')->put(route('central.countries.update', $country), [
+        'code' => 'FR', 'name_fr' => 'France', 'name_en' => 'France',
+    ])->assertForbidden();
+});
+
 test('a new country starts inactive and active selection is enforced during registration', function (): void {
     $this->actingAs($this->admin, 'central')->post(route('central.countries.store'), [
         'code' => ' tn ', 'name_fr' => 'Tunisie', 'name_en' => 'Tunisia', 'name_ar' => 'تونس',

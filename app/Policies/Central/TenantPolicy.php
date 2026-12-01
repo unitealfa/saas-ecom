@@ -95,6 +95,17 @@ class TenantPolicy
         return ! $tenant->trashed() && $this->allows($actor, 'saas.tenants.archive');
     }
 
+    public function archiveOwn(User $actor, Tenant $tenant): bool
+    {
+        return ! $tenant->trashed() && $tenant->user_id === $actor->id
+            && $this->createOwned($actor, $actor);
+    }
+
+    public function restore(User $actor, Tenant $tenant): bool
+    {
+        return $tenant->trashed() && $this->allows($actor, 'saas.tenants.activate');
+    }
+
     public function viewHistory(User $actor, Tenant $tenant): bool
     {
         return $this->allows($actor, 'saas.tenants.history.view');

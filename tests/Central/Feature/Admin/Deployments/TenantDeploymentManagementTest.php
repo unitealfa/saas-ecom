@@ -73,6 +73,7 @@ test('bulk migration confirmation requires permission and rejects a changed list
 
 test('daily migration scheduling requires the migration permission and rejects stale changes', function (): void {
     $admin = deploymentAdmin();
+    DB::table('tenant_migration_schedules')->insertOrIgnore(['id' => 1, 'enabled' => false, 'version' => 1]);
     $actor = deploymentActor('saas.users.view');
     $data = ['enabled' => '1', 'run_time' => '02:30', 'timezone' => 'Africa/Algiers', 'version' => 1];
     $this->actingAs($actor, 'central')->post(route('central.deployments.schedule'), $data)->assertForbidden();
@@ -83,6 +84,7 @@ test('daily migration scheduling requires the migration permission and rejects s
 
 test('automatic migrations are requested only once at the configured time', function (): void {
     $admin = deploymentAdmin();
+    DB::table('tenant_migration_schedules')->insertOrIgnore(['id' => 1, 'enabled' => false, 'version' => 1]);
     $deployment = deploymentRecord(StatusEnum::SUCCEEDED);
     $firstVersion = pathinfo(app(TenantSchemaVersions::class)->files()[0], PATHINFO_FILENAME);
     $deployment->tenant->forceFill(['status' => TenantStatus::ACTIVE, 'schema_version' => $firstVersion, 'provisioned_at' => now()])->save();
@@ -121,8 +123,10 @@ test('deployment readers see the paginated history and UUID pages without privat
 test('even authorized error readers never receive stored SQL secrets or raw traces', function (): void {
     $admin = deploymentAdmin();
     $deployment = deploymentRecord(StatusEnum::FAILED);
+    $deployment->forceFill(['sanitized_error' => 'private-database-secret SQLSTATE[42000] stack trace'])->save();
     $this->actingAs($admin, 'central')->get(route('central.deployments.show', $deployment))
-        ->assertOk()->assertSee('Diagnostic nettoyé')->assertDontSee('private-database-secret');
+        ->assertOk()->assertSee('Diagnostic')->assertSee('PROVISIONING_FAILED')
+        ->assertDontSee('private-database-secret')->assertDontSee('SQLSTATE[42000]')->assertDontSee('stack trace');
 });
 
 test('all deployment HTTP entry points reject staff lacking deployment permissions', function (): void {

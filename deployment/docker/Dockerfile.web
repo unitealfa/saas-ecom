@@ -1,0 +1,12 @@
+FROM php:8.5-fpm-bookworm
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates libicu-dev libzip-dev libpng-dev libjpeg62-turbo-dev libfreetype6-dev \
+    && docker-php-ext-configure gd --with-freetype --with-jpeg \
+    && docker-php-ext-install -j"$(nproc)" pdo_mysql pcntl intl zip gd bcmath \
+    && pecl install redis-6.3.0 \
+    && docker-php-ext-enable redis \
+    && groupadd --gid 19001 aydra-redis && usermod -a -G aydra-redis www-data \
+    && printf 'opcache.enable=1\nopcache.enable_cli=0\nopcache.validate_timestamps=1\nopcache.revalidate_freq=0\n' > /usr/local/etc/php/conf.d/aydra-opcache.ini \
+    && printf '[www]\nclear_env = no\n' > /usr/local/etc/php-fpm.d/zzz-aydra.conf \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app

@@ -9,8 +9,11 @@ use App\Enums\Central\Subscriptions\InstallmentStatusEnum;
 use App\Enums\Central\Subscriptions\PeriodEnum;
 use App\Enums\Central\Subscriptions\RequestStatusEnum;
 use App\Enums\Central\Subscriptions\StatusEnum;
+use App\Enums\Central\Tenants\StatusEnum as TenantStatus;
 use App\Models\Central\Billing\SaasInvoice;
+use App\Models\Central\Features\Feature;
 use App\Models\Central\Plans\Plan;
+use App\Models\Central\Tenants\Tenant;
 use App\Models\Central\Subscriptions\Subscription;
 use App\Models\Central\Subscriptions\SubscriptionInstallment;
 use App\Models\Central\Users\User;
@@ -142,10 +145,14 @@ class DefaultSubscription
                 throw ValidationException::withMessages(['subscription' => 'Les offres ont changé. Relisez la comparaison avant de confirmer.']);
             }
             if (Subscription::where('user_id', $owner->id)->whereKeyNot($current->id)
-                ->whereIn('status', [StatusEnum::ACTIVE, StatusEnum::TRIAL])->currentlyEffective()->lockForUpdate()->exists()
-                || Subscription::where('user_id', $owner->id)->where('status', StatusEnum::SCHEDULED)
-                    ->where('period_ends_at', '>', now())->lockForUpdate()->exists()) {
-                throw ValidationException::withMessages(['subscription' => 'Une autre période est en cours ou prévue. Consultez-la avant de changer d’offre.']);
+                ->whereIn('status', [StatusEnum::ACTIVE, StatusEnum::TRIAL])->currentlyEffective()->lockForUpdate()->exists()) {
+                throw ValidationException::withMessages(['subscription' => 'Une autre période est déjà en cours. Consultez-la avant de changer d’offre.']);
+            }
+            $shops = Tenant::where('user_id', $owner->id)->whereIn('status', [TenantStatus::ACTIVE, TenantStatus::OVER_QUOTA])->lockForUpdate()->get();
+            $grant = $plan->features()->whereHas('feature', fn (Builder $query) => $query->where('code', Feature::SHOPS_CODE))->first();
+            if ($shops->contains('status', TenantStatus::OVER_QUOTA)
+                || ($shops->isNotEmpty() && ($grant === null || ! $grant->is_active || ($grant->limit !== null && $shops->count() > $grant->limit)))) {
+                throw ValidationException::withMessages(['subscription' => 'Le quota de boutiques nécessite un choix avant ce changement. Aucune boutique n’a été désactivée.']);
             }
             $current->forceFill(['status' => StatusEnum::CANCELLED, 'ended_at' => now(), 'auto_renew' => false])->save();
             $next = $this->createDefaultSubscription($owner, null, $current, $plan);

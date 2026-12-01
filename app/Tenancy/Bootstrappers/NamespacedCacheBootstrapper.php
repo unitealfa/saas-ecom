@@ -27,13 +27,20 @@ class NamespacedCacheBootstrapper implements TenancyBootstrapper
             'cache.stores.file.path' => storage_path('framework/cache/tenants/'.$tenant->getTenantKey()),
             'cache.stores.file.lock_path' => storage_path('framework/cache/tenants/'.$tenant->getTenantKey()),
         ]);
-        $this->cache->forgetDriver();
+        $this->forgetScopedStores();
     }
 
     public function revert(): void
     {
         $this->config->set($this->original);
-        $this->cache->forgetDriver();
+        $this->forgetScopedStores();
         $this->original = [];
+    }
+
+    private function forgetScopedStores(): void
+    {
+        $this->cache->forgetDriver([$this->cache->getDefaultDriver(), 'redis-permissions', 'redis-locks']);
+        app()->forgetInstance('cache.store');
+        app()->forgetInstance(\Illuminate\Cache\RateLimiter::class);
     }
 }

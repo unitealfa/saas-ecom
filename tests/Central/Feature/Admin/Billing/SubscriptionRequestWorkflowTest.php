@@ -142,6 +142,25 @@ test('the owner confirms the comparison before immediately returning to the desi
         ->and($current->period_ends_at)->toBeNull();
 });
 
+test('returning to the default plan preserves a scheduled period', function (): void {
+    $fixture = requestFixture();
+    $this->seed(FreePlanSeeder::class);
+    $default = Plan::where('code', 'free')->sole();
+    $default->forceFill(['is_default' => true])->save();
+    $source = Subscription::factory()->create(['user_id' => $fixture['owner']->id,
+        'plan_id' => $fixture['plan']->id, 'status' => StatusEnum::ACTIVE, 'agreed_amount' => '3000.00',
+        'period_starts_at' => now()->subDay(), 'period_ends_at' => now()->addMonth()]);
+    $scheduled = Subscription::factory()->create(['user_id' => $fixture['owner']->id,
+        'status' => StatusEnum::SCHEDULED, 'period_starts_at' => now()->addMonth(), 'period_ends_at' => now()->addMonths(2)]);
+    $this->actingAs($fixture['owner'], 'central')->post(route('owner.subscriptions.switch-to-default', $source), [
+        'expected_state' => $source->transitionState(), 'plan_uuid' => $default->uuid,
+        'expected_plan_state' => $default->compositionState($default->features), 'confirmed' => '1',
+    ])->assertRedirect()->assertSessionHasNoErrors();
+    expect($source->fresh()->status)->toBe(StatusEnum::CANCELLED)
+        ->and($scheduled->fresh()->status)->toBe(StatusEnum::SCHEDULED)
+        ->and(Subscription::where('user_id', $fixture['owner']->id)->where('status', StatusEnum::ACTIVE)->sole()->plan_id)->toBe($default->id);
+});
+
 test('invoice and receipt open as protected printable PDFs without changing normal downloads', function (): void {
     $f = requestFixture();
     $service = app(SubscriptionRequestService::class);
@@ -850,6 +869,50 @@ function paidScheduledRequestFixture(): array
 
     return [...$f, 'active' => $active, 'request' => $request];
 }
+
+test('a paid scheduled period can follow the default plan at its date or start immediately', function (bool $early): void {
+    $f = paidScheduledRequestFixture();
+    $this->seed(FreePlanSeeder::class);
+    $default = Plan::where('code', 'free')->sole();
+    $default->forceFill(['is_default' => true])->save();
+    $next = $f['request']->subscription;
+    $invoice = $f['request']->invoice;
+    $before = $invoice->getAttributes();
+    $this->actingAs($f['owner'], 'central')->post(route('owner.subscriptions.switch-to-default', $f['active']), [
+        'expected_state' => $f['active']->transitionState(), 'plan_uuid' => $default->uuid,
+        'expected_plan_state' => $default->compositionState($default->features), 'confirmed' => '1',
+    ])->assertSessionHasNoErrors();
+    $current = Subscription::where('user_id', $f['owner']->id)->where('status', StatusEnum::ACTIVE)->sole();
+    if ($early) {
+        $this->post(route('owner.subscriptions.start-now', $next), [
+            'expected_state' => $next->transitionState(), 'confirmed' => 1,
+            'expected_active_uuid' => $current->uuid, 'expected_active_state' => $current->transitionState(),
+        ])->assertSessionHasNoErrors();
+    } else {
+        $this->travelTo($next->period_starts_at->addSecond());
+        app(DefaultSubscription::class)->ensure($f['owner']);
+    }
+    expect($next->fresh()->status)->toBe(StatusEnum::ACTIVE)
+        ->and($current->fresh()->status)->toBe(StatusEnum::CANCELLED)
+        ->and($invoice->refresh()->getAttributes())->toBe($before);
+})->with(['immediately' => true, 'at the scheduled date' => false]);
+
+test('an authorized administrator can start a paid scheduled period without changing its documents', function (): void {
+    $f = paidScheduledRequestFixture();
+    $next = $f['request']->subscription;
+    $invoice = $f['request']->invoice;
+    $before = $invoice->getAttributes();
+    $data = ['expected_state' => $next->transitionState(), 'confirmed' => 1,
+        'expected_active_uuid' => $f['active']->uuid, 'expected_active_state' => $f['active']->transitionState()];
+    $url = route('central.subscriptions.start-now', $next);
+    $this->actingAs(User::factory()->create(), 'central')->post($url, $data)->assertForbidden();
+    $this->actingAs($f['actor'], 'central')->get(route('central.subscriptions.show', $next))->assertOk()->assertSee('Activer cette offre maintenant');
+    $this->post($url, [...$data, 'expected_active_state' => str_repeat('0', 64)])->assertSessionHasErrors('expected_state');
+    $this->post($url, $data)->assertSessionHasNoErrors();
+    expect($next->fresh()->status)->toBe(StatusEnum::ACTIVE)
+        ->and($f['active']->fresh()->status)->toBe(StatusEnum::CANCELLED)
+        ->and($invoice->refresh()->getAttributes())->toBe($before);
+});
 
 test('planned activation starts a full paid period now without rewriting financial history', function (): void {
     $f = paidScheduledRequestFixture();

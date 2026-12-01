@@ -89,6 +89,7 @@ Route::middleware(['auth:central', 'verified', EnsureActiveCentralAccount::class
         Route::controller(OwnerTenantController::class)->prefix('boutiques')->name('shops.')->group(function (): void {
             Route::get('creer', 'create')->name('create');
             Route::post('/', 'store')->middleware('throttle:6,1')->name('store');
+            Route::post('{tenant}/archiver', 'archive')->whereUuid('tenant')->name('archive');
             Route::post('{tenant}/reessayer', 'retry')->whereUuid('tenant')->middleware('throttle:3,1')->name('retry');
         });
         Route::get('boutiques/{tenant}/administrer', TenantAccessController::class)

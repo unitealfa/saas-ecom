@@ -9,6 +9,9 @@ use App\Models\Central\Tenants\Tenant;
 use App\Models\Central\Users\User;
 use App\Services\Central\Tenants\TenantCreator;
 use App\Services\Central\Tenants\TenantProvisioningRetry;
+use App\Services\Central\Tenants\TenantStatusService;
+use App\Enums\Central\Tenants\StatusEnum;
+use Illuminate\Validation\Rule;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -17,6 +20,15 @@ use Illuminate\Support\Str;
 
 class TenantController extends Controller
 {
+    public function archive(Request $request, Tenant $tenant, TenantStatusService $statuses): RedirectResponse
+    {
+        Gate::authorize('archiveOwn', $tenant);
+        $data = $request->validate(['expected_status' => ['required', Rule::enum(StatusEnum::class)]]);
+        $statuses->change($this->centralActor(), $tenant, 'archiveOwn', StatusEnum::from((int) $data['expected_status']), null);
+
+        return redirect()->route('dashboard')->with('status', 'Boutique archivée. Ses données sont conservées.');
+    }
+
     public function create(Request $request): View|RedirectResponse
     {
         $owner = $this->centralActor()->fresh();

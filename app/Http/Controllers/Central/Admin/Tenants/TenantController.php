@@ -133,6 +133,13 @@ class TenantController extends Controller
         return $this->changeState($request, $tenant, 'archive', 'Boutique archivée. Sa base et ses données sont conservées.');
     }
 
+    public function restore(Tenant $tenant): RedirectResponse
+    {
+        $this->states->restore($this->centralActor(), $tenant);
+
+        return redirect()->route('central.tenants.show', $tenant)->with('status', 'Boutique restaurée. Son activation reste à effectuer.');
+    }
+
     public function priorities(UpdateTenantPrioritiesRequest $request, Tenant $tenant): RedirectResponse
     {
         $this->states->priorities(

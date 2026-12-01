@@ -24,7 +24,7 @@ class SubscriptionWorkflowNotification extends Notification implements ShouldBeE
         public readonly string $url,
         public readonly bool $administrative = false,
     ) {
-        $this->onConnection('database')->onQueue('saas-documents')->afterCommit();
+        $this->onConnection(config('queue.documents_connection'))->onQueue('saas-documents')->afterCommit();
     }
 
     /**

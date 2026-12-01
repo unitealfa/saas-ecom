@@ -1,0 +1,10 @@
+FROM scratch
+COPY app/ /snapshot/app/
+COPY bootstrap/ /snapshot/bootstrap/
+COPY config/ /snapshot/config/
+COPY database/ /snapshot/database/
+COPY public/ /snapshot/public/
+COPY resources/ /snapshot/resources/
+COPY routes/ /snapshot/routes/
+COPY artisan composer.json composer.lock /snapshot/
+COPY deployment/docker/nginx-local.conf /snapshot/nginx-local.conf

@@ -231,6 +231,20 @@ test('archival cannot race with a running deployment', function (): void {
     expect($shop->fresh()->trashed())->toBeFalse();
 });
 
+test('a merchant archives only their own shop and an authorized administrator restores it inactive', function (): void {
+    $admin = module05Admin();
+    $owner = User::factory()->create(['legal_profile_version' => 1, 'legal_verification_status' => 2, 'legal_verified_at' => now(), 'legal_verified_by_id' => $admin->id]);
+    $other = User::factory()->create(['legal_profile_version' => 1, 'legal_verification_status' => 2, 'legal_verified_at' => now(), 'legal_verified_by_id' => $admin->id]);
+    $shop = module05Shop($owner, ['schema_version' => 'prepared-fixture', 'provisioned_at' => now(), 'status' => StatusEnum::ACTIVE]);
+    $this->actingAs($other, 'central')->post(route('owner.shops.archive', $shop), ['expected_status' => 2])->assertForbidden();
+    $this->actingAs($owner, 'central')->post(route('owner.shops.archive', $shop), ['expected_status' => 1])->assertSessionHasErrors('tenant');
+    $this->post(route('owner.shops.archive', $shop), ['expected_status' => 2])->assertSessionHasNoErrors();
+    expect(Tenant::withTrashed()->findOrFail($shop->id)->trashed())->toBeTrue();
+    $this->post(route('central.tenants.restore', $shop))->assertForbidden();
+    $this->actingAs($admin, 'central')->post(route('central.tenants.restore', $shop))->assertSessionHasNoErrors();
+    expect($shop->fresh()->status)->toBe(StatusEnum::INACTIVE)->and($shop->fresh()->trashed())->toBeFalse();
+});
+
 test('initial provisioning cannot be replaced by a manual administrative activation', function (): void {
     $admin = module05Admin();
     $owner = User::factory()->create();

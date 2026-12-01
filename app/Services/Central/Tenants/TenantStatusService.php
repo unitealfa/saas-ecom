@@ -24,7 +24,7 @@ use LogicException;
 
 class TenantStatusService
 {
-    private const array ACTIONS = ['suspend', 'activate', 'archive'];
+    private const array ACTIONS = ['suspend', 'activate', 'archive', 'archiveOwn'];
 
     /** Déploiements encore ouverts (en attente ou en cours). */
     private const array OPEN_DEPLOYMENT = [DeploymentStatus::PENDING, DeploymentStatus::RUNNING];
@@ -179,6 +179,10 @@ class TenantStatusService
             [$owner, $shops, $tenant] = $this->lockOwnerShops($tenant);
             abort_if($tenant === null, 404);
 
+            if ($action === 'archiveOwn') {
+                abort_unless($actor->id === $owner->id, 403);
+            }
+
             Gate::forUser($actor)->authorize($action, $tenant);
 
             if ($tenant->status !== $expected) {
@@ -196,7 +200,7 @@ class TenantStatusService
             $before = $tenant->status;
 
             $changed = match ($action) {
-                'archive' => $this->archive($tenant, $deployments),
+                'archive', 'archiveOwn' => $this->archive($tenant, $deployments),
                 'suspend' => $this->suspend($tenant, $deployments),
                 'activate' => $this->activate($actor, $owner, $shops, $tenant, $deployments, $reason),
             };
@@ -210,6 +214,21 @@ class TenantStatusService
                 'after' => ['status' => $tenant->status->value],
                 'reason' => $reason,
             ], 'État administratif de la boutique modifié.');
+        });
+    }
+
+    public function restore(User $actor, Tenant $tenant): void
+    {
+        $this->mutations->transaction(function () use ($actor, $tenant): void {
+            User::withTrashed()->whereKey($tenant->user_id)->lockForUpdate()->firstOrFail();
+            $current = Tenant::withTrashed()->whereKey($tenant->id)->where('uuid', $tenant->uuid)->lockForUpdate()->firstOrFail();
+            Gate::forUser($actor)->authorize('restore', $current);
+            $status = $this->isProvisioned($current) ? StatusEnum::INACTIVE : StatusEnum::PROVISIONING_FAILED;
+            $current->forceFill(['deleted_at' => null, 'status' => $status])->save();
+            $this->audit($actor, $current, 'tenant_restored', [
+                'before' => ['status' => StatusEnum::DELETED->value],
+                'after' => ['status' => $status->value],
+            ], 'Boutique restaurée sans activation automatique.');
         });
     }
 

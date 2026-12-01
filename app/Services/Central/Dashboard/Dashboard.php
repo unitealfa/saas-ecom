@@ -36,7 +36,8 @@ class Dashboard
                 && filled($shop->schema_version) && ! $running && $domain?->isReadyAsPrimary();
 
             return ['uuid' => $shop->uuid, 'name' => $shop->shop_name,
-                'status' => $preparing ? 'En préparation' : $shop->status->label(), 'ready' => (bool) $ready];
+                'status' => $preparing ? 'En préparation' : $shop->status->label(), 'ready' => (bool) $ready,
+                'status_value' => $shop->status->value];
         }), 'staff' => false];
     }
 }
