@@ -67,6 +67,8 @@ Route::middleware([
             Route::get('/', 'index')->name('index');
             Route::get('create', 'create')->name('create');
             Route::post('/', 'store')->name('store');
+            Route::get('{category}/edit', 'edit')->whereUuid('category')->name('edit');
+            Route::put('{category}', 'update')->whereUuid('category')->name('update');
         });
         Route::get('settings', [AccountSettingsController::class, 'show'])->name('settings.show');
         Route::put('settings/profile', [AccountSettingsController::class, 'updateProfile'])->name('settings.profile');

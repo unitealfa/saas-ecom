@@ -89,6 +89,20 @@ test('verified owners enter their shop once through a browser-bound signed grant
     $this->post($base.'/admin/categories', ['name' => 'Chemises', 'slug' => 'chemises', 'parent_uuid' => $parentUuid])
         ->assertRedirect();
     $this->get($base.'/admin/categories?search=Chemises')->assertOk()->assertSee('Chemises')->assertSee('Vêtements');
+    tenancy()->end();
+    [$childUuid, $parentVersion, $childVersion] = $tenant->run(function () use ($parentUuid) {
+        $parent = Category::where('uuid', $parentUuid)->sole();
+        $child = Category::where('slug', 'chemises')->sole();
+
+        return [$child->uuid, hash('sha256', json_encode($parent->getRawOriginal(), JSON_THROW_ON_ERROR)), hash('sha256', json_encode($child->getRawOriginal(), JSON_THROW_ON_ERROR))];
+    });
+    $this->get($base.'/admin/categories/'.$childUuid.'/edit')->assertOk()->assertSee('Modifier la catégorie');
+    $this->put($base.'/admin/categories/'.$childUuid, ['name' => 'Chemises et hauts', 'slug' => 'chemises',
+        'parent_uuid' => $parentUuid, 'position' => 4, 'is_active' => 0, 'expected_state' => $childVersion])->assertRedirect();
+    $this->put($base.'/admin/categories/'.$parentUuid, ['name' => 'Vêtements', 'slug' => 'vetements',
+        'parent_uuid' => $childUuid, 'position' => 0, 'expected_state' => $parentVersion])->assertRedirect();
+    $this->put($base.'/admin/categories/'.$childUuid, ['name' => 'Formulaire périmé', 'slug' => 'chemises',
+        'parent_uuid' => $parentUuid, 'position' => 0, 'expected_state' => $childVersion])->assertRedirect();
     $this->post($base.'/admin/categories', ['name' => 'Autre', 'slug' => 'chemises'])->assertRedirect();
     $this->post($base.'/admin/categories', ['name' => 'Autre', 'slug' => 'autre', 'parent_uuid' => (string) Str::uuid()])
         ->assertRedirect();
@@ -96,6 +110,10 @@ test('verified owners enter their shop once through a browser-bound signed grant
     $tenant->run(function () use ($owner): void {
         expect(Category::where('record_type', 1)->count())->toBe(2);
         expect(Category::where('slug', 'chemises')->sole()->parent?->slug)->toBe('vetements');
+        expect(Category::where('slug', 'chemises')->sole()->name)->toBe('Chemises et hauts')
+            ->and(Category::where('slug', 'chemises')->sole()->position)->toBe(4)
+            ->and((bool) Category::where('slug', 'chemises')->sole()->is_active)->toBeFalse()
+            ->and(Category::where('slug', 'vetements')->sole()->parent_id)->toBeNull();
         $local = LocalUser::where('central_user_uuid', $owner->uuid)->sole();
         expect(TenantAuthorizationMode::individualOnly())->toBeTrue()
             ->and($local->can('shop.roles.view'))->toBeTrue()

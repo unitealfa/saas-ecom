@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Tenant\Admin\Catalog;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\Catalog\StoreCategoryRequest;
+use App\Http\Requests\Tenant\Catalog\UpdateCategoryRequest;
 use App\Models\Tenant\Catalog\Category;
 use App\Services\ReferenceCacheGeneration;
 use App\Services\Tenant\Catalog\CategoryCreator;
+use App\Services\Tenant\Catalog\CategoryEditor;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -29,11 +31,8 @@ final class CategoryController extends Controller
     public function create(Request $request): View
     {
         Gate::forUser($request->user('tenant'))->authorize('create', Category::class);
-        $read = fn (): array => Category::query()->where('record_type', 1)
-            ->orderBy('name')->get(['uuid', 'name', 'slug'])->toArray();
-        $parents = ReferenceCacheGeneration::catalog((new Category)->getConnection(), 'categories', 'parents:v2', $read, $read, tenant()->uuid);
 
-        return view('tenant.pages.admin.categories.create', compact('parents'));
+        return view('tenant.pages.admin.categories.create', ['parents' => $this->parents(), 'category' => null]);
     }
 
     public function store(StoreCategoryRequest $request, CategoryCreator $creator): RedirectResponse
@@ -41,5 +40,34 @@ final class CategoryController extends Controller
         $creator->create($request->user('tenant'), $request->validated());
 
         return to_route('tenant.admin.categories.index')->with('status', 'Catégorie créée.');
+    }
+
+    public function edit(Request $request, string $category, CategoryEditor $editor): View
+    {
+        Gate::forUser($request->user('tenant'))->authorize('update', Category::class);
+        $category = Category::where('record_type', 1)->where('uuid', $category)->with('parent')->firstOrFail();
+        $parents = $this->parents();
+        if ($category->parent?->trashed()) {
+            $parents[] = $category->parent->only(['uuid', 'name', 'slug']);
+        }
+
+        return view('tenant.pages.admin.categories.create', [
+            'parents' => $parents, 'category' => $category, 'expectedState' => $editor->state($category),
+        ]);
+    }
+
+    public function update(UpdateCategoryRequest $request, string $category, CategoryEditor $editor): RedirectResponse
+    {
+        $editor->update($request->user('tenant'), $category, $request->validated());
+
+        return to_route('tenant.admin.categories.index')->with('status', 'Catégorie modifiée.');
+    }
+
+    private function parents(): array
+    {
+        $read = fn (): array => Category::query()->where('record_type', 1)
+            ->orderBy('name')->get(['uuid', 'name', 'slug'])->toArray();
+
+        return ReferenceCacheGeneration::catalog((new Category)->getConnection(), 'categories', 'parents:v2', $read, $read, tenant()->uuid);
     }
 }

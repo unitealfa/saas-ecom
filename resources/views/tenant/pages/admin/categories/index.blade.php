@@ -16,17 +16,25 @@
             <flux:table.columns>
                 <flux:table.column>Catégorie</flux:table.column>
                 <flux:table.column>Catégorie parente</flux:table.column>
+                <flux:table.column>Ordre</flux:table.column>
                 <flux:table.column>Statut</flux:table.column>
+                <flux:table.column>Actions</flux:table.column>
             </flux:table.columns>
             <flux:table.rows>
                 @forelse ($categories as $category)
                     <flux:table.row :key="$category->uuid">
                         <flux:table.cell variant="strong">{{ $category->name }}</flux:table.cell>
                         <flux:table.cell>{{ $category->parent?->name ?? '—' }}</flux:table.cell>
+                        <flux:table.cell>{{ $category->position }}</flux:table.cell>
                         <flux:table.cell><flux:badge size="sm" :color="$category->is_active ? 'green' : 'zinc'">{{ $category->is_active ? 'Active' : 'Inactive' }}</flux:badge></flux:table.cell>
+                        <flux:table.cell>
+                            @can('update', \App\Models\Tenant\Catalog\Category::class)
+                                <flux:dropdown position="bottom" align="end"><flux:button variant="ghost" size="sm" icon="bars-3" aria-label="Actions" /><flux:menu><flux:menu.item :href="route('tenant.admin.categories.edit', $category->uuid, false)">Modifier</flux:menu.item></flux:menu></flux:dropdown>
+                            @endcan
+                        </flux:table.cell>
                     </flux:table.row>
                 @empty
-                    <flux:table.row><flux:table.cell colspan="3">Aucune catégorie trouvée.</flux:table.cell></flux:table.row>
+                    <flux:table.row><flux:table.cell colspan="5">Aucune catégorie trouvée.</flux:table.cell></flux:table.row>
                 @endforelse
             </flux:table.rows>
         </flux:table>
