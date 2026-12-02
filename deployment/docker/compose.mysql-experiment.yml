@@ -3,8 +3,9 @@ services:
     image: ${AYDRA_MYSQL_EXPERIMENT_APP_IMAGE:?Définissez une image Alpine locale}
     pull_policy: never
     env_file:
-      - ${AYDRA_MYSQL_EXPERIMENT_ENV_FILE:?Définissez un fichier de configuration expérimental séparé}
-    environment:
+      - path: ${AYDRA_MYSQL_EXPERIMENT_ENV_FILE:?Définissez un fichier de configuration expérimental séparé}
+        format: raw
+    environment: &experiment-environment
       APP_ENV: local
       AYDRA_MYSQL_EXPERIMENT: '1'
       DB_CONNECTION: mysql
@@ -35,7 +36,7 @@ services:
       AYDRA_REFERENCE_CACHE_BACKEND: redis
       FILESYSTEM_DISK: local
       AYDRA_LOCAL_WORKERS: 'off'
-      AYDRA_REFERENCE_CACHE_DIRECT_READS: 'true'
+      AYDRA_REFERENCE_CACHE_DIRECT_READS: 'false'
     volumes:
       - app-experiment-storage:/app/storage
     networks:
@@ -45,6 +46,53 @@ services:
     security_opt:
       - no-new-privileges:true
     command: [php-fpm, -F]
+
+  horizon: &experiment-worker
+    profiles: [horizon]
+    image: aydra-alpine-worker:c5d25f6de0cb1b3364c57f89
+    pull_policy: never
+    working_dir: /app
+    init: true
+    env_file:
+      - path: ${AYDRA_MYSQL_EXPERIMENT_ENV_FILE:?Définissez un fichier de configuration expérimental séparé}
+        format: raw
+    environment: *experiment-environment
+    volumes:
+      - app-experiment-storage:/app/storage
+    tmpfs:
+      - /app/bootstrap/cache
+    networks:
+      - experiment
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    stop_grace_period: 330s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+    command: [php, artisan, horizon, --no-interaction]
+    healthcheck:
+      test: [CMD-SHELL, 'php artisan aydra:horizon-health --no-interaction >/dev/null 2>&1']
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 90s
+
+  provisioning:
+    <<: *experiment-worker
+    profiles: [provisioning]
+    command: [php, artisan, 'queue:work', central-provisioning, '--queue=tenant-provisioning', '--sleep=2', '--tries=3', '--timeout=300', '--max-time=3600', --no-interaction, -v]
+    healthcheck:
+      disable: true
+
+  scheduler:
+    <<: *experiment-worker
+    profiles: [scheduler]
+    command: [php, artisan, 'schedule:work', --no-interaction]
+    healthcheck:
+      disable: true
 
   nginx:
     image: ${AYDRA_MYSQL_EXPERIMENT_NGINX_IMAGE:?Definissez l'image Nginx Alpine locale}

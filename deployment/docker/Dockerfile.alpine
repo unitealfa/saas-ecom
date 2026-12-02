@@ -27,6 +27,7 @@ COPY --from=dependencies /app/vendor/ vendor/
 RUN npm run build
 
 FROM php-base AS runtime
+COPY --chmod=755 deployment/docker/aydra-with-secrets.sh /usr/local/bin/aydra-with-secrets
 COPY --from=dependencies /app/ /app/
 COPY --from=assets /app/public/build/ /app/public/build/
 RUN mkdir -p bootstrap/cache storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs storage/app/public \

@@ -17,6 +17,14 @@ class SubscriptionRequestActionRequest extends FormRequest
 {
     private const array ACTIONS = ['prepareInvoice' => 'prepareInvoice', 'choice' => 'update', 'revise' => 'update', 'cancel' => 'cancel', 'proof' => 'update', 'accept' => 'accept', 'reject' => 'reject'];
 
+    public function messages(): array
+    {
+        return [
+            'confirm_replacement.required' => 'Confirmez l’arrêt des droits actuels avant de modifier la demande.',
+            'confirm_replacement.accepted' => 'Confirmez l’arrêt des droits actuels avant de modifier la demande.',
+        ];
+    }
+
     /**
      * Determine if the user is authorized to make this request.
      */

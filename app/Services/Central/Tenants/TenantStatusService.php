@@ -8,6 +8,7 @@ use App\Enums\Central\Tenants\StatusEnum;
 use App\Enums\Central\Users\StatusEnum as UserStatus;
 use App\Enums\VerificationStatusEnum;
 use App\Models\Central\Deployments\TenantSchemaDeployment;
+use App\Models\Central\Audit\Activity;
 use App\Models\Central\Features\Feature;
 use App\Models\Central\Plans\PlanFeature;
 use App\Models\Central\Subscriptions\Subscription;
@@ -61,7 +62,13 @@ class TenantStatusService
 
             $this->profiles->assertPrepared($tenant, $owner);
 
-            if (! $this->isOwnerEligible($owner)) {
+            $createdByAdmin = Activity::forSubject($tenant)
+                ->where('event', 'provisioning_requested')
+                ->whereNotNull('causer_id')
+                ->where('causer_id', '!=', $owner->id)
+                ->exists();
+
+            if (! $this->isOwnerEligible($owner, requireVerifiedEmail: ! $createdByAdmin)) {
                 $tenant->status = StatusEnum::INACTIVE;
                 $tenant->save();
 
@@ -324,7 +331,7 @@ class TenantStatusService
             $this->fail('tenant', 'Terminez la préparation technique avant l’activation.');
         }
 
-        $this->assertOwnerEligible($owner);
+        $this->assertOwnerEligible($owner, requireVerifiedEmail: false);
         $this->profiles->assertPrepared($tenant, $owner);
 
         // $tenant appartient à $shops : rebalance() le sauvegarde avec les autres boutiques.
@@ -339,20 +346,20 @@ class TenantStatusService
         return filled($shop->schema_version) && $shop->provisioned_at !== null;
     }
 
-    private function isOwnerEligible(User $owner): bool
+    private function isOwnerEligible(User $owner, bool $requireVerifiedEmail = true): bool
     {
         return ! $owner->trashed()
             && $owner->status === UserStatus::ACTIVE
             && ! $this->access->isStaff($owner)
-            && $owner->email_verified_at !== null
+            && (! $requireVerifiedEmail || $owner->email_verified_at !== null)
             && $owner->legal_verification_status === VerificationStatusEnum::VERIFIED
             && $owner->legal_verified_at !== null
             && $owner->legal_profile_version !== null;
     }
 
-    private function assertOwnerEligible(User $owner): void
+    private function assertOwnerEligible(User $owner, bool $requireVerifiedEmail = true): void
     {
-        if (! $this->isOwnerEligible($owner)) {
+        if (! $this->isOwnerEligible($owner, $requireVerifiedEmail)) {
             $this->fail('tenant', 'Le propriétaire doit être un commerçant actif avec son e-mail et son dossier professionnel vérifiés.');
         }
     }

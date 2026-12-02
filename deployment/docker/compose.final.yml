@@ -1,0 +1,193 @@
+﻿x-app: &app
+  working_dir: /app
+  init: true
+  env_file:
+    - path: ${AYDRA_FINAL_ENV_FILE:?Renseigner le fichier env applicatif local}
+      format: raw
+  environment: &app-environment
+    AYDRA_MYSQL_EXPERIMENT: '0'
+    AYDRA_DOCKER_WORKER: '0'
+    DB_CONNECTION: mysql
+    DB_HOST: mysql
+    DB_PORT: '3306'
+    DB_DATABASE: ${AYDRA_FINAL_DB_NAME:?Renseigner la base centrale}
+    DB_URL: ''
+    DB_SOCKET: ''
+    DB_USERNAME: ${AYDRA_FINAL_DB_USER:?Renseigner le compte applicatif}
+    AYDRA_DB_SECRET_FILE: /run/secrets/mysql_app_password
+    REDIS_HOST: redis
+    REDIS_PORT: '6379'
+    REDIS_URL: ''
+    MAIL_MAILER: log
+    QUEUE_CONNECTION: redis
+    QUEUE_ACCOUNT_MAIL_CONNECTION: redis
+    SESSION_DRIVER: database
+    SESSION_COOKIE: aydra_final_session
+    SESSION_DOMAIN: ''
+    CACHE_STORE: redis
+    CACHE_LIMITER_STORE: redis-limiter
+    CACHE_SCHEDULER_STORE: redis-locks
+    PERMISSION_CACHE_STORE: redis-permissions
+    AYDRA_REFERENCE_CACHE_BACKEND: redis
+    AYDRA_REFERENCE_CACHE_DIRECT_READS: 'false'
+    VIEW_COMPILED_PATH: /var/cache/aydra/views
+    AYDRA_LOCAL_WORKERS: 'off'
+  secrets: [mysql_app_password, redis_password]
+  entrypoint: [/usr/local/bin/aydra-with-secrets]
+  volumes:
+    - storage:/app/storage
+  tmpfs:
+    - /app/bootstrap/cache:uid=82,gid=82,mode=0750
+  networks: [backend]
+  security_opt:
+    - no-new-privileges:true
+  restart: unless-stopped
+  depends_on:
+    mysql:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+x-worker: &worker
+  <<: *app
+  image: ${AYDRA_FINAL_WORKER_IMAGE:?Renseigner l'image worker Alpine locale}
+  build:
+    context: ../..
+    dockerfile: deployment/docker/Dockerfile.alpine
+    target: worker
+  user: '82:82'
+  stop_grace_period: 330s
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: '3'
+
+services:
+  nginx:
+    image: ${AYDRA_FINAL_NGINX_IMAGE:?Renseigner l'image Nginx Alpine locale}
+    build:
+      context: ../..
+      dockerfile: deployment/docker/Dockerfile.alpine
+      target: nginx
+    ports:
+      - '127.0.0.1:${AYDRA_FINAL_HTTP_PORT:-8080}:80'
+    volumes:
+      - storage:/app/storage:ro
+    networks: [frontend, backend]
+    restart: unless-stopped
+    depends_on:
+      php-fpm:
+        condition: service_healthy
+
+  php-fpm:
+    <<: *app
+    image: ${AYDRA_FINAL_WEB_IMAGE:?Renseigner l'image PHP-FPM Alpine locale}
+    build:
+      context: ../..
+      dockerfile: deployment/docker/Dockerfile.alpine
+      target: web
+    command: [php-fpm, -F]
+    healthcheck:
+      test: [CMD-SHELL, 'php -r "exit(@fsockopen(\"127.0.0.1\",9000) ? 0 : 1);"']
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 30s
+
+  mysql:
+    image: mysql:8.0.46
+    command:
+      - --max_connections=50
+      - --innodb_buffer_pool_size=128M
+      - --innodb_log_buffer_size=16M
+      - --performance_schema_digests_size=2000
+      - --performance_schema_events_statements_history_long_size=1000
+      - --lower_case_table_names=1
+      - --log_bin_trust_function_creators=1
+    environment:
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/mysql_root_password
+      MYSQL_ROOT_HOST: localhost
+    secrets: [mysql_root_password]
+    volumes:
+      - mysql-data:/var/lib/mysql
+    networks: [backend]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD-SHELL, 'MYSQL_PWD="$$(cat /run/secrets/mysql_root_password)" mysql --protocol=socket -uroot -Nse "SELECT 1" 2>/dev/null | grep -qx 1']
+      interval: 10s
+      timeout: 5s
+      retries: 18
+
+  redis:
+    image: redis:8.10.3-alpine
+    mem_limit: ${AYDRA_FINAL_REDIS_CONTAINER_MEMORY:-384m}
+    secrets: [redis_password]
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        password=$$(cat /run/secrets/redis_password)
+        case "$$password" in ''|*[!0-9a-f]*) exit 1 ;; esac
+        [ "$${#password}" -eq 64 ]
+        hash=$$(printf '%s' "$$password" | sha256sum)
+        acl=$$(mktemp /tmp/aydra-redis.XXXXXX)
+        printf 'user default on #%s ~* &* +@all\n' "$${hash%% *}" > "$$acl"
+        chown redis:redis "$$acl"
+        exec /usr/local/bin/docker-entrypoint.sh redis-server --aclfile "$$acl" --dir /data --appendonly yes --appendfsync everysec --maxmemory ${AYDRA_FINAL_REDIS_MAXMEMORY:-128mb} --maxmemory-policy noeviction
+    healthcheck:
+      test: [CMD-SHELL, 'password=$$(cat /run/secrets/redis_password) && test "$$(REDISCLI_AUTH="$$password" redis-cli --raw ping)" = PONG']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    volumes:
+      - redis-data:/data
+    networks: [backend]
+    restart: unless-stopped
+
+  horizon:
+    <<: *worker
+    command: [php, artisan, horizon, --no-interaction]
+    healthcheck:
+      test: [CMD-SHELL, '/usr/local/bin/aydra-with-secrets php artisan aydra:horizon-health --no-interaction >/dev/null 2>&1']
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 90s
+
+  provisioning:
+    <<: *worker
+    environment:
+      <<: *app-environment
+      DB_USERNAME: ${AYDRA_FINAL_PROVISIONING_DB_USER:?Renseigner le compte provisioning distinct}
+      AYDRA_FINAL_APP_DB_USER: ${AYDRA_FINAL_DB_USER:?Renseigner le compte applicatif}
+      AYDRA_DB_SECRET_FILE: /run/secrets/mysql_provisioning_password
+    secrets: [mysql_provisioning_password, redis_password]
+    command: [php, artisan, 'queue:work', central-provisioning, '--queue=tenant-provisioning', '--sleep=2', '--tries=3', '--timeout=300', '--max-time=3600', --no-interaction, -v]
+
+  scheduler:
+    <<: *worker
+    command: [php, artisan, 'schedule:work', --no-interaction]
+
+networks:
+  frontend: {}
+  backend:
+    internal: true
+
+volumes:
+  mysql-data:
+    name: aydra-final-mysql-data
+  redis-data:
+    name: aydra-final-redis-data
+  storage:
+    name: aydra-final-laravel-storage
+
+secrets:
+  mysql_app_password:
+    file: ${AYDRA_FINAL_MYSQL_APP_SECRET_FILE:?Renseigner le fichier secret applicatif MySQL}
+  mysql_root_password:
+    file: ${AYDRA_FINAL_MYSQL_ROOT_SECRET_FILE:?Renseigner le fichier secret root MySQL}
+  mysql_provisioning_password:
+    file: ${AYDRA_FINAL_MYSQL_PROVISIONING_SECRET_FILE:?Renseigner le fichier secret provisioning MySQL}
+  redis_password:
+    file: ${AYDRA_FINAL_REDIS_SECRET_FILE:?Renseigner le fichier secret Redis}

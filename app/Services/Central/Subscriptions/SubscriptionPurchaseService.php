@@ -59,7 +59,9 @@ class SubscriptionPurchaseService
                 $source = null;
                 if (isset($values['source_uuid'])) {
                     $source = Subscription::where('user_id', $owner->id)->where('uuid', $values['source_uuid'])->lockForUpdate()->firstOrFail();
-                    Gate::forUser($actor)->authorize('change', $source);
+                    if ($actor->id !== $owner->id) {
+                        Gate::forUser($actor)->authorize('change', $source);
+                    }
                     if (! hash_equals($source->transitionState(), $values['expected_source_state'])) {
                         throw ValidationException::withMessages(['expected_state' => 'L’abonnement a changé. Rechargez la page.']);
                     }
