@@ -89,6 +89,13 @@ final class ReferenceCacheMySqlConnection extends MySqlConnection
     private function catalogsFor(string $query, ?string $tenant): array
     {
         if ($this->getName() === 'tenant') {
+            if (preg_match('/\bcategories\b/i', $query)) {
+                if ($tenant === null || $tenant === '') {
+                    throw new RuntimeException('Reference cache tenant identity unavailable.');
+                }
+
+                return ['categories'];
+            }
             foreach (self::SHOP as $table) {
                 if (preg_match('/\b'.$table.'\b/i', $query)) {
                     if ($tenant === null || $tenant === '') {

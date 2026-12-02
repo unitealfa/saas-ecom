@@ -211,7 +211,7 @@ categories {
 products {
   u64 id PK "AUTO_INCREMENT ; interne"
   uuid uuid UK "UUID v4 ; public"
-  u64 category_id FK "?"
+  u64 category_id FK
   u8 category_record_type "?"
   varchar name
   varchar slug
@@ -1288,7 +1288,7 @@ users |o..o{ media : "FK created_by_id"
 users ||..o{ media : "POLY model_id ; shop_user ; collection profile_photo"
 categories |o..o{ categories : "FK parent_id"
 media |o..o{ categories : "FK media_id"
-categories |o..o{ products : "FK category_id"
+categories ||..o{ products : "FK category_id"
 products ||..o{ product_variants : "FK product_id"
 products ||..o{ product_options : "FK product_id"
 product_options |o..o{ product_options : "FK parent_id"
@@ -1740,7 +1740,7 @@ La présentation commune d’un produit : son nom, sa description et les informa
 |---|---|
 | `id` | le numéro unique qui permet de reconnaître cette ligne dans la base. Deux lignes différentes ne peuvent pas avoir le même `id`. |
 | `uuid` | identifiant public UUID v4 unique et indexé ; routes, API, formulaires et exports utilisent cet identifiant, sans exposer la PK numérique. |
-| `category_id` | l’identifiant de la catégorie. Il sert à relier cette ligne à la bonne information au lieu de recopier toutes ses données. Ce champ peut rester vide quand cette information n’est pas nécessaire ou pas encore connue. |
+| `category_id` | Catégorie principale obligatoire du produit ; elle doit désigner une fiche de type catégorie. |
 | `category_record_type` | Valeur calculée qui empêche de prendre une étiquette pour le rayon principal du produit. |
 | `name` | le nom affiché à l’utilisateur. Exemple : « Nombre de boutiques » ou « Livraison EcoTrack ». |
 | `slug` | la partie simple de l’adresse web. Exemple : `a-propos` dans `/a-propos`. |

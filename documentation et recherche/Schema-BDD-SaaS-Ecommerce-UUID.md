@@ -86,7 +86,7 @@ Exemple de migration documentaire, sur la connexion du modèle :
 Schema::create('products', function (Blueprint $table) {
     $table->id();
     $table->uuid('uuid');
-    $table->foreignId('category_id')->nullable()
+    $table->foreignId('category_id')
         ->constrained('categories')->restrictOnDelete()->restrictOnUpdate();
     $table->string('name');
     $table->unsignedTinyInteger('status')->default(1)->index()
@@ -1842,7 +1842,7 @@ erDiagram
     products {
         bigint_unsigned id PK "AUTO_INCREMENT ; interne"
         uuid uuid UK "UUID v4 ; public"
-        bigint_unsigned category_id FK "nullable ; categories.id"
+        bigint_unsigned category_id FK "obligatoire ; categories.id"
         tinyint_unsigned category_record_type "generated STORED ; 1 si category_id non NULL, sinon NULL"
         varchar name
         varchar slug
@@ -1897,7 +1897,7 @@ erDiagram
     }
     categories |o--o{ categories : parent_id
     media |o--o{ categories : media_id
-    categories |o--o{ products : category_id
+    categories ||--o{ products : category_id
     products ||--o{ product_variants : product_id
 ```
 
@@ -1941,7 +1941,8 @@ erDiagram
 
 - **`id`** : le numéro unique qui permet de reconnaître cette ligne dans la base. Deux lignes différentes ne peuvent pas avoir le même `id`.
 - **`uuid`** : identifiant public UUID v4 unique et indexé ; routes, API, formulaires et exports utilisent cet identifiant, sans exposer la PK numérique.
-- **`category_id`** : l’identifiant de la catégorie. Il sert à relier cette ligne à la bonne information au lieu de recopier toutes ses données. Ce champ peut rester vide quand cette information n’est pas nécessaire ou pas encore connue.
+- **`category_id`** : catégorie principale obligatoire du produit, référencée dans `categories` avec le type CATEGORY.
+- **Application aux données existantes** : avant d'imposer `NOT NULL` en base, identifier les produits sans catégorie et leur attribuer une catégorie appropriée. Cette décision documentaire ne modifie pas les migrations déjà exécutées.
 - **`name`** : le nom affiché à l’utilisateur. Exemple : « Nombre de boutiques » ou « Livraison EcoTrack ».
 - **`slug`** : la partie simple de l’adresse web. Exemple : `a-propos` dans `/a-propos`.
 - **`short_description`** : une petite description affichée rapidement, plus courte que la description complète. Ce champ peut rester vide quand cette information n’est pas nécessaire ou pas encore connue.
@@ -2123,7 +2124,7 @@ erDiagram
 - **`created_at`** : La date d’ajout de ce lien.
 - **`updated_at`** : La date de dernière modification autorisée du lien.
 
-**Deux familles, un dictionnaire :** categories.record_type est immuable et limité à 1 CATEGORY/2 TAG. Une étiquette n’a jamais de parent ; un parent de catégorie est lui-même CATEGORY. UNIQUE(record_type,slug) conserve deux espaces de noms indépendants. products.category_id est facultatif et ne vise que CATEGORY ; product_tags.tag_id vise seulement TAG. UNIQUE(product_id,tag_id) évite les doublons ; plusieurs produits partagent les mêmes rayons et étiquettes. Conserver les menus/hiérarchies de catégories, filtres par étiquettes et archivage. Les modèles/scopes/routes/Policies Category et Tag imposent leur type ; un alias tag ne résout jamais une catégorie. Les champs descriptifs supplémentaires de TAG sont facultatifs ; position=0 et is_active=true à la migration des anciennes étiquettes. Les caractéristiques structurées sont retirées du MVP ; description, marque, contenu/quantité et dimensions/poids directs des variantes restent possibles, sans nouvelle table ni nouveau JSON de caractéristiques. Les options Taille/Couleur et leurs variantes sont conservées en T3.
+**Deux familles, un dictionnaire :** categories.record_type est immuable et limité à 1 CATEGORY/2 TAG. Une étiquette n’a jamais de parent ; un parent de catégorie est lui-même CATEGORY. UNIQUE(record_type,slug) conserve deux espaces de noms indépendants. products.category_id est obligatoire et ne vise que CATEGORY ; product_tags.tag_id vise seulement TAG. UNIQUE(product_id,tag_id) évite les doublons ; plusieurs produits partagent les mêmes rayons et étiquettes. Conserver les menus/hiérarchies de catégories, filtres par étiquettes et archivage. Les modèles/scopes/routes/Policies Category et Tag imposent leur type ; un alias tag ne résout jamais une catégorie. Les champs descriptifs supplémentaires de TAG sont facultatifs ; position=0 et is_active=true à la migration des anciennes étiquettes. Les caractéristiques structurées sont retirées du MVP ; description, marque, contenu/quantité et dimensions/poids directs des variantes restent possibles, sans nouvelle table ni nouveau JSON de caractéristiques. Les options Taille/Couleur et leurs variantes sont conservées en T3.
 
 ### T5 — Vente et avis
 

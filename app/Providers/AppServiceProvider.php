@@ -107,6 +107,8 @@ class AppServiceProvider extends ServiceProvider
 {
     /** @var array<class-string, class-string> Modèle => policy. */
     private const array POLICIES = [
+        \App\Models\Tenant\Catalog\Category::class => \App\Policies\Tenant\CategoryPolicy::class,
+        \App\Models\Tenant\Catalog\Tag::class => \App\Policies\Tenant\TagPolicy::class,
         DatabaseNotification::class => NotificationPolicy::class,
         Activity::class => ActivityPolicy::class,
         SaasCreditNote::class => SaasCreditNotePolicy::class,
@@ -181,6 +183,8 @@ class AppServiceProvider extends ServiceProvider
             'saas_sequence' => BillingSequence::class,
             'central_user' => User::class,
             'shop_user' => ShopUser::class,
+            'shop_category' => \App\Models\Tenant\Catalog\Category::class,
+            'shop_tag' => \App\Models\Tenant\Catalog\Tag::class,
             'shop' => Shop::class,
             'shop_address' => ShopAddress::class,
             'shop_social_link' => ShopSocialLink::class,

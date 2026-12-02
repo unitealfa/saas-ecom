@@ -7,6 +7,7 @@ use App\Models\Central\Features\Feature;
 use App\Models\Central\Plans\Plan;
 use App\Models\Central\Plans\PlanFeature;
 use App\Models\Central\Tenants\Tenant;
+use App\Models\Tenant\Catalog\Category;
 use App\Models\Tenant\Users\User as LocalUser;
 use App\Models\User;
 use App\Services\Central\Subscriptions\DefaultSubscription;
@@ -20,6 +21,7 @@ use Database\Seeders\Central\TenantTeamQuotaFeatureSeeder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 afterEach(function (): void {
@@ -78,8 +80,57 @@ test('verified owners enter their shop once through a browser-bound signed grant
         ->assertSee('Personnel')->assertSee('Profils et rôles')->assertSee('Permissions')->assertSee('Équipe');
     $this->get($base.'/admin/shop/profile')->assertOk();
     $this->get($base.'/admin/permissions')->assertOk();
+    $this->get($base.'/admin/categories')->assertOk()->assertSee('Catégories')->assertSee('Aucune catégorie trouvée.');
+    $this->get($base.'/admin/categories/create')->assertOk()->assertSee('Catégorie parente');
+    $this->get($base.'/admin/tags/create')->assertOk()->assertSee('Créer une étiquette');
+    $this->post($base.'/admin/tags', ['name' => 'Été', 'slug' => 'ete'])->assertRedirect();
+    $this->post($base.'/admin/tags', ['name' => 'Autre', 'slug' => 'ete'])->assertRedirect();
+    tenancy()->end();
+    [$tagUuid, $tagVersion] = $tenant->run(function () {
+        $tag = \App\Models\Tenant\Catalog\Tag::where('slug', 'ete')->sole();
+
+        return [$tag->uuid, hash('sha256', json_encode($tag->getRawOriginal(), JSON_THROW_ON_ERROR))];
+    });
+    $this->get($base.'/admin/tags')->assertOk()->assertSee('Été');
+    $this->get($base.'/admin/tags/'.$tagUuid.'/edit')->assertOk()->assertSee('Modifier l’étiquette');
+    $this->put($base.'/admin/tags/'.$tagUuid, ['name' => 'Été 2027', 'slug' => 'ete', 'is_active' => 0, 'expected_state' => $tagVersion])->assertRedirect();
+    $this->put($base.'/admin/tags/'.$tagUuid, ['name' => 'Ancien formulaire', 'slug' => 'ete', 'is_active' => 1, 'expected_state' => $tagVersion])->assertRedirect();
+    $this->post($base.'/admin/categories', ['name' => 'Vêtements', 'slug' => 'vetements'])
+        ->assertRedirect();
+    tenancy()->end();
+    $parentUuid = $tenant->run(fn () => Category::where('slug', 'vetements')->sole()->uuid);
+    $this->post($base.'/admin/categories', ['name' => 'Chemises', 'slug' => 'chemises', 'parent_uuid' => $parentUuid])
+        ->assertRedirect();
+    $this->get($base.'/admin/categories?search=Chemises')->assertOk()->assertSee('Chemises')->assertSee('Vêtements');
+    tenancy()->end();
+    [$childUuid, $parentVersion, $childVersion] = $tenant->run(function () use ($parentUuid) {
+        $parent = Category::where('uuid', $parentUuid)->sole();
+        $child = Category::where('slug', 'chemises')->sole();
+
+        return [$child->uuid, hash('sha256', json_encode($parent->getRawOriginal(), JSON_THROW_ON_ERROR)), hash('sha256', json_encode($child->getRawOriginal(), JSON_THROW_ON_ERROR))];
+    });
+    $this->get($base.'/admin/categories/'.$childUuid.'/edit')->assertOk()->assertSee('Modifier la catégorie');
+    $this->put($base.'/admin/categories/'.$childUuid, ['name' => 'Chemises et hauts', 'slug' => 'chemises',
+        'parent_uuid' => $parentUuid, 'position' => 4, 'is_active' => 0, 'expected_state' => $childVersion])->assertRedirect();
+    $this->put($base.'/admin/categories/'.$parentUuid, ['name' => 'Vêtements', 'slug' => 'vetements',
+        'parent_uuid' => $childUuid, 'position' => 0, 'expected_state' => $parentVersion])->assertRedirect();
+    $this->put($base.'/admin/categories/'.$childUuid, ['name' => 'Formulaire périmé', 'slug' => 'chemises',
+        'parent_uuid' => $parentUuid, 'position' => 0, 'expected_state' => $childVersion])->assertRedirect();
+    $this->post($base.'/admin/categories', ['name' => 'Autre', 'slug' => 'chemises'])->assertRedirect();
+    $this->post($base.'/admin/categories', ['name' => 'Autre', 'slug' => 'autre', 'parent_uuid' => (string) Str::uuid()])
+        ->assertRedirect();
     $this->get($target)->assertForbidden();
     $tenant->run(function () use ($owner): void {
+        expect(Category::where('record_type', 2)->where('slug', 'ete')->count())->toBe(1)
+            ->and(Category::where('record_type', 2)->where('slug', 'ete')->sole()->parent_id)->toBeNull()
+            ->and(Category::where('record_type', 2)->where('slug', 'ete')->sole()->name)->toBe('Été 2027')
+            ->and((bool) Category::where('record_type', 2)->where('slug', 'ete')->sole()->is_active)->toBeFalse();
+        expect(Category::where('record_type', 1)->count())->toBe(2);
+        expect(Category::where('slug', 'chemises')->sole()->parent?->slug)->toBe('vetements');
+        expect(Category::where('slug', 'chemises')->sole()->name)->toBe('Chemises et hauts')
+            ->and(Category::where('slug', 'chemises')->sole()->position)->toBe(4)
+            ->and((bool) Category::where('slug', 'chemises')->sole()->is_active)->toBeFalse()
+            ->and(Category::where('slug', 'vetements')->sole()->parent_id)->toBeNull();
         $local = LocalUser::where('central_user_uuid', $owner->uuid)->sole();
         expect(TenantAuthorizationMode::individualOnly())->toBeTrue()
             ->and($local->can('shop.roles.view'))->toBeTrue()
