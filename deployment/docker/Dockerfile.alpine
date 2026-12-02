@@ -1,0 +1,50 @@
+FROM php:8.5.13-fpm-alpine@sha256:51414d5291758fe27f58a64c7e8a078465d32cc7dcef7bda803f5b36019802e0 AS php-base
+RUN apk add --no-cache ca-certificates icu-libs icu-data-full libzip libpng libjpeg-turbo freetype fontconfig ttf-dejavu \
+    && apk add --no-cache --virtual .build-deps $PHPIZE_DEPS icu-dev libzip-dev libpng-dev libjpeg-turbo-dev freetype-dev \
+    && docker-php-ext-configure gd --with-freetype --with-jpeg \
+    && docker-php-ext-install -j"$(nproc)" pdo_mysql pcntl intl zip gd bcmath \
+    && pecl install redis-6.3.0 && docker-php-ext-enable redis \
+    && php -r 'exit(extension_loaded("Zend OPcache") && extension_loaded("posix") && extension_loaded("pcntl") ? 0 : 1);' \
+    && apk del .build-deps
+WORKDIR /app
+
+FROM composer:2@sha256:5b2137f112f939a92788ceb5e55f54859d9dbf467a44037cf7760bdda949f365 AS composer-bin
+FROM php-base AS dependencies
+COPY --from=composer-bin /usr/bin/composer /usr/local/bin/composer
+COPY composer.json composer.lock ./
+RUN --mount=type=cache,target=/tmp/composer-cache COMPOSER_CACHE_DIR=/tmp/composer-cache composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-interaction
+COPY . .
+RUN composer dump-autoload --no-dev --no-scripts --optimize --no-interaction
+
+FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS assets
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci
+COPY vite.config.js ./
+COPY resources/ resources/
+COPY public/ public/
+COPY --from=dependencies /app/vendor/ vendor/
+RUN npm run build
+
+FROM php-base AS runtime
+COPY --from=dependencies /app/ /app/
+COPY --from=assets /app/public/build/ /app/public/build/
+RUN mkdir -p bootstrap/cache storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs storage/app/public \
+    && mkdir -p /var/cache/aydra/views \
+    && chown www-data:www-data /var/cache/aydra/views \
+    && chmod 0750 /var/cache/aydra/views \
+    && chown -R www-data:www-data bootstrap/cache storage \
+    && ln -s /app/storage/app/public /app/public/storage
+RUN printf 'opcache.enable=1\nopcache.enable_cli=0\nopcache.validate_timestamps=1\nopcache.revalidate_freq=0\n' > /usr/local/etc/php/conf.d/aydra-opcache.ini \
+    && printf '[www]\nclear_env = no\n' > /usr/local/etc/php-fpm.d/zzz-aydra.conf
+
+FROM runtime AS worker
+CMD ["php", "-v"]
+
+FROM runtime AS web
+CMD ["php-fpm"]
+
+FROM nginx:1.28.0-alpine AS nginx
+COPY --from=assets /app/public/ /app/public/
+COPY deployment/docker/nginx-local.conf /etc/nginx/conf.d/default.conf
+RUN ln -s /app/storage/app/public /app/public/storage

@@ -1,0 +1,68 @@
+services:
+  php-fpm:
+    image: ${AYDRA_MYSQL_EXPERIMENT_APP_IMAGE:?Définissez une image Alpine locale}
+    pull_policy: never
+    env_file:
+      - ${AYDRA_MYSQL_EXPERIMENT_ENV_FILE:?Définissez un fichier de configuration expérimental séparé}
+    environment:
+      APP_ENV: local
+      AYDRA_MYSQL_EXPERIMENT: '1'
+      DB_CONNECTION: mysql
+      DB_HOST: mysql
+      DB_PORT: '3306'
+      DB_DATABASE: aydra
+      DB_USERNAME: aydra_experiment
+      DB_URL: ''
+      DB_SOCKET: ''
+      REDIS_HOST: redis
+      REDIS_PORT: '6379'
+      REDIS_URL: ''
+      REDIS_PASSWORD: ''
+      REDIS_PREFIX: 'aydra:experiment:'
+      REDIS_PERMISSIONS_PREFIX: 'aydra:experiment:permissions:'
+      HORIZON_PREFIX: 'aydra:experiment:horizon:'
+      QUEUE_CONNECTION: redis
+      QUEUE_ACCOUNT_MAIL_CONNECTION: redis
+      MAIL_MAILER: log
+      SESSION_DRIVER: database
+      SESSION_COOKIE: aydra_experiment_session
+      SESSION_DOMAIN: ''
+      VIEW_COMPILED_PATH: /var/cache/aydra/views
+      CACHE_STORE: redis
+      CACHE_LIMITER_STORE: redis-limiter
+      CACHE_SCHEDULER_STORE: redis-locks
+      PERMISSION_CACHE_STORE: redis-permissions
+      AYDRA_REFERENCE_CACHE_BACKEND: redis
+      FILESYSTEM_DISK: local
+      AYDRA_LOCAL_WORKERS: 'off'
+      AYDRA_REFERENCE_CACHE_DIRECT_READS: 'true'
+    volumes:
+      - app-experiment-storage:/app/storage
+    networks:
+      - experiment
+    tmpfs:
+      - /app/bootstrap/cache:uid=82,gid=82,mode=0750
+    security_opt:
+      - no-new-privileges:true
+    command: [php-fpm, -F]
+
+  nginx:
+    image: ${AYDRA_MYSQL_EXPERIMENT_NGINX_IMAGE:?Definissez l'image Nginx Alpine locale}
+    pull_policy: never
+    ports:
+      - '127.0.0.1:8081:80'
+    volumes:
+      - app-experiment-storage:/app/storage:ro
+    networks:
+      - experiment
+    depends_on:
+      - php-fpm
+
+
+networks:
+  experiment:
+    external: true
+    name: aydra-mysql-benchmark-net
+
+volumes:
+  app-experiment-storage: {}

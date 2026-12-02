@@ -1,0 +1,29 @@
+services:
+  provisioning: &alpine-worker
+    environment:
+      VIEW_COMPILED_PATH: /var/cache/aydra/views
+    volumes: !override
+      - type: bind
+        source: ../../.env
+        target: /app/.env
+        read_only: true
+      - type: bind
+        source: ../../storage
+        target: /app/storage
+  horizon: *alpine-worker
+  scheduler: *alpine-worker
+  documents: *alpine-worker
+  account-mail: *alpine-worker
+  php-fpm:
+    environment:
+      VIEW_COMPILED_PATH: /var/cache/aydra/views
+    volumes: !override
+      - type: bind
+        source: ../../.env
+        target: /app/.env
+        read_only: true
+      - type: bind
+        source: ../../storage
+        target: /app/storage
+    tmpfs: !override
+      - /app/bootstrap/cache:uid=82,gid=82,mode=0750

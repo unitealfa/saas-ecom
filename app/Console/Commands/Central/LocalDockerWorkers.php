@@ -102,12 +102,19 @@ final class LocalDockerWorkers extends Command
             $webImage = 'aydra-web-local:'.substr(hash_file('sha256', $webDockerfile), 0, 16);
             $project = 'aydra-'.substr(hash('sha256', strtolower(str_replace('\\', '/', base_path()))), 0, 12);
             $lockHash = hash('sha256', hash_file('sha256', base_path('composer.json')).hash_file('sha256', base_path('composer.lock')).$image.hash_file('sha256', base_path('deployment/docker/install-dependencies.sh')));
+            $alpine = getenv('AYDRA_DOCKER_RUNTIME') === 'alpine';
+            if ($alpine) {
+                $lockHash = hash('sha256', $lockHash.hash_file('sha256', base_path('package.json')).hash_file('sha256', base_path('package-lock.json')).hash_file('sha256', base_path('vite.config.js')));
+            }
             $mailHost = (string) config('mail.mailers.smtp.host');
             if (in_array($mailHost, ['localhost', '127.0.0.1', '::1'], true)) {
                 $mailHost = 'host.docker.internal';
             }
             $revision = $this->revision($lockHash);
             $sourceMode = getenv('AYDRA_DOCKER_SOURCE') === 'image';
+            if ($alpine && ! $sourceMode) {
+                throw new RuntimeException('Le runtime Alpine exige AYDRA_DOCKER_SOURCE=image.');
+            }
             $sourceImage = 'aydra-source-local:'.substr($revision, 0, 24);
             $env = [
                 'AYDRA_WORKER_IMAGE' => $image,
@@ -121,6 +128,14 @@ final class LocalDockerWorkers extends Command
                 'AYDRA_SOURCE_NGINX_IMAGE' => 'aydra-source-nginx:'.substr($revision, 0, 24),
             ];
             $socket = getenv('AYDRA_DOCKER_REDIS_TRANSPORT') === 'socket';
+            if ($alpine && $socket) {
+                throw new RuntimeException('Le runtime Alpine expérimental exige Redis TCP.');
+            }
+            if ($alpine) {
+                foreach (['WORKER', 'WEB', 'NGINX'] as $kind) {
+                    $env['AYDRA_SOURCE_'.$kind.'_IMAGE'] = 'aydra-alpine-'.strtolower($kind).':'.substr($revision, 0, 24);
+                }
+            }
             $web = $socket || getenv('AYDRA_DOCKER_WEB') === '1';
             if ($sourceMode && ! $web) {
                 throw new RuntimeException('Le mode image exige AYDRA_DOCKER_WEB=1.');
@@ -132,6 +147,9 @@ final class LocalDockerWorkers extends Command
             }
             if ($sourceMode) {
                 array_push($compose, '-f', base_path('deployment/docker/compose.image.yml'));
+            }
+            if ($alpine) {
+                array_push($compose, '-f', base_path('deployment/docker/compose.alpine.yml'));
             }
             if ($socket) {
                 array_push($compose, '-f', base_path('deployment/docker/compose.socket.yml'));
@@ -155,11 +173,11 @@ final class LocalDockerWorkers extends Command
             $inspect = new Process(['docker', 'image', 'inspect', $image], base_path());
             $inspect->setTimeout(30);
             $inspect->run();
-            if (! $inspect->isSuccessful()) {
+            if (! $alpine && ! $inspect->isSuccessful()) {
                 $this->info('Construction locale du runtime PHP Aydra.');
                 $this->runProcess(['docker', 'build', '--tag', $image, '--file', $dockerfile, base_path('deployment/docker')], [], true, 1800);
             }
-            if ($web) {
+            if ($web && ! $alpine) {
                 $inspectWeb = new Process(['docker', 'image', 'inspect', $webImage], base_path());
                 $inspectWeb->setTimeout(30);
                 $inspectWeb->run();
@@ -167,7 +185,7 @@ final class LocalDockerWorkers extends Command
                     $this->runProcess(['docker', 'build', '--tag', $webImage, '--file', $webDockerfile, base_path('deployment/docker')], [], true, 1800);
                 }
             }
-            if ($sourceMode) {
+            if ($sourceMode && ! $alpine) {
                 $this->runProcess(['docker', 'build', '--tag', $sourceImage, '--file', base_path('deployment/docker/Dockerfile.snapshot'), base_path()], [], true, 1800);
                 if ($this->revision($lockHash) !== $revision) {
                     throw new RuntimeException('Le code a changé pendant la construction. Relancez la commande.');
@@ -178,9 +196,20 @@ final class LocalDockerWorkers extends Command
                         '--build-arg', 'AYDRA_WEB_BASE='.$webImage, '--file', base_path('deployment/docker/Dockerfile.image'), base_path()], [], true, 1800);
                 }
             }
+            if ($alpine) {
+                foreach (['worker' => 'AYDRA_SOURCE_WORKER_IMAGE', 'web' => 'AYDRA_SOURCE_WEB_IMAGE', 'nginx' => 'AYDRA_SOURCE_NGINX_IMAGE'] as $target => $key) {
+                    $this->runProcess(['docker', 'build', '--target', $target, '--tag', $env[$key],
+                        '--file', base_path('deployment/docker/Dockerfile.alpine'), base_path()], [], true, 1800);
+                }
+                if ($this->revision($lockHash) !== $revision) {
+                    throw new RuntimeException('Le code a changé pendant la construction. Relancez la commande.');
+                }
+            }
             $this->runProcess([...$compose, 'config', '--quiet'], $env, false, 30);
             // Do not replace dependencies used by a running worker: volume is keyed by lock/image.
-            $this->runProcess([...$compose, 'run', '--rm', '--no-deps', 'dependencies'], $env, true, 900);
+            if (! $alpine) {
+                $this->runProcess([...$compose, 'run', '--rm', '--no-deps', 'dependencies'], $env, true, 900);
+            }
             if ($action === 'restart' || ($sourceMode && $action !== 'check')) {
                 $this->runProcess([...$compose, 'stop', ...$services], $env, true, 420);
             }
