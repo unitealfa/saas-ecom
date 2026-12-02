@@ -82,6 +82,19 @@ test('verified owners enter their shop once through a browser-bound signed grant
     $this->get($base.'/admin/permissions')->assertOk();
     $this->get($base.'/admin/categories')->assertOk()->assertSee('Catégories')->assertSee('Aucune catégorie trouvée.');
     $this->get($base.'/admin/categories/create')->assertOk()->assertSee('Catégorie parente');
+    $this->get($base.'/admin/tags/create')->assertOk()->assertSee('Créer une étiquette');
+    $this->post($base.'/admin/tags', ['name' => 'Été', 'slug' => 'ete'])->assertRedirect();
+    $this->post($base.'/admin/tags', ['name' => 'Autre', 'slug' => 'ete'])->assertRedirect();
+    tenancy()->end();
+    [$tagUuid, $tagVersion] = $tenant->run(function () {
+        $tag = \App\Models\Tenant\Catalog\Tag::where('slug', 'ete')->sole();
+
+        return [$tag->uuid, hash('sha256', json_encode($tag->getRawOriginal(), JSON_THROW_ON_ERROR))];
+    });
+    $this->get($base.'/admin/tags')->assertOk()->assertSee('Été');
+    $this->get($base.'/admin/tags/'.$tagUuid.'/edit')->assertOk()->assertSee('Modifier l’étiquette');
+    $this->put($base.'/admin/tags/'.$tagUuid, ['name' => 'Été 2027', 'slug' => 'ete', 'is_active' => 0, 'expected_state' => $tagVersion])->assertRedirect();
+    $this->put($base.'/admin/tags/'.$tagUuid, ['name' => 'Ancien formulaire', 'slug' => 'ete', 'is_active' => 1, 'expected_state' => $tagVersion])->assertRedirect();
     $this->post($base.'/admin/categories', ['name' => 'Vêtements', 'slug' => 'vetements'])
         ->assertRedirect();
     tenancy()->end();
@@ -108,6 +121,10 @@ test('verified owners enter their shop once through a browser-bound signed grant
         ->assertRedirect();
     $this->get($target)->assertForbidden();
     $tenant->run(function () use ($owner): void {
+        expect(Category::where('record_type', 2)->where('slug', 'ete')->count())->toBe(1)
+            ->and(Category::where('record_type', 2)->where('slug', 'ete')->sole()->parent_id)->toBeNull()
+            ->and(Category::where('record_type', 2)->where('slug', 'ete')->sole()->name)->toBe('Été 2027')
+            ->and((bool) Category::where('record_type', 2)->where('slug', 'ete')->sole()->is_active)->toBeFalse();
         expect(Category::where('record_type', 1)->count())->toBe(2);
         expect(Category::where('slug', 'chemises')->sole()->parent?->slug)->toBe('vetements');
         expect(Category::where('slug', 'chemises')->sole()->name)->toBe('Chemises et hauts')

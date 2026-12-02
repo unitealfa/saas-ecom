@@ -45,6 +45,11 @@
                 @can('viewAny', \App\Models\Tenant\Catalog\Category::class)
                     <flux:sidebar.item icon="squares-2x2" :href="route('tenant.admin.categories.index', absolute: false)" :current="request()->routeIs('tenant.admin.categories.*')">Catégories</flux:sidebar.item>
                 @endcan
+                @can('update', \App\Models\Tenant\Catalog\Tag::class)
+                    <flux:sidebar.item icon="tag" :href="route('tenant.admin.tags.index', absolute: false)" :current="request()->routeIs('tenant.admin.tags.*')">Étiquettes</flux:sidebar.item>
+                @elsecan('create', \App\Models\Tenant\Catalog\Tag::class)
+                    <flux:sidebar.item icon="tag" :href="route('tenant.admin.tags.create', absolute: false)" :current="request()->routeIs('tenant.admin.tags.*')">Créer une étiquette</flux:sidebar.item>
+                @endcan
                 @if ($showPersonnel)
                     <flux:sidebar.group heading="Personnel" icon="user-group" expandable :expanded="request()->routeIs('tenant.admin.roles.*', 'tenant.admin.permissions.*', 'tenant.admin.users.*')">
                         @can('viewAny', \App\Models\Tenant\Roles\Role::class)
