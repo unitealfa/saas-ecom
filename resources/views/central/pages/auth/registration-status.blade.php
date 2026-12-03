@@ -1,5 +1,4 @@
 <x-layouts::auth title="Votre inscription Aydra">
-    @if (session('status'))<flux:callout>{{ session('status') }}</flux:callout>@endif
     @if ($errors->any())<flux:callout variant="danger" role="alert">{{ $errors->first() }}</flux:callout>@endif
     <div class="space-y-6"
         x-data="{

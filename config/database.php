@@ -18,12 +18,7 @@ $mysqlOptions = extension_loaded('pdo_mysql') && is_string($sslCa) && $sslCa !==
     ? [Mysql::ATTR_SSL_CA => $sslCa, Mysql::ATTR_SSL_VERIFY_SERVER_CERT => true]
     : [];
 
-$localDocker = env('APP_ENV') === 'local' && (env('AYDRA_LOCAL_WORKERS') === 'docker' || (string) env('AYDRA_DOCKER_WORKER') === '1');
 $redisPassword = env('REDIS_PASSWORD');
-if ($localDocker) {
-    $passwordFile = base_path('storage/app/private/aydra-redis.password');
-    $redisPassword = is_file($passwordFile) && is_readable($passwordFile) ? trim((string) file_get_contents($passwordFile)) : null;
-}
 
 $redisConnection = [
     'url' => env('REDIS_URL'),
@@ -50,7 +45,7 @@ $redisDatabases = [
     'catalogs' => env('REDIS_CATALOGS_DB', '7'),
     'horizon_meta' => env('REDIS_HORIZON_DB', '8'),
 ];
-if ($localDocker) {
+if (env('APP_ENV') === 'local') {
     $numbers = array_map(
         static fn (mixed $value): int|false => filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 15]]),
         $redisDatabases,

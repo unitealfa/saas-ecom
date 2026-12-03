@@ -9,6 +9,7 @@ use App\Models\Central\Roles\Role;
 use App\Models\Central\Users\User;
 use App\Notifications\Central\Auth\AccountInvitation;
 use Database\Seeders\Central\AuthorizationSeeder;
+use Database\Seeders\Central\FreePlanSeeder;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Notification;
@@ -18,6 +19,8 @@ function centralDecisionPayload(User $user): array
 {
     return ['expected_status' => $user->status->value, 'legal_profile_version' => $user->legal_profile_version ?? 0];
 }
+
+pest()->use(\Tests\Support\CommittedAccountMail::class);
 
 beforeEach(function (): void {
     $this->seed(AuthorizationSeeder::class);
@@ -112,6 +115,7 @@ test('an empty professional dossier can be validated with its current version', 
 })->with(['first decision' => null, 'legacy incomplete dossier' => 1]);
 
 test('an invitation token verifies the current email once without a second verification message', function (): void {
+    $this->seed(FreePlanSeeder::class);
     Notification::fake();
     $this->actingAs($this->admin, 'central')->post(route('central.users.store'), [
         'last_name' => 'Invité', 'first_name' => 'Karim', 'email' => 'invite@example.test',
@@ -132,7 +136,7 @@ test('an invitation token verifies the current email once without a second verif
     expect(Password::broker('central')->tokenExists($target, $token))->toBeFalse();
     $this->post(route('password.update'), $data)->assertSessionHasErrors('email');
     expect(Activity::forSubject($target)->where('event', 'account_invitation_accepted')->count())->toBe(1);
-});
+})->group('committed-account-mail');
 
 test('a password reset alone does not verify a public account without an invitation', function (): void {
     Notification::fake();
@@ -165,20 +169,25 @@ test('the pending list displays contact details without other accounts or privat
         ->assertDontSee($active->email)->assertDontSee('PRIVATE-PENDING-NIF');
 });
 
-test('approval validates the dossier without verifying the email', function (): void {
+test('approval requires a verified email and does not alter its verification', function (): void {
     $approver = User::factory()->create();
     $approver->assignRole(Role::createWithPermissions('registration-approver', ['saas.users.approve' => 10, 'saas.users.view' => 10]));
     $target = User::factory()->unverified()->create(['status' => StatusEnum::PENDING, 'legal_verification_status' => VerificationStatusEnum::INCOMPLETE]);
     $this->actingAs($approver, 'central')->get(route('central.users.pending'))->assertOk();
+    $this->post(route('central.users.approve', $target), centralDecisionPayload($target))->assertForbidden();
+    expect($target->fresh()->status)->toBe(StatusEnum::PENDING)
+        ->and($target->fresh()->hasVerifiedEmail())->toBeFalse();
+    $target->forceFill(['email_verified_at' => now()->startOfSecond()])->save();
+    $verifiedAt = $target->email_verified_at;
     $this->post(route('central.users.approve', $target), centralDecisionPayload($target))->assertRedirect(route('central.users.pending'));
     expect($target->fresh()->status)->toBe(StatusEnum::ACTIVE);
-    expect($target->fresh()->hasVerifiedEmail())->toBeFalse();
+    expect($target->fresh()->email_verified_at->equalTo($verifiedAt))->toBeTrue();
     expect($target->fresh()->legal_verification_status)->toBe(VerificationStatusEnum::VERIFIED);
     expect(Activity::forSubject($target)->where('event', 'central_account_approved')->count())->toBe(1);
     $this->post(route('logout'));
     $this->post(route('login.store'), ['email' => $target->email, 'password' => 'password'])->assertSessionHasNoErrors();
     $this->assertAuthenticatedAs($target, 'central');
-    $this->get(route('dashboard'))->assertRedirect(route('verification.notice'));
+    $this->get(route('dashboard'))->assertRedirect(route('owner.first-shop'));
 });
 
 test('refusing an inscription keeps the account and limits login to refusal guidance', function (): void {

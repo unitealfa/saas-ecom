@@ -139,6 +139,20 @@ function assertDocumentedDatabaseSchema(string $context): void
     $expectedTables = array_merge(array_keys($tables), $technical);
     sort($actualTables);
     sort($expectedTables);
+    if (getenv('AYDRA_TEST_SCHEMA_DIAGNOSTICS') === '1') {
+        // Test database metadata only; no row values or credentials are exported.
+        $snapshot = ['context' => $context, 'missing_tables' => array_values(array_diff($expectedTables, $actualTables)),
+            'unexpected_tables' => array_values(array_diff($actualTables, $expectedTables)), 'tables' => []];
+        foreach ($actualTables as $name) {
+            $columns = $schema->getColumns($name);
+            $actualNames = array_column($columns, 'name');
+            $documentedNames = array_keys($tables[$name] ?? []);
+            $snapshot['tables'][$name] = ['missing_columns' => array_values(array_diff($documentedNames, $actualNames)),
+                'undocumented_columns' => isset($tables[$name]) ? array_values(array_diff($actualNames, $documentedNames)) : [],
+                'columns' => $columns, 'indexes' => $schema->getIndexes($name), 'foreign_keys' => $schema->getForeignKeys($name)];
+        }
+        fwrite(STDOUT, "\nAYDRA_SCHEMA_SNAPSHOT_BEGIN\n".json_encode($snapshot, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)."\nAYDRA_SCHEMA_SNAPSHOT_END\n");
+    }
     expect($actualTables)->toBe($expectedTables);
 
     foreach ($tables as $table => $fields) {
@@ -164,7 +178,7 @@ function assertDocumentedDatabaseSchema(string $context): void
                 expect($actual[$column]['auto_increment'])->toBeFalse($context.'.'.$table.'.'.$column.' must reference an existing ID');
             }
             if ($driver === 'mysql' && $column === 'id' && in_array('PK', $field['keys'], true)) {
-                expect($actual[$column]['auto_increment'])->toBeTrue($context.'.'.$table.'.id generates the record identity');
+                expect($actual[$column]['auto_increment'])->toBe($field['type'] === 'u64', $context.'.'.$table.'.id generation matches its documented type');
             }
 
             if (in_array('UK', $field['keys'], true) && ! ($table === 'roles' && $column === 'permission_signature')) {

@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Tests\Tenant\Tenancy\TenantTestSeeder;
 use Tests\TestCase;
+use Tests\Support\WorkerDiagnostics;
 
 
 beforeEach(function (): void {
@@ -74,9 +75,9 @@ test('database account mail payloads are encrypted and carry the correct tenant 
         expect((string) $payload['tenant_id'])->toBe((string) $expected[$index]['tenant_id']);
         expect($payload['data']['command'])->not->toContain($expected[$index]['url']);
     }
-    Artisan::call('queue:work', ['connection' => 'database', '--queue' => 'default', '--stop-when-empty' => true, '--sleep' => 0, '--no-interaction' => true]);
+    $diagnostics = WorkerDiagnostics::run(['connection' => 'database', '--queue' => 'default', '--memory' => 512, '--stop-when-empty' => true, '--sleep' => 0, '--no-interaction' => true], 'default');
     expect(tenancy()->initialized)->toBeFalse();
-    expect(DB::connection(config('tenancy.database.central_connection'))->table('jobs')->where('queue', 'default')->count())->toBe(0);
+    expect(DB::connection(config('tenancy.database.central_connection'))->table('jobs')->where('queue', 'default')->count())->toBe(0, $diagnostics);
     foreach ($expected as $entry) {
         $tenant = Tenant::findOrFail($entry['tenant_id']);
         $tenant->run(function () use ($entry): void {

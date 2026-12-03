@@ -39,8 +39,8 @@ test('prepared tenant photos remain local to each database and cannot use centra
             ])->save();
             expect($owner->fresh()->profilePhoto->uuid)->toBe($uuid);
             expect(Media::count())->toBe(1);
-            expect($owner->fresh()->profile_photo_url)->toBe(asset('default-avatar.svg'));
-            expect(Route::has('tenant.profile-photo.show'))->toBeFalse();
+            expect($owner->fresh()->profile_photo_url)->toContain('/profile-photos/'.$owner->uuid, 'signature=');
+            expect(Route::has('tenant.profile-photo.show'))->toBeTrue();
             expect($central->profile_photo_url)->toBe(asset('default-avatar.svg'));
             expect(fn () => app(ProfilePhotoService::class)->update($central, UploadedFile::fake()->image('portrait.png')))
                 ->toThrow(AuthorizationException::class);

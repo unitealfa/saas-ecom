@@ -5,8 +5,11 @@ use App\Models\Central\Roles\Role;
 use App\Models\User;
 use Database\Seeders\Central\AuthorizationSeeder;
 use Database\Seeders\Central\CountrySeeder;
+use Database\Seeders\Central\FreePlanSeeder;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Support\Facades\Notification;
+
+pest()->use(\Tests\Support\CommittedAccountMail::class);
 
 beforeEach(function (): void {
     $this->seed([CountrySeeder::class, AuthorizationSeeder::class]);
@@ -57,6 +60,7 @@ test('country actions displayed before revocation cannot be executed afterwards'
 });
 
 test('a new country starts inactive and active selection is enforced during registration', function (): void {
+    $this->seed(FreePlanSeeder::class);
     $this->actingAs($this->admin, 'central')->post(route('central.countries.store'), [
         'code' => ' tn ', 'name_fr' => 'Tunisie', 'name_en' => 'Tunisia', 'name_ar' => 'تونس',
     ])->assertSessionHasNoErrors();
@@ -73,7 +77,7 @@ test('a new country starts inactive and active selection is enforced during regi
     ])->assertSessionHasNoErrors();
     expect(User::where('email', 'country-owner@example.test')->firstOrFail()->country_id)->toBe($country->id);
     Notification::assertSentTo(User::where('email', 'country-owner@example.test')->firstOrFail(), VerifyEmail::class);
-});
+})->group('committed-account-mail');
 
 test('inactive countries and archived codes cannot be selected or silently reused', function (): void {
     $france = Country::where('code', 'FR')->firstOrFail();

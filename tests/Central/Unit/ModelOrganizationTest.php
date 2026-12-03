@@ -76,7 +76,7 @@ test('organized models preserve their tables connections and persisted morph typ
     [App\Models\Tenant\Permissions\Permission::class, 'permissions', 'tenant', 'App\\Models\\Tenant\\Permission'],
     [App\Models\Tenant\Media\Media::class, 'media', 'tenant', 'App\\Models\\Tenant\\Media'],
     [App\Models\Tenant\Audit\Activity::class, 'activity_log', 'tenant', 'App\\Models\\Tenant\\Activity'],
-    [Shop::class, 'shop', 'tenant', 'App\\Models\\Tenant\\Shop'],
+    [Shop::class, 'shop', 'tenant', 'shop'],
 ]);
 
 test('compatibility aliases retain their parent factories and policies', function (): void {

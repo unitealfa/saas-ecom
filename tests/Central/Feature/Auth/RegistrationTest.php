@@ -15,6 +15,9 @@ use Illuminate\Support\Facades\Notification;
 use Laravel\Fortify\Features;
 use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mailer\Transport\TransportInterface;
+use Tests\Support\CommittedAccountMail;
+
+pest()->use(CommittedAccountMail::class);
 
 beforeEach(function () {
     $this->skipUnlessFortifyHas(Features::registration());
@@ -53,7 +56,7 @@ test('new users can register', function () {
     $this->post(route('login.store'), ['email' => 'test@example.com', 'password' => 'password'])
         ->assertRedirect(route('verification.notice'));
     expect(Tenant::count())->toBe(0);
-});
+})->group('committed-account-mail');
 
 test('public registration cannot inject an approved status or privileged fields', function (): void {
     Notification::fake();
@@ -71,7 +74,7 @@ test('public registration cannot inject an approved status or privileged fields'
     expect($target->roles()->exists())->toBeFalse();
     expect($target->phone)->toBe('+213779107446');
     Notification::assertSentTo($target, VerifyEmail::class);
-});
+})->group('committed-account-mail');
 
 test('registration survives SMTP failure without claiming that verification mail was sent', function (bool $json): void {
     $this->seed(CountrySeeder::class);
@@ -105,7 +108,7 @@ test('registration survives SMTP failure without claiming that verification mail
     Log::shouldHaveReceived('warning')->once()->with('Central account email delivery failed.', [
         'operation' => 'verification', 'user_uuid' => $user->uuid, 'exception_class' => TransportException::class,
     ]);
-})->with(['web form' => [false], 'JSON registration' => [true]]);
+})->with(['web form' => [false], 'JSON registration' => [true]])->group('committed-account-mail');
 
 test('registered notifications skip verified central accounts', function (): void {
     $user = User::factory()->create();

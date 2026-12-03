@@ -1,4 +1,6 @@
-# Mails de comptes : mode synchrone par défaut
+# Mails de comptes : historique et configuration actuelle
+
+> Architecture actuelle : `compose.final.yml`, avec `compose.smtp.yml` en option. Les commandes Docker historiques ci-dessous ne sont plus applicables ; voir [Workers Docker locaux](Workers-Docker-Locaux.md). Ne pas relancer automatiquement des envois dont le résultat est incertain.
 
 > Pour activer localement les listeners en mode database avec Docker, consulter [Workers Docker locaux](Workers-Docker-Locaux.md). La valeur par défaut de l’application reste sync ; ne pas démarrer simultanément Windows et Docker.
 

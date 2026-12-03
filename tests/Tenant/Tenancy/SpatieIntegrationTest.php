@@ -139,7 +139,7 @@ test('Spatie caches permissions and records activity in the correct MySQL databa
             ->transaction(fn () => DB::connection()->getDatabaseName()))
             ->not->toBe($centralDatabase);
         $user = ShopUser::firstOrFail();
-        $user->forceFill(['membership_status' => 1, 'joined_at' => now()])->save();
+        $user->forceFill(['membership_status' => 1, 'joined_at' => now(), 'email_verified_at' => now()])->save();
         $permission = TenantPermission::create(['name' => 'products.manage', 'guard_name' => 'tenant']);
         $role = TenantRole::create(['name' => 'manager', 'guard_name' => 'tenant']);
         $role->givePermissionTo($permission);
@@ -148,6 +148,8 @@ test('Spatie caches permissions and records activity in the correct MySQL databa
         expect($user->getAttribute('membership_status'))->toBe(MembershipStatusEnum::ACTIVE);
         expect($user->roles()->count())->toBe(1);
         expect($role->permissions()->count())->toBe(1);
+        expect(\App\Services\Tenant\Authorization\TenantAuthorizationMode::individualOnly())->toBeTrue();
+        expect($user->permissions()->where('permissions.id', $permission->id)->exists())->toBeTrue();
         expect($user->hasPermissionTo('products.manage'))->toBeTrue();
         expect($user->can('products.manage'))->toBeTrue();
         expect(app(CauserResolver::class)->resolve())->toBeNull();
@@ -164,7 +166,9 @@ test('Spatie caches permissions and records activity in the correct MySQL databa
     });
     $second->run(function (): void {
         $user = ShopUser::firstOrFail();
-        $user->forceFill(['membership_status' => 1, 'joined_at' => now()])->save();
+        $user->forceFill(['membership_status' => 1, 'joined_at' => now(), 'email_verified_at' => now()])->save();
+        TenantPermission::create(['name' => 'products.manage', 'guard_name' => 'tenant']);
+        expect($user->hasPermissionTo('products.manage'))->toBeFalse();
         expect($user->can('products.manage'))->toBeFalse();
         expect(TenantActivity::where('description', 'Shop A marker')->exists())->toBeFalse();
         DB::transaction(fn () => activity()->causedBy($user)->log('Shop B marker'));

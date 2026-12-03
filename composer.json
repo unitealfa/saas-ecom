@@ -60,7 +60,6 @@
         ],
         "dev": [
             "Composer\\Config::disableProcessTimeout",
-            "@php artisan aydra:docker-workers dev-start --no-interaction",
             "npm run dev"
         ],
         "lint": [

@@ -3,10 +3,10 @@
 use App\Enums\Central\Tenants\StatusEnum;
 use App\Enums\VerificationStatusEnum;
 use App\Models\Central\Audit\Activity;
-use App\Models\Central\Domains\Domain;
 use App\Models\Central\Roles\Role;
 use App\Models\Central\Tenants\Tenant;
 use App\Models\User;
+use Database\Factories\Central\DomainFactory;
 use Database\Seeders\Central\AuthorizationSeeder;
 use Database\Seeders\Central\LocalAuthenticationSeeder;
 use Illuminate\Support\Facades\Event;
@@ -52,7 +52,7 @@ test('merchant dashboard shows only the owners shops and refuses the administrat
     Event::fake([TenantCreated::class]);
     $ready = Tenant::factory()->create(['user_id' => $owner->id, 'shop_name' => 'Boutique de Karim',
         'status' => StatusEnum::ACTIVE, 'schema_version' => 'test-prepared', 'provisioned_at' => now()]);
-    Domain::factory()->create(['tenant_id' => $ready->id, 'is_primary' => true,
+    DomainFactory::new()->create(['tenant_id' => $ready->id, 'is_primary' => true,
         'verification_status' => VerificationStatusEnum::VERIFIED, 'verified_at' => now()]);
     $preparing = Tenant::factory()->create(['user_id' => $owner->id, 'shop_name' => 'Boutique en préparation',
         'status' => StatusEnum::PROVISIONING]);
@@ -116,21 +116,25 @@ test('user list search escapes names and binds query input', function (): void {
         ->set('search', "' OR 1=1 --")->assertDontSee('escaped@example.test');
 });
 
-test('local authentication seeding adds staff without changing existing owner or admin accounts', function (): void {
+test('local authentication seeding preserves existing accounts and does not create demonstration staff', function (): void {
     $this->seed(AuthorizationSeeder::class);
     $admin = User::factory()->unverified()->create(['email' => 'existing-admin@example.test']);
     $admin->assignRole(Role::findByName('root'));
     $snapshot = $admin->fresh()->getAttributes();
-
     $this->seed(LocalAuthenticationSeeder::class);
-    $manager = User::where('email', 'manager@example.test')->firstOrFail();
+    expect(User::count())->toBe(1);
+    $manager = User::factory()->create(['email' => 'manager@example.test']);
+    $manager->assignRole(Role::findByName('user-manager', 'central'));
+    $reader = User::factory()->create(['email' => 'reader@example.test']);
+    $reader->assignRole(Role::findByName('user-reader', 'central'));
+
     $firstAssignment = $manager->roles()->firstOrFail()->pivot->assigned_at;
     $this->seed(LocalAuthenticationSeeder::class);
 
     expect($admin->fresh()->getAttributes())->toBe($snapshot);
     expect(User::count())->toBe(3);
     expect($manager->roles()->firstOrFail()->pivot->assigned_at)->toEqual($firstAssignment);
-    expect(Activity::where('event', 'local_authentication_seeded')->count())->toBe(2);
+    expect(Activity::where('event', 'local_authentication_seeded')->count())->toBe(0);
     expect($manager->can('saas.users.create'))->toBeTrue();
     expect(User::where('email', 'reader@example.test')->firstOrFail()->can('saas.users.create'))->toBeFalse();
 });

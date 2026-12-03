@@ -74,17 +74,27 @@ test('Redis cleanup removes an obsolete generation and keeps the active entry', 
     config(['central.reference_cache.deployment' => 'test-'.bin2hex(random_bytes(12))]);
     $cache = ReferenceCacheGeneration::shared();
     $identity = hash('sha256', 'cleanup');
+    $started = microtime(true);
     $old = $cache->generation($identity);
-    $cache->rememberRedis($identity, 'test', 60, fn () => ['old']);
+    $cache->rememberRedis($identity, 'test', 3600, fn () => ['old']);
     $token = $cache->begin($identity);
     expect($cache->finish($identity, $token))->toBeTrue();
     $current = $cache->generation($identity);
-    $cache->rememberRedis($identity, 'test', 60, fn () => ['current']);
+    $cache->rememberRedis($identity, 'test', 3600, fn () => ['current']);
     $redis = Redis::connection('catalogs');
     $suffix = ':'.hash('sha256', 'test');
-    expect($cache->pruneRedisScope($identity, false))->toBe(1)
-        ->and($redis->exists('entry:'.$identity.':'.$old.$suffix))->toBe(0)
-        ->and($redis->exists('entry:'.$identity.':'.$current.$suffix))->toBe(1);
+    $oldKey = 'entry:'.$identity.':'.$old.$suffix;
+    $currentKey = 'entry:'.$identity.':'.$current.$suffix;
+    expect($redis->exists($oldKey))->toBe(1)->and($redis->exists($currentKey))->toBe(1)
+        ->and($redis->ttl($oldKey))->toBeGreaterThan(3500)->and($redis->ttl($currentKey))->toBeGreaterThan(3500);
+    $removed = 0;
+    for ($i = 0; $i < 100 && $removed === 0; $i++) {
+        $removed += $cache->pruneRedisScope($identity, false);
+    }
+    expect(microtime(true) - $started)->toBeLessThan(3500)
+        ->and($removed)->toBe(1)
+        ->and($redis->exists($oldKey))->toBe(0)
+        ->and($redis->exists($currentKey))->toBe(1);
 });
 
 test('Redis cleanup progresses beyond one hundred identities while preserving active entries', function (): void {

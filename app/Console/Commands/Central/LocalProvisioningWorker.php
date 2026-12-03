@@ -25,8 +25,13 @@ class LocalProvisioningWorker extends Command
 
             return self::FAILURE;
         }
-        if (config('aydra-workers.driver') === 'docker' && in_array($action, ['install', 'start'], true)) {
-            $this->error('Mode Docker actif : utilisez aydra:docker-workers start. Les anciennes tâches Windows peuvent être arrêtées avec aydra:local-queue stop.');
+        if (config('aydra-workers.driver') !== 'windows' && in_array($action, ['install', 'start'], true)) {
+            $this->error('Activez explicitement AYDRA_LOCAL_WORKERS=windows après avoir arrêté les workers Docker.');
+
+            return self::FAILURE;
+        }
+        if (in_array($action, ['install', 'start'], true) && ! $this->dockerWorkersAbsent()) {
+            $this->error('Démarrage refusé : des conteneurs Aydra sont actifs ou leur absence ne peut pas être vérifiée.');
 
             return self::FAILURE;
         }
@@ -84,6 +89,38 @@ class LocalProvisioningWorker extends Command
         }
 
         return self::SUCCESS;
+    }
+
+    private function dockerWorkersAbsent(): bool
+    {
+        try {
+            $contexts = new Process(['docker', 'context', 'ls', '--format', '{{.Name}}'], base_path());
+            $contexts->setTimeout(10);
+            $contexts->run();
+            if (! $contexts->isSuccessful() || trim($contexts->getOutput()) === '') {
+                return false;
+            }
+            foreach (preg_split('/\R+/', trim($contexts->getOutput())) as $context) {
+                if (! preg_match('/^[a-zA-Z0-9_.-]+$/D', $context)) {
+                    return false;
+                }
+                $process = new Process(['docker', '--context', $context, 'ps', '--quiet'], base_path());
+                $process->setTimeout(10);
+                $process->run();
+                if (! self::dockerResultIsSafe($process->isSuccessful(), $process->getOutput())) {
+                    return false;
+                }
+            }
+        } catch (\Throwable) {
+            return false;
+        }
+
+        return true;
+    }
+
+    public static function dockerResultIsSafe(bool $successful, string $output): bool
+    {
+        return $successful && trim($output) === '';
     }
 
     private function literal(string $value): string

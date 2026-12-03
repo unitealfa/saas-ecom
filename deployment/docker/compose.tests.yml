@@ -1,0 +1,64 @@
+services:
+  mysql:
+    image: mysql:8.0.46
+    network_mode: none
+    environment:
+      MYSQL_ROOT_PASSWORD: aydra-disposable-test-only
+      MYSQL_ROOT_HOST: "127.0.0.1"
+      MYSQL_DATABASE: aydra_testing
+    command: [--skip-log-bin, --log-bin-trust-function-creators=1]
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: [CMD-SHELL, 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysql --protocol=tcp -h 127.0.0.1 -uroot -Nse "SELECT 1" | grep -qx 1']
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 30s
+
+  redis:
+    image: redis:8.10.3-alpine
+    network_mode: service:mysql
+    command: [redis-server, --bind, 127.0.0.1, --port, '16379', --save, '', --appendonly, 'no']
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, redis-cli, -h, 127.0.0.1, -p, '16379', ping]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  tests:
+    build:
+      context: ../..
+      dockerfile: deployment/docker/Dockerfile.tests
+    network_mode: service:mysql
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      APP_ENV: testing
+      APP_URL: http://aydra.localhost
+      APP_CONFIG_CACHE: /tmp/aydra-test-config.php
+      APP_ROUTES_CACHE: /tmp/aydra-test-routes.php
+      DB_CONNECTION: mysql
+      DB_HOST: 127.0.0.1
+      DB_PORT: '3306'
+      DB_DATABASE: aydra_testing
+      DB_USERNAME: root
+      DB_PASSWORD: aydra-disposable-test-only
+      DB_URL: ''
+      REDIS_HOST: 127.0.0.1
+      REDIS_PORT: '16379'
+      REDIS_URL: ''
+      AYDRA_TEST_REDIS_PORT: '16379'
+      MAIL_MAILER: array
+      QUEUE_CONNECTION: sync
+      CACHE_STORE: array
+      SESSION_DRIVER: array
+      AYDRA_LOCAL_WORKERS: 'off'
+    entrypoint: [/bin/sh, -ec, 'export APP_KEY="base64:$$(php -r "echo base64_encode(random_bytes(32));")"; exec "$$@"', aydra-tests]
+    command: [php, artisan, test, --compact]

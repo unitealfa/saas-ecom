@@ -20,10 +20,15 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 
+pest()->use(\Tests\Support\CommittedAccountMail::class);
+
 beforeEach(function (): void {
     $this->seed([CountrySeeder::class, AuthorizationSeeder::class]);
     Notification::fake();
-    Queue::fake();
+    $queue = Queue::fake();
+    if ($this->requiresCommittedAccountMail()) {
+        $queue->except([\Illuminate\Events\CallQueuedListener::class]);
+    }
     $this->admin = User::factory()->create();
     $this->admin->assignRole(Role::findByName('root', 'central'));
 });
@@ -138,7 +143,7 @@ test('a replacement email is unverified and invalidates the former reset token',
     $this->assertDatabaseMissing('password_reset_tokens', ['email' => $oldEmail]);
     Notification::assertSentTo(User::findOrFail($user->id), VerifyEmail::class);
     $this->post(route('login.store'), ['email' => $user->email, 'password' => 'password'])->assertRedirect(route('verification.notice'));
-});
+})->group('committed-account-mail');
 
 test('personal email changes immediately refresh the authenticated identity and verification state', function (): void {
     $this->actingAs($this->admin, 'central');
@@ -146,7 +151,7 @@ test('personal email changes immediately refresh the authenticated identity and 
     expect(auth('central')->user()->email)->toBe('new-admin@example.test')
         ->and(auth('central')->user()->hasVerifiedEmail())->toBeFalse();
     Notification::assertSentTo(User::findOrFail($this->admin->id), VerifyEmail::class);
-});
+})->group('committed-account-mail');
 
 test('user searches support local and formatted phone input only with authorized access', function (): void {
     $user = User::factory()->create(['phone' => '0779107446']);

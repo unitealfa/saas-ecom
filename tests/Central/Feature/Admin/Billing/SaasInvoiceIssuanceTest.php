@@ -395,7 +395,10 @@ test('invoice forms enforce server values while owner views and filters remain c
     expect(SaasInvoice::count())->toBe(0);
     $invoice = issuanceDraft($f);
     $this->get(route('central.invoices.show', $invoice))->assertOk()->assertSee('3000.00')->assertDontSee('Émettre la facture');
-    $this->get(route('central.invoices.index', ['status' => DocumentStatusEnum::ISSUED->value]))->assertOk()->assertSee('Aucune facture préparée.');
+    expect($invoice->status)->toBe(DocumentStatusEnum::DRAFT);
+    $this->get(route('central.invoices.index', ['status' => DocumentStatusEnum::ISSUED->value]))
+        ->assertOk()->assertSee('Aucune facture ne correspond à votre recherche.')
+        ->assertViewHas('invoices', fn ($invoices): bool => ! $invoices->getCollection()->contains('id', $invoice->id));
     $this->actingAs($f['owner'], 'central')->get(route('owner.billing.index'))->assertOk()->assertSee('3000.00');
     $alias = Route::has('central.alias.0.owner.invoices.index')
         ? 'central.alias.0.owner.invoices.index' : 'central.alias.1.owner.invoices.index';

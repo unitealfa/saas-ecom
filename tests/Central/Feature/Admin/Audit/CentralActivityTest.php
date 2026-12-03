@@ -18,10 +18,12 @@ function activityActor(array $permissions): User
 
 test('central activity readers can search without exposing raw private properties', function (): void {
     $actor = activityActor(['saas.activity.view']);
-    activity('billing')->causedBy($actor)->event('invoice_issued')->withProperties(['password' => 'never-show-secret'])->log('Facture émise.');
-    activity('shipping')->causedBy($actor)->event('carrier_updated')->log('Transporteur modifié.');
+    $included = activity('billing')->causedBy($actor)->event('invoice_issued')->withProperties(['password' => 'never-show-secret'])->log('Facture émise.');
+    $excluded = activity('shipping')->causedBy($actor)->event('carrier_updated')->log('Transporteur modifié.');
     $this->actingAs($actor, 'central')->get(route('central.activity.index', ['event' => 'invoice_issued']))
-        ->assertOk()->assertSee('invoice_issued')->assertDontSee('carrier_updated')->assertDontSee('never-show-secret');
+        ->assertOk()->assertSee('invoice_issued')->assertDontSee('never-show-secret')
+        ->assertViewHas('activities', fn ($activities) => $activities->getCollection()->pluck('id')->all() === [$included->id])
+        ->assertDontSee(route('central.activity.show', $excluded));
 });
 
 test('activity export is separately authorized and exports only filtered safe fields', function (): void {
@@ -41,9 +43,11 @@ test('activity filters use public actor and subject identifiers and do not revea
     $subject = User::factory()->create();
     $other = User::factory()->create();
     $target = activity('users')->causedBy($actor)->performedOn($subject)->event('target_event')->withProperties(['token' => 'secret-detail'])->log('Compte modifié.');
-    activity('users')->causedBy($actor)->performedOn($other)->event('other_event')->log('Autre compte.');
+    $unrelated = activity('users')->causedBy($actor)->performedOn($other)->event('other_event')->log('Autre compte.');
     $this->actingAs($actor, 'central')->get(route('central.activity.index', ['actor_uuid' => $actor->uuid, 'subject_uuid' => $subject->uuid]))
-        ->assertOk()->assertSee('target_event')->assertSee($subject->uuid)->assertDontSee('other_event');
+        ->assertOk()->assertSee('target_event')->assertSee($subject->uuid)->assertDontSee($other->uuid)
+        ->assertViewHas('activities', fn ($activities) => $activities->getCollection()->pluck('id')->all() === [$target->id])
+        ->assertDontSee(route('central.activity.show', $unrelated));
     $this->get(route('central.activity.show', $target))->assertOk()->assertSee($subject->uuid)->assertDontSee('secret-detail');
     expect(Activity::where('event', 'central_activity_viewed')->count())->toBe(2);
     $csv = $this->get(route('central.activity.export', ['actor_uuid' => $actor->uuid, 'subject_uuid' => $subject->uuid]))->assertOk()->streamedContent();

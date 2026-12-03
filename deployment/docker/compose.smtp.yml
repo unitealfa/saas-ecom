@@ -1,0 +1,31 @@
+services:
+  php-fpm: &gmail-smtp
+    environment: &gmail-environment
+      AYDRA_GMAIL_SMTP: '1'
+      MAIL_MAILER: smtp
+      MAIL_SCHEME: smtp
+      MAIL_HOST: smtp.gmail.com
+      MAIL_PORT: '587'
+      MAIL_USERNAME: automatiquexmail@gmail.com
+      MAIL_FROM_ADDRESS: automatiquexmail@gmail.com
+      MAIL_FROM_NAME: Aydra
+      MAIL_SMTP_TIMEOUT: '20'
+      MAIL_REQUIRE_TLS: 'true'
+      MAIL_VERIFY_PEER: 'true'
+      MAIL_URL: null
+    secrets:
+      - mysql_app_password
+      - redis_password
+      - gmail_password
+    networks:
+      - backend
+      - smtp-egress
+
+  horizon: *gmail-smtp
+
+networks:
+  smtp-egress: {}
+
+secrets:
+  gmail_password:
+    file: ${AYDRA_GMAIL_SECRET_FILE:?Renseigner le fichier secret Gmail hors du dépôt}

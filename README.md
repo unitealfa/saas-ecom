@@ -178,7 +178,7 @@ npm.cmd run dev
 
 ### 10. Démarrer les tâches planifiées locales
 
-**Mode Docker : ne pas exécuter la commande ci-dessous.** Le Scheduler est déjà démarré par `aydra:docker-workers start` (ou `php artisan serve`). La procédure historique ci-dessous concerne uniquement le mode Windows ou un lancement manuel sans Scheduler actif.
+**Mode Docker : ne pas exécuter la commande ci-dessous.** Le Scheduler est géré par `deployment/docker/compose.final.yml`. La procédure historique ci-dessous concerne uniquement le mode Windows ou un lancement manuel sans Scheduler actif.
 
 Dans un troisième terminal ouvert à la racine :
 
@@ -189,7 +189,7 @@ $aydraPhp = "$env:USERPROFILE\.config\herd\bin\php85\php.exe"
 
 ### 11. Vérifier le démarrage
 
-En mode Docker, remplacer les commandes `aydra:local-queue status/stop/start` ci-dessous par `aydra:docker-workers status/stop/start` ; après modification du code ou du `.env`, utiliser `php artisan config:clear` si nécessaire puis `php artisan aydra:docker-workers restart`.
+En mode Docker, utiliser `deployment/docker/compose.final.yml` et la procédure des workers Docker locaux. Ne pas démarrer simultanément les workers Windows sur les mêmes files.
 
 ```powershell
 & $aydraPhp artisan --version

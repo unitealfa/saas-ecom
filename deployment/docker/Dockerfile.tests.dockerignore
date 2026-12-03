@@ -1,0 +1,50 @@
+**
+!app/
+!app/**
+!bootstrap/
+!bootstrap/**
+!config/
+!config/**
+!database/
+!database/**
+!public/
+!public/**
+!resources/
+!resources/**
+!routes/
+!routes/**
+!tests/
+!tests/**
+!deployment/
+!deployment/docker/
+!deployment/docker/compose.final.yml
+!deployment/docker/compose.smtp.yml
+!deployment/docker/compose.tests.yml
+!deployment/docker/Dockerfile.alpine.dockerignore
+!deployment/docker/Dockerfile.tests.dockerignore
+!deployment/docker/aydra-with-secrets.sh
+!documentation et recherche/
+!documentation et recherche/Schema-BDD-SaaS-Ecommerce-UUID.md
+!documentation et recherche/Diagramme-BDD-Centrale-Complet.md
+!documentation et recherche/Diagramme-BDD-Boutique-Complet.md
+!artisan
+!composer.json
+!composer.lock
+!package.json
+!package-lock.json
+!phpunit.xml
+!vite.config.js
+**/.env
+**/.env.*
+!.env.example
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/id_rsa
+**/id_ed25519
+**/*credentials*
+bootstrap/cache/**
+public/storage
+public/hot
+public/build/**

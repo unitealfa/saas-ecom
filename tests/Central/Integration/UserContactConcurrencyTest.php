@@ -13,6 +13,7 @@ use App\Services\Central\Authorization\CentralPermissionAssignmentService;
 use App\Services\Central\Tenants\TenantCreator;
 use App\Services\Central\Users\UserManagementService;
 use Database\Seeders\Central\AuthorizationSeeder;
+use Database\Seeders\Central\FreePlanSeeder;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -208,7 +209,7 @@ test('root row locks do not block unrelated mutations and committed revocations 
 
 function raceApprovedOwner(): User
 {
-    test()->seed(AuthorizationSeeder::class);
+    test()->seed([AuthorizationSeeder::class, FreePlanSeeder::class]);
     $admin = User::factory()->create();
     $admin->assignRole(Role::findByName('root', 'central'));
 

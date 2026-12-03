@@ -1,12 +1,10 @@
-﻿x-app: &app
+x-app: &app
   working_dir: /app
   init: true
   env_file:
     - path: ${AYDRA_FINAL_ENV_FILE:?Renseigner le fichier env applicatif local}
       format: raw
   environment: &app-environment
-    AYDRA_MYSQL_EXPERIMENT: '0'
-    AYDRA_DOCKER_WORKER: '0'
     DB_CONNECTION: mysql
     DB_HOST: mysql
     DB_PORT: '3306'
@@ -29,7 +27,6 @@
     CACHE_SCHEDULER_STORE: redis-locks
     PERMISSION_CACHE_STORE: redis-permissions
     AYDRA_REFERENCE_CACHE_BACKEND: redis
-    AYDRA_REFERENCE_CACHE_DIRECT_READS: 'false'
     VIEW_COMPILED_PATH: /var/cache/aydra/views
     AYDRA_LOCAL_WORKERS: 'off'
   secrets: [mysql_app_password, redis_password]
@@ -56,6 +53,7 @@ x-worker: &worker
     dockerfile: deployment/docker/Dockerfile.alpine
     target: worker
   user: '82:82'
+  cap_drop: [ALL]
   stop_grace_period: 330s
   logging:
     driver: json-file
@@ -73,8 +71,16 @@ services:
     ports:
       - '127.0.0.1:${AYDRA_FINAL_HTTP_PORT:-8080}:80'
     volumes:
-      - storage:/app/storage:ro
+      - type: volume
+        source: storage
+        target: /app/storage/app/public
+        read_only: true
+        volume:
+          nocopy: true
+          subpath: app/public
     networks: [frontend, backend]
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
     depends_on:
       php-fpm:
@@ -112,6 +118,8 @@ services:
     volumes:
       - mysql-data:/var/lib/mysql
     networks: [backend]
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
     healthcheck:
       test: [CMD-SHELL, 'MYSQL_PWD="$$(cat /run/secrets/mysql_root_password)" mysql --protocol=socket -uroot -Nse "SELECT 1" 2>/dev/null | grep -qx 1']
@@ -143,6 +151,8 @@ services:
     volumes:
       - redis-data:/data
     networks: [backend]
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
 
   horizon:

@@ -96,7 +96,6 @@ use App\Services\SchemaBlueprint;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Scheduling\EventMutex;
 use Illuminate\Database\Connection;
-use App\Services\ExperimentalMySqlConnectionFactory;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
@@ -150,9 +149,6 @@ class AppServiceProvider extends ServiceProvider
 
     public function register(): void
     {
-        if (getenv('AYDRA_MYSQL_EXPERIMENT') === '1') {
-            $this->app->singleton('db.factory', static fn ($app): ExperimentalMySqlConnectionFactory => new ExperimentalMySqlConnectionFactory($app));
-        }
         Connection::resolverFor('mysql', static fn ($pdo, $database, $prefix, array $config): ReferenceCacheMySqlConnection => new ReferenceCacheMySqlConnection($pdo, $database, $prefix, $config));
         $this->app->bind(Blueprint::class, SchemaBlueprint::class);
         if (config('cache.scheduler_store') === 'redis-locks') {

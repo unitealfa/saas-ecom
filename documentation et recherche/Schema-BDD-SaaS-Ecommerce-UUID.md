@@ -754,6 +754,7 @@ erDiagram
         timestamp created_at "nullable"
         timestamp updated_at "nullable"
         timestamp deleted_at "nullable"
+        tinyint_unsigned is_default UK "nullable ; 1 ou NULL"
     }
     plan_features {
         bigint_unsigned id PK "AUTO_INCREMENT ; interne"
@@ -786,6 +787,10 @@ subscriptions {
         tinyint_unsigned active_owner_slot "generated STORED ; 1 si status=3 sinon NULL ; nullable"
         timestamp created_at "nullable"
         timestamp updated_at "nullable"
+        tinyint_unsigned transition_mode "DEFAULT 2"
+        bigint_unsigned replaces_subscription_id FK "nullable ; FK composite avec user_id"
+        datetime effective_starts_at "nullable"
+        datetime effective_ends_at "nullable"
     }
     subscription_installments {
         bigint_unsigned id PK "AUTO_INCREMENT ; interne"
@@ -824,6 +829,8 @@ subscriptions {
         tinyint_unsigned payment_record_type "generated STORED ; nullable si current_payment_id NULL"
         timestamp created_at "nullable"
         timestamp updated_at "nullable"
+        text submitted_payment "nullable ; chiffre"
+        boolean accepted_without_payment "DEFAULT FALSE"
     }
 
     plans ||--o{ plan_features : plan_id
@@ -1572,6 +1579,54 @@ erDiagram
 **Codes et versions :** UNIQUE(shipping_carriers.code), UNIQUE(carrier_geo_mappings.carrier_id,geographic_area_id), UNIQUE(pickup_points.carrier_id,external_code). Plusieurs zones internes peuvent partager un ancien code externe : aucune unicité globale sur carrier_geo_mappings.external_code. Les UUID et l’identité du réseau sont stables ; désactivation/archivage plutôt qu’effacement. Une actualisation publie une nouvelle version après vérification, avec audit central. Elle ne réécrit ni les snapshots de commandes, ni les requêtes déjà préparées/envoyées. Les noms peuvent évoluer ; les UUID ne changent pas de réseau ou de zone. Une commune doit appartenir à la wilaya du bureau. Contraintes SQL centrales détaillées en §6.8.
 
 **Administration et disponibilité :** lecture des références actives par le service de boutique ; mutations centrales protégées par les permissions d'action des modules concernés, avec audit central. Module 14 : saas.carriers.view/create/update/activate/archive. Module 15 : saas.carrier-mappings.view/create/update/import/archive ; l'archivage d'une correspondance utilise is_active=false et conserve sa ligne. Le CSV est prévisualisé puis confirmé atomiquement, avec contrôle de l'état attendu et sans réactivation des archives ; les UUID transporteur/zone et la vérification de source administrative sont conservés. Aucun code n'est inventé ni déduit d'un identifiant local ou postal. Les employés locaux ne gèrent que leurs choix/connexions autorisés. Les endpoints et adaptateurs sont une liste serveur contrôlée ; aucune URL libre ne reçoit des secrets. Le catalogue global ne garantit pas la disponibilité dans un contrat : avant toute requête mutatrice, vérifier codes, bureau, zone et service avec le compte transporteur réellement utilisé. Une source non vérifiée, un code absent ou une route impossible bloque la préparation ; on ne devine aucun code et on ne déclare pas un tarif inconnu gratuit.
+
+### Tables centrales complémentaires
+
+Les notifications gardent leur clé UUID, leur destinataire polymorphe et l'index (notifiable_type, notifiable_id, read_at). `saas_payment_proof_claims` associe chaque empreinte ASCII binaire unique au paiement, avec restriction à la suppression. Les tarifs centraux possèdent l'unicité (carrier_id, geographic_area_id, service, delivery_mode), des références restrictives et le contrôle CHECK de devise DZD, montant et valeurs de service et mode. `tenant_migration_schedules` est un singleton id=1, désactivé par défaut, version 1 ; l'auteur est facultatif et référencé de manière restrictive.
+
+```mermaid
+erDiagram
+notifications {
+  char(36) id PK
+  varchar type
+  varchar notifiable_type
+  u64 notifiable_id
+  text data
+  timestamp read_at "nullable"
+  timestamp created_at "nullable"
+  timestamp updated_at "nullable"
+}
+saas_payment_proof_claims {
+  char(64) proof_hash PK
+  u64 payment_id FK
+}
+shipping_rates {
+  u64 id PK
+  char(36) uuid UK
+  u64 carrier_id FK
+  u64 geographic_area_id FK
+  varchar(20) service
+  varchar(20) delivery_mode
+  decimal(12,2) amount
+  char(3) currency
+  varchar reference_source
+  boolean is_active
+  timestamp created_at "nullable"
+  timestamp updated_at "nullable"
+}
+tenant_migration_schedules {
+  u8 id PK
+  boolean enabled
+  varchar(5) run_time "nullable"
+  varchar timezone "nullable"
+  u64 updated_by_id FK "nullable"
+  u32 version
+  date start_date "nullable"
+  date last_run_on "nullable"
+  timestamp created_at "nullable"
+  timestamp updated_at "nullable"
+}
+```
 
 ## 5. BDD de chaque boutique : `boutique_{slug_initial}`
 
@@ -4326,6 +4381,11 @@ erDiagram
         timestamp created_at "nullable"
         timestamp updated_at "nullable"
         timestamp deleted_at "nullable"
+        char(36) country_uuid "nullable ; REF central.countries.uuid"
+        char(36) phone_country_uuid "nullable ; REF central.countries.uuid"
+        text two_factor_secret "nullable"
+        text two_factor_recovery_codes "nullable"
+        timestamp two_factor_confirmed_at "nullable"
     }
     permissions {
         bigint_unsigned id PK "AUTO_INCREMENT ; interne"
@@ -6011,3 +6071,30 @@ Les workers centrales partagent la table jobs de la BDD centrale avec des connex
 Lors de leur intégration/utilisation, ajouter directement les caches adaptés pour les wilayas/communes, points de retrait, informations publiques des transporteurs, présentation des offres, informations publiques des boutiques et catégories du catalogue. Rappeler brièvement cette décision sans redemander confirmation ; déclencheur dans AGENTS.md et détails dans [architecture §36](<architecture a suivre pour faire le code.txt>). Cette politique ne crée ni table, ni colonne, ni nouvelle source de vérité : la BDD reste la référence.
 
 Les caches centraux restent distincts des données publiques propres à chaque boutique ; isoler les clés et les entrées selon leur vraie portée. Prévoir expiration, invalidation après commit et prise en compte des projections/imports. Charger seulement les données consultées et les champs utiles, sans précharger toutes les boutiques ; les images restent hors du cache de données, avec uniquement leurs références publiques. Vérifier les conditions métier actuelles lors des actions sensibles, sans se fier au cache d'affichage. Mesurer le stockage réel avant dimensionnement ; le chiffre de 100 Mo pour 10 000 entrées de 10 Ko reste un exemple, hors surcoûts et variantes. Ces caches restent à réaliser avec leurs modules ; seul le cache pays est actuellement implémenté.
+
+
+### Tables boutique complémentaires
+
+Les passkeys de boutique appartiennent à un utilisateur local (suppression en cascade) ; leur UUID et leur identifiant de credential sont uniques. `tenant_authorization_state` est un singleton id=1, sans auto-incrément ; individual_only vaut false par défaut et converted_at reste nullable.
+
+```mermaid
+erDiagram
+passkeys {
+  u64 id PK
+  char(36) uuid UK
+  u64 user_id FK
+  varchar name
+  varchar credential_id UK
+  json credential
+  timestamp last_used_at "nullable"
+  timestamp created_at "nullable"
+  timestamp updated_at "nullable"
+}
+tenant_authorization_state {
+  u8 id PK
+  boolean individual_only
+  datetime converted_at "nullable"
+  timestamp created_at "nullable"
+  timestamp updated_at "nullable"
+}
+```

@@ -127,6 +127,7 @@ test('tenant readers search shops owners and domains without access to mutation 
 });
 
 test('a delegated creator reserves an idempotent shop under the free quota without user management rights', function (): void {
+    $this->seed(FreePlanSeeder::class);
     module05Admin();
     $actor = module05Actor('saas.tenants.create');
     $owner = User::factory()->create();
@@ -192,6 +193,7 @@ test('shop creation refuses staff owners and inactive merchant accounts', functi
 });
 
 test('duplicate slugs and domains return a validation error without reserving another shop or job', function (): void {
+    $this->seed(FreePlanSeeder::class);
     $admin = module05Admin();
     $owner = User::factory()->create();
     $existing = module05Shop($owner, ['slug' => 'reserved']);

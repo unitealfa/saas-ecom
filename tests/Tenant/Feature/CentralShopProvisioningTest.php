@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Stancl\Tenancy\Events\TenantCreated;
 use Tests\TestCase;
+use Tests\Support\WorkerDiagnostics;
 
 test('the durable central queue provisions two isolated MySQL shops with real owner links and retries safely', function (): void {
     Artisan::call('migrate', ['--force' => true, '--no-interaction' => true]);
@@ -51,8 +52,8 @@ test('the durable central queue provisions two isolated MySQL shops with real ow
             expect(DB::selectOne('SELECT COUNT(*) AS count FROM information_schema.schemata WHERE schema_name = ?', [$database])->count)->toBe(0);
         }
 
-        Artisan::call('queue:work', ['connection' => 'central-provisioning', '--stop-when-empty' => true, '--no-interaction' => true]);
-        expect(DB::table('jobs')->count())->toBe(0);
+        $diagnostics = WorkerDiagnostics::run(['connection' => 'central-provisioning', '--memory' => 512, '--stop-when-empty' => true, '--no-interaction' => true], 'tenant-provisioning');
+        expect(DB::table('jobs')->count())->toBe(0, $diagnostics);
         expect(TenantSchemaDeployment::where('status', StatusEnum::SUCCEEDED)->count())->toBe(2);
         expect(DB::table('failed_jobs')->count())->toBe(0);
         foreach (Tenant::where('user_id', $owner->id)->get() as $tenant) {

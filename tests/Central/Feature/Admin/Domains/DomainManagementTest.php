@@ -6,12 +6,12 @@ use App\Enums\Central\Tenants\StatusEnum;
 use App\Enums\VerificationStatusEnum;
 use App\Http\Controllers\Storefront\StorefrontController;
 use App\Http\Middleware\Central\Auth\EnsureActiveCentralAccount;
-use App\Http\Middleware\EnsureLocalDiagnostics;
 use App\Models\Central\Audit\Activity;
 use App\Models\Central\Domains\Domain;
 use App\Models\Central\Features\Feature;
 use App\Models\Central\Permissions\Permission;
 use App\Models\Central\Plans\PlanFeature;
+use App\Models\Central\Plans\Plan;
 use App\Models\Central\Roles\Role;
 use App\Models\Central\Subscriptions\Subscription;
 use App\Models\Central\Tenants\Tenant;
@@ -20,6 +20,7 @@ use App\Services\Central\Domains\DomainDnsInspector;
 use App\Services\Central\Domains\DomainService;
 use App\Services\Central\Domains\DomainVerificationService;
 use App\Services\Central\Roles\CentralRoleCatalog;
+use App\Services\Tenant\Shop\ShopProfileCatalog;
 use Database\Seeders\Central\AuthorizationSeeder;
 use Database\Seeders\Central\DomainPermissionSeeder;
 use Database\Seeders\Central\DomainQuotaFeatureSeeder;
@@ -75,12 +76,13 @@ test('a merchant can add domains only to their own shop within its plan quota', 
     $shop = Tenant::factory()->create(['user_id' => $owner->id]);
     $shop->forceFill(['status' => StatusEnum::ACTIVE])->save();
     domainAddress($shop, 'primary.example.com', true);
-    $subscription = Subscription::factory()->create(['user_id' => $owner->id]);
+    $plan = Plan::factory()->create();
     PlanFeature::factory()->create([
-        'plan_id' => $subscription->plan_id,
+        'plan_id' => $plan->id,
         'feature_id' => Feature::where('code', Feature::DOMAINS_CODE)->sole()->id,
         'is_active' => true, 'limit' => 1,
     ]);
+    Subscription::factory()->create(['user_id' => $owner->id, 'plan_id' => $plan->id]);
     $this->actingAs($owner, 'central')->post(route('owner.shops.domains.store', $shop), ['domain' => 'first'])->assertSessionHasErrors('confirmed');
     $this->post(route('owner.shops.domains.store', $shop), ['domain' => 'first', 'confirmed' => 1])->assertSessionHasNoErrors();
     $this->post(route('owner.shops.domains.store', $shop), ['domain' => 'second', 'confirmed' => 1])->assertSessionHasErrors('domain');
@@ -171,7 +173,7 @@ test('domains reject invalid reserved and foreign platform names', function (str
     if ($host === 'another-shop.aydra.localhost') {
         Tenant::factory()->create(['slug' => 'another-shop']);
     }
-    $this->actingAs($admin, 'central')->post(route('central.domains.store'), ['tenant_uuid' => $shop->uuid, 'domain' => 'review-local', 'confirmed' => 1])
+    $this->actingAs($admin, 'central')->post(route('central.domains.store'), ['tenant_uuid' => $shop->uuid, 'domain' => $host, 'confirmed' => 1])
         ->assertSessionHasErrors('domain');
     expect($shop->domains()->exists())->toBeFalse();
 })->with(['https://shop.example.com/path', 'shop.example.com:443', '*.example.com', '127.0.0.1',
@@ -458,12 +460,16 @@ test('review accepts available platform addresses without accepting central alia
     $admin = domainAdmin();
     $shop = domainShop();
     $host = 'review-local.'.config('tenancy.saas_base_domain');
-    $this->actingAs($admin, 'central')->post(route('central.domains.store'), ['tenant_uuid' => $shop->uuid, 'domain' => $host])
+    $this->actingAs($admin, 'central')->post(route('central.domains.store'), ['tenant_uuid' => $shop->uuid, 'domain' => 'review-local', 'confirmed' => 1])
         ->assertSessionHasNoErrors();
     expect(Domain::where('domain', $host)->firstOrFail()->tenant_id)->toBe($shop->id);
-    foreach (['aydra.localhost', 'localhost', 'child.localhost'] as $reserved) {
-        $this->post(route('central.domains.store'), ['tenant_uuid' => $shop->uuid, 'domain' => $reserved])
+    foreach (['aydra.localhost', 'child.localhost'] as $reserved) {
+        $this->post(route('central.domains.store'), ['tenant_uuid' => $shop->uuid, 'domain' => $reserved, 'confirmed' => 1])
             ->assertSessionHasErrors('domain');
+    }
+    foreach (['aydra.localhost', 'localhost', 'child.localhost'] as $reserved) {
+        expect(fn () => app(DomainService::class)->normalize($reserved))
+            ->toThrow(\Illuminate\Validation\ValidationException::class);
     }
 });
 
@@ -485,8 +491,10 @@ test('review preserves the no-self-redirect rule with a stale primary flag', fun
     try {
         $request = Request::create('https://self-redirect.example.com/', 'GET', [], [], [], ['REMOTE_ADDR' => '203.0.113.10']);
         $controller = app(StorefrontController::class);
-        $response = $controller($request, app(EnsureLocalDiagnostics::class));
-        expect($response->getStatusCode())->toBe(503);
+        $catalog = Mockery::mock(ShopProfileCatalog::class);
+        $catalog->shouldReceive('publicProfile')->once()->andReturn(['locale' => 'fr', 'shop_name' => 'Boutique', 'logo_url' => null, 'description' => null]);
+        $response = $controller($request, $catalog);
+        expect($response->getStatusCode())->toBe(200);
         expect($response->headers->has('Location'))->toBeFalse();
     } finally {
         DomainTenantResolver::$currentDomain = $previous;

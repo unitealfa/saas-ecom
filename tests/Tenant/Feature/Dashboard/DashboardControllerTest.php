@@ -9,6 +9,8 @@ use App\Models\Tenant\Users\User;
 use App\Models\User as CentralUser;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\MessageBag;
+use Illuminate\Support\ViewErrorBag;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -110,24 +112,25 @@ test('the prepared dashboard refuses a context whose UUID disagrees with the loc
         ->assertForbidden();
 });
 
-test('the prepared login has no submitting form until a tenant action is provided', function (): void {
+test('the tenant login provides its own local form and CSRF token', function (): void {
     $this->withoutVite();
 
-    $this->view('tenant.pages.auth.login')
-        ->assertSee('Connexion à la boutique')
-        ->assertSee('Cet espace est en préparation.')
-        ->assertDontSee('<form', false);
+    $this->view('tenant.pages.auth.login', ['errors' => new ViewErrorBag])
+        ->assertSee('Administration de la boutique')
+        ->assertSee('action="'.route('tenant.login.store', absolute: false).'"', false)
+        ->assertSee('name="_token"', false)
+        ->assertDontSee('action="http://aydra.localhost/login"', false);
 });
 
-test('the prepared login uses only the tenant actions explicitly provided to its view', function (): void {
+test('the tenant login displays validation errors and only tenant authentication actions', function (): void {
     $this->withoutVite();
 
     $this->view('tenant.pages.auth.login', [
-        'loginAction' => '/_testing/tenant-login',
-        'passwordRequestUrl' => '/_testing/tenant-forgot-password',
+        'errors' => (new ViewErrorBag)->put('default', new MessageBag(['email' => 'Identifiants invalides.'])),
     ])
-        ->assertSee('action="/_testing/tenant-login"', false)
-        ->assertSee('href="/_testing/tenant-forgot-password"', false)
+        ->assertSee('Identifiants invalides.')
+        ->assertSee('action="'.route('tenant.login.store', absolute: false).'"', false)
+        ->assertSee('href="'.route('tenant.password.request', absolute: false).'"', false)
         ->assertSee('name="_token"', false)
         ->assertDontSee('action="http://aydra.localhost/login"', false);
 });

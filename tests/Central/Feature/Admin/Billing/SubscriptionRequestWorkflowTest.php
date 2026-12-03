@@ -224,7 +224,7 @@ test('T01 T02 a request has only an internal draft before confirmed payment', fu
 test('missing fiscal configuration preserves the request and a retry issues only one invoice', function (): void {
     $f = requestFixture();
     $issuer = config('central.billing.issuer');
-    config(['central.billing.issuer.nif' => null]);
+    config(['central.billing.issuer.name' => []]);
     $input = subscriptionRequestInput($f);
     $service = app(SubscriptionRequestService::class);
     $request = $service->create($f['owner'], $input);
@@ -285,7 +285,7 @@ test('T36 refusal requires a reason and a stale decision cannot change the reque
     $expected = $request->managementState();
     expect(fn () => $service->reject($f['actor'], $request, $expected, ''))->toThrow(ValidationException::class);
     $request = $service->reject($f['actor'], $request, $expected, 'Demande à corriger');
-    expect(fn () => $service->accept($f['actor'], $request, $expected, []))->toThrow(ValidationException::class);
+    expect(fn () => $service->accept($f['actor'], $request, $expected, []))->toThrow(AuthorizationException::class);
     expect($request->refresh()->status)->toBe(RequestStatusEnum::REJECTED)->and(SaasPayment::count())->toBe(0);
 });
 
@@ -294,7 +294,9 @@ test('T20 T21 T22 changing the payment method or proof invalidates the previous 
     $service = app(SubscriptionRequestService::class);
     $request = $service->create($f['owner'], subscriptionRequestInput($f));
     $invoice = $request->current_invoice_id;
-    $request = $service->changePaymentChoice($f['owner'], $request, $request->managementState(), PaymentChoiceEnum::EXTERNAL);
+    $payment = ['method' => 3, 'amount' => '3000.00'];
+    $request = $service->changePaymentChoice($f['owner'], $request, $request->managementState(), PaymentChoiceEnum::EXTERNAL,
+        ['payment' => $payment], UploadedFile::fake()->image('initial.png'));
     $request = $service->submitProof($f['owner'], $request, $request->managementState(), manualExternalPayload(), UploadedFile::fake()->image('avant.png'));
     $oldPayment = $request->payment;
     $oldState = $request->managementState();
@@ -312,19 +314,22 @@ test('the owner and administrative request pages are connected and isolated', fu
     $f = requestFixture();
     $this->actingAs($f['owner'], 'central')->post(route('owner.subscriptions.store'), subscriptionRequestInput($f))->assertSessionHasNoErrors()->assertRedirect();
     $request = SubscriptionRequest::sole();
+    expect($request->invoice->status)->toBe(DocumentStatusEnum::DRAFT)->and($request->invoice->number)->toBeNull();
     $this->get(route('owner.subscription-requests.index'))->assertOk()->assertSee('Mes demandes d’abonnement');
     $this->get('http://localhost/demandes-abonnement')->assertOk()->assertSee('Mes demandes d’abonnement');
-    $this->get(route('owner.subscription-requests.show', $request))->assertOk()->assertSee($request->invoice->number)->assertSee('Modifier l’offre');
+    $this->get(route('owner.subscription-requests.show', $request))->assertOk()
+        ->assertSee('Modifier ou annuler ma demande')->assertSee('Envoyer les modifications');
     $this->get(route('central.subscription-requests.index'))->assertForbidden();
     $this->post(route('central.subscription-requests.accept', $request), [])->assertForbidden();
     $this->actingAs($f['actor'], 'central')->get(route('central.subscription-requests.index'))->assertOk()->assertSee('Demandes');
-    $this->get(route('central.subscription-requests.show', $request))->assertOk()->assertSee('Confirmer les fonds');
+    $this->get(route('central.subscription-requests.show', $request))->assertOk()
+        ->assertSee('Accepter la demande')->assertSee('montant intégral')
+        ->assertSee('name="decision_confirmed"', false);
     $this->post(route('central.subscription-requests.accept', $request), [
-        'expected_state' => $request->managementState(), 'decision_confirmed' => '1', 'amount' => '3000.00', 'currency' => 'DZD', 'received' => true,
-        'occurred_at' => now()->toDateTimeString(), 'operation_id' => (string) Str::uuid(),
+        'expected_state' => $request->managementState(), 'decision_confirmed' => '1',
     ])->assertSessionHasNoErrors()->assertRedirect(route('central.subscription-requests.show', $request));
     expect($request->refresh()->status)->toBe(RequestStatusEnum::ACCEPTED);
-    $this->actingAs($f['owner'], 'central')->get(route('owner.subscription-requests.show', $request))->assertOk()->assertDontSee('Modifier l’offre')->assertSee('Ouvrir le reçu');
+    $this->actingAs($f['owner'], 'central')->get(route('owner.subscription-requests.show', $request))->assertOk()->assertDontSee('Modifier ou annuler ma demande')->assertSee('Ouvrir le reçu');
 });
 
 test('T18 T26 an issued invoice blocks price changes or cancellation until manual correction', function (): void {
@@ -415,7 +420,7 @@ test('T37 administrative request actions require their server permissions', func
 
 test('T26 an unissued request can be cancelled without losing its reservation history', function (): void {
     $f = requestFixture();
-    config(['central.billing.issuer.nif' => null]);
+    config(['central.billing.issuer.name' => []]);
     $service = app(SubscriptionRequestService::class);
     $request = $service->create($f['owner'], subscriptionRequestInput($f));
     $request = $service->cancel($f['owner'], $request, $request->managementState());
@@ -449,7 +454,8 @@ test('T09 insufficient cash is retained and cannot be erased by a merchant corre
         ->and($request->subscription->status)->toBe(StatusEnum::SCHEDULED);
     expect(Gate::forUser($f['owner'])->allows('update', $request))->toBeFalse()
         ->and(Gate::forUser($f['actor'])->allows('reject', $request))->toBeFalse();
-    expect(fn () => $service->changePaymentChoice($f['owner'], $request, $request->managementState(), PaymentChoiceEnum::EXTERNAL))
+    expect(fn () => $service->changePaymentChoice($f['owner'], $request, $request->managementState(), PaymentChoiceEnum::EXTERNAL,
+        ['payment' => ['method' => 3, 'amount' => '3000.00']], UploadedFile::fake()->image('proof.png')))
         ->toThrow(AuthorizationException::class);
     expect($request->payment->documents()->where('collection_name', PaymentDocumentService::RECEIPT)->count())->toBe(0);
 });
@@ -520,6 +526,9 @@ test('T42 acceptance rollback preserves verified funds but never grants rights w
 });
 
 test('public plan feature presentation is cached and invalidated after committed edits', function (): void {
+    config(['central.reference_cache.deployment' => 'test-'.bin2hex(random_bytes(12)),
+        'central.reference_cache.backend' => 'file', 'central.reference_cache.validated' => true,
+        'central.reference_cache.direct_reads' => false]);
     $f = requestFixture();
     $feature = Feature::factory()->create(['name' => 'Boutiques fictives', 'is_active' => true,
         'value_type' => ValueTypeEnum::QUANTITY]);
@@ -683,7 +692,7 @@ test('demande requires an initial bank proof before creating any reservation', f
 
 test('demande retains the initial proof even when fiscal preparation is blocked', function (): void {
     $f = requestFixture();
-    config(['central.billing.issuer.nif' => null]);
+    config(['central.billing.issuer.name' => []]);
     $request = requestWithInitialProof($f);
     expect($request->status)->toBe(RequestStatusEnum::REVIEW)->and($request->invoice)->toBeNull()
         ->and($request->getAttribute('submitted_payment')['proof_uuid'])->not->toBeNull();

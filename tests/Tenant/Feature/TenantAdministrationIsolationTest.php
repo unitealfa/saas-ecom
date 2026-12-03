@@ -21,6 +21,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\TestCase;
+use Tests\Support\WorkerDiagnostics;
 
 test('tenant administration provisions isolated databases rebalances dated quotas projects names and archives without dropping data', function (): void {
     Artisan::call('migrate', ['--force' => true, '--no-interaction' => true]);
@@ -55,9 +56,9 @@ test('tenant administration provisions isolated databases rebalances dated quota
         $domain = $shops[0]->domains()->firstOrFail()->domain;
         $this->get('http://'.$domain.'/')->assertStatus(503);
         expect(tenancy()->initialized)->toBeFalse();
-        Artisan::call('queue:work', ['connection' => 'central-provisioning', '--stop-when-empty' => true, '--no-interaction' => true]);
+        $diagnostics = WorkerDiagnostics::run(['connection' => 'central-provisioning', '--memory' => 512, '--stop-when-empty' => true, '--no-interaction' => true], 'tenant-provisioning');
         expect(DB::table('failed_jobs')->count())->toBe(0)
-            ->and(TenantSchemaDeployment::where('status', DeploymentStatus::SUCCEEDED)->count())->toBe(3);
+            ->and(TenantSchemaDeployment::where('status', DeploymentStatus::SUCCEEDED)->count())->toBe(3, $diagnostics);
 
         foreach ($shops as $shop) {
             $shop->refresh();
@@ -108,7 +109,7 @@ test('tenant administration provisions isolated databases rebalances dated quota
             ])->assertSessionHasNoErrors();
         }
         expect(DB::table('jobs')->count())->toBe(2);
-        Artisan::call('queue:work', ['connection' => 'central-provisioning', '--stop-when-empty' => true, '--no-interaction' => true]);
+        Artisan::call('queue:work', ['connection' => 'central-provisioning', '--memory' => 512, '--stop-when-empty' => true, '--no-interaction' => true]);
         expect(DB::table('failed_jobs')->count())->toBe(0)->and(DB::table('jobs')->count())->toBe(0);
         app()->call([new SyncTenantProfile($shops[0]->id, $shops[0]->uuid), 'handle']);
         app()->call([new SyncTenantProfile($shops[0]->id, $shops[1]->uuid), 'handle']);

@@ -260,12 +260,14 @@ test('progress retains the failed shop payload and only includes shops owned by 
         ->and($progress['shops'])->toBe([[
             'name' => $failed->shop_name,
             'status' => $failed->status->label(),
+            'status_value' => $failed->status->value,
             'preparation' => 'Préparation interrompue : une reprise est nécessaire.',
             'in_progress' => false,
             'prepared' => false,
             'failed' => true,
             'ready' => false,
             'retry_url' => route('owner.shops.retry', $failed),
+            'archive_url' => route('owner.shops.archive', $failed),
         ]]);
 });
 

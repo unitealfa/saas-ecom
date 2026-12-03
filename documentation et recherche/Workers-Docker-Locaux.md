@@ -1,3 +1,19 @@
+# Docker local — configuration actuelle
+
+Utiliser `deployment/docker/compose.final.yml`, avec `compose.smtp.yml` uniquement pour activer explicitement Gmail. Les secrets et la configuration applicative restent hors dépôt. Les comptes MySQL applicatif et provisioning doivent être préparés séparément. Le stockage persistant et les trois volumes existants sont conservés.
+
+Avant de démarrer, arrêter proprement les workers Windows ou Docker consommant les mêmes files. Le mode Windows exige `AYDRA_LOCAL_WORKERS=windows` ; son démarrage est refusé si Docker est inaccessible ou si des conteneurs sont actifs. Ce contrôle ponctuel ne protège pas contre un démarrage concurrent ultérieur. La commande `aydra:docker-workers check` vérifie la configuration et les files depuis le conteneur applicatif, sans démarrer de service.
+
+Pour revenir aux lectures MySQL directes du catalogue, définir `AYDRA_REFERENCE_CACHE_DIRECT_READS=true` dans le fichier applicatif externe puis recréer les processus concernés après sécurisation des files. Ne pas activer le cache si son volume partagé ou sa cohérence n’est pas validé.
+
+La configuration des tests est indépendante : `deployment/docker/compose.tests.yml`. Aucune migration ou initialisation des bases définitives n’est automatique. Gmail nécessite le secret externe et le réseau SMTP explicite ; l’activation peut traiter des jobs déjà en attente, qui doivent être vérifiés au préalable.
+
+---
+
+# Historique — ancienne architecture, commandes obsolètes
+
+Les commandes et modes ci-dessous sont conservés à titre historique et ne doivent plus être utilisés.
+
 # Workers Docker locaux Aydra
 
 Périmètre : Windows/Herd, MySQL natif et Docker Desktop Linux. Compose supervise Redis, le Scheduler et les consommateurs du driver sélectionné. Le runtime PHP 8.5 inclut PhpRedis. Le projet est monté en lecture seule, avec stockage partagé et volume vendor Linux isolé. Aucun déploiement distant ni push d’image.
@@ -60,7 +76,7 @@ docker exec $containers[0] redis-cli --raw ping
 - documents : database / saas-documents ; 1 essai, 60 s ; documents et notifications SaaS.
 - account-mail : database / default ; 3 essais, 60 s ; nouveaux listeners de comptes.
 - scheduler : schedule:work ; un seul exemplaire. Les politiques de reprise existantes sont conservées.
-- Mail : MAIL_HOST local est traduit en host.docker.internal pour le worker. Le transport log est sans envoi réseau, mais certaines invitations tenant le refusent. Pour un vrai test de bout en bout utiliser un SMTP de test local (par exemple Mailpit séparé) et ne pas utiliser des adresses réelles. Le worker consomme les jobs existants dès démarrage, vérifier leur contenu et choisir une base de développement.
+- Mail : les tests automatisés utilisent un transport mémoire sans envoi réseau et une instance Redis isolée. Pour la validation réelle, utiliser Gmail SMTP sur le port 587 avec TLS et vérification du certificat, via deployment/docker/compose.smtp.yml et les secrets externes Docker. Tester uniquement avec des données fictives et une adresse contrôlée par le développeur. Vérifier les jobs existants avant de démarrer Horizon ; ne pas relancer les envois historiques automatiquement. La réception effective et les pièces jointes sont à vérifier dans la boîte de test. Aucun secret SMTP ni accès Internet ne doit être ajouté à la pile Docker de tests.
 - APP_KEY et paramètres effectifs sont comparés entre hôte et conteneur, sans afficher les valeurs. Le code local est monté, jamais intégré au contexte de build ni publié. Les conteneurs ont accès aux secrets et documents locaux indispensables : ne jamais utiliser une image non fiable. Les logs peuvent contenir des informations privées, ne pas les publier.
 - Les modifications de PHP sont détectées au prochain démarrage de serve ; si serve reste ouvert, lancer restart. Composer Linux est isolé de vendor Windows. Ne jamais lancer deux systèmes de supervision sur la même file/base. Ne pas partager une base de test avec production. Aucun reset, migration, purge ou seeder exécuté par l'installateur.
 

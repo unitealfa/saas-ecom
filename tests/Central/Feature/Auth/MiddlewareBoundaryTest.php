@@ -2,19 +2,19 @@
 
 use App\Enums\Central\Users\StatusEnum;
 use App\Enums\VerificationStatusEnum;
-use App\Http\Controllers\Storefront\StorefrontController;
 use App\Http\Middleware\Central\Auth\EnsureActiveCentralAccount;
 use App\Http\Middleware\EnsureApplicationDomain;
 use App\Http\Middleware\EnsureLocalDiagnostics;
-use App\Models\Central\Domains\Domain;
+use App\Models\Central\Tenants\Tenant;
 use App\Models\User;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Route;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Event;
+use Stancl\Tenancy\Events\TenantCreated;
 use Illuminate\Testing\TestResponse;
 use Stancl\Tenancy\Middleware\InitializeTenancyByDomain;
-use Stancl\Tenancy\Resolvers\DomainTenantResolver;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -161,22 +161,21 @@ test('forwarded loopback addresses cannot expose diagnostics through a trusted r
 test('controller corrections hide storefront diagnostics from a forwarded loopback address', function (): void {
     $this->app['env'] = 'local';
     config(['app.debug' => true]);
-    $previousDomain = DomainTenantResolver::$currentDomain;
+    Event::fake([TenantCreated::class]);
+    $tenant = Tenant::factory()->create();
+    $domain = $tenant->domains()->create(['domain' => 'diagnostics.aydra.localhost', 'type' => 1, 'is_primary' => true]);
+    $domain->forceFill(['verification_status' => VerificationStatusEnum::VERIFIED, 'verified_at' => now()])->save();
     $proxies = Request::getTrustedProxies();
     $headers = Request::getTrustedHeaderSet();
     Request::setTrustedProxies(['192.0.2.10'], Request::HEADER_X_FORWARDED_FOR);
-    DomainTenantResolver::$currentDomain = (new Domain)
-        ->forceFill(['verification_status' => VerificationStatusEnum::VERIFIED]);
 
     try {
-        $request = Request::create('/', server: [
-            'REMOTE_ADDR' => '192.0.2.10', 'HTTP_X_FORWARDED_FOR' => '127.0.0.1',
-        ]);
-        $response = app()->call([app(StorefrontController::class), '__invoke'], ['request' => $request]);
-        expect($response->getStatusCode())->toBe(503)
-            ->and($response->getContent())->toBe('Cette boutique est en préparation.');
+        $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.10'])
+            ->withHeader('X-Forwarded-For', '127.0.0.1')
+            ->get('http://diagnostics.aydra.localhost/')
+            ->assertServiceUnavailable()->assertContent('Cette boutique est en préparation.');
+        expect(tenancy()->initialized)->toBeFalse();
     } finally {
-        DomainTenantResolver::$currentDomain = $previousDomain;
         Request::setTrustedProxies($proxies, $headers);
     }
 });

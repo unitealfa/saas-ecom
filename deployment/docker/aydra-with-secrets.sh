@@ -9,6 +9,18 @@ fi
 : "${AYDRA_DB_SECRET_FILE:?Chemin du secret MySQL requis}"
 DB_PASSWORD=$(cat "$AYDRA_DB_SECRET_FILE")
 REDIS_PASSWORD=$(cat /run/secrets/redis_password)
+if [ "${AYDRA_GMAIL_SMTP:-0}" = '1' ]; then
+    test "${MAIL_MAILER:-}" = smtp
+    test "${MAIL_SCHEME:-}" = smtp
+    test "${MAIL_HOST:-}" = smtp.gmail.com
+    test "${MAIL_PORT:-}" = 587
+    test "${MAIL_REQUIRE_TLS:-}" = true
+    test "${MAIL_VERIFY_PEER:-}" = true
+    MAIL_PASSWORD=$(cat /run/secrets/gmail_password)
+    test -n "$MAIL_PASSWORD"
+    unset MAIL_URL
+    export MAIL_PASSWORD
+fi
 test -n "$DB_PASSWORD"
 test -n "$REDIS_PASSWORD"
 test -w /app/storage

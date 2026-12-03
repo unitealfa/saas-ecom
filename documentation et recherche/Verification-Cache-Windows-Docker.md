@@ -1,3 +1,7 @@
+# Note sur la procédure historique
+
+La sonde ci-dessous vise l’ancien montage Herd/Docker et ne valide pas automatiquement l’architecture `compose.final.yml`. Le repli actif reste `AYDRA_REFERENCE_CACHE_DIRECT_READS=true` dans la configuration externe ; consulter `Workers-Docker-Locaux.md` avant toute reprise. Ne pas exécuter la sonde historique contre les volumes définitifs.
+
 # Verification manuelle du partage Windows / Docker
 
 Sonde a executer sur le volume partage. Elle utilise uniquement des processus PHP et des fichiers jetables sous storage/framework/testing, sans base de donnees. Elle complete les tests Laravel et ne les remplace pas.
@@ -180,4 +184,3 @@ Conserver la sortie pour la revue. Si un point échoue, garder `AYDRA_REFERENCE_
    ```
 
 3. La récupération publie une nouvelle génération avant de libérer le verrou abandonné. En cas d’erreur, maintenir le repli MySQL. Si des écritures ont eu lieu pendant que les invalidations étaient désactivées, ou en cas de doute, définir un **nouvel identifiant de déploiement** inédit et identique côté Herd et Docker avant toute réactivation. Une génération réparée sur un périmètre ne valide pas les autres. Redémarrer tous les processus ensemble avec la même configuration effective, refaire la sonde, puis activer le cache uniquement après validation. Ne jamais reprendre un namespace qui a pu manquer des invalidations.
-

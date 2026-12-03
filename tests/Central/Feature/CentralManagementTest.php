@@ -17,17 +17,23 @@ use App\Notifications\Central\Auth\AccountInvitation;
 use App\Services\Central\Plans\FreePlanCatalog;
 use App\Services\Central\Subscriptions\DefaultSubscription;
 use Database\Seeders\Central\AuthorizationSeeder;
+use Database\Seeders\Central\FreePlanSeeder;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+
+pest()->use(\Tests\Support\CommittedAccountMail::class);
 
 beforeEach(function (): void {
     $this->seed(AuthorizationSeeder::class);
     $this->admin = User::factory()->create();
     $this->admin->assignRole(Role::findByName('root', 'central'));
     Notification::fake();
-    Queue::fake();
+    $queue = Queue::fake();
+    if ($this->requiresCommittedAccountMail()) {
+        $queue->except([\Illuminate\Events\CallQueuedListener::class]);
+    }
 });
 
 function centralRolePayload(string $name, array $grants): array
@@ -94,6 +100,7 @@ test('editing a custom profile changes future durations while existing expiratio
 });
 
 test('staff invitation uses the central password broker and an actual parent country and subscription', function (): void {
+    $this->seed(FreePlanSeeder::class);
     $role = Role::findByName('user-reader');
     $country = Country::where('code', 'DZ')->firstOrFail();
     $this->actingAs($this->admin, 'central')->post(route('central.users.store'), [
@@ -117,9 +124,10 @@ test('staff invitation uses the central password broker and an actual parent cou
         'password' => 'PrivatePassword!2026', 'password_confirmation' => 'PrivatePassword!2026',
     ])->assertSessionHasNoErrors();
     expect(Hash::check('PrivatePassword!2026', $invited->fresh()->password))->toBeTrue();
-});
+})->group('committed-account-mail');
 
 test('merchant creation cannot smuggle SaaS roles or a chosen password', function (): void {
+    $this->seed(FreePlanSeeder::class);
     $payload = [
         'last_name' => 'Merchant', 'email' => 'merchant@example.test',
         'country_uuid' => Country::where('code', 'DZ')->firstOrFail()->uuid, 'account_kind' => 'merchant',
@@ -155,6 +163,7 @@ test('malformed text fields return validation errors without creating records', 
 })->with(['account', 'role', 'shop']);
 
 test('creation and assignment remain usable after the separate viewing permission expires', function (): void {
+    $this->seed(FreePlanSeeder::class);
     $this->freezeTime();
     $actor = User::factory()->create();
     $actor->assignRole(Role::createWithPermissions('creator-with-expiring-view', [
@@ -187,7 +196,7 @@ test('creation and assignment remain usable after the separate viewing permissio
     $this->put(route('central.staff.roles.update', $staff), ['roles' => [$grant->uuid]])
         ->assertSessionHasNoErrors()->assertRedirect(route('dashboard'));
     expect($staff->hasRole($grant))->toBeTrue();
-});
+})->group('committed-account-mail');
 
 test('delegated staff management is limited to currently owned permissions and never root', function (): void {
     $delegator = User::factory()->create();
@@ -241,6 +250,7 @@ test('a protected Super Admin assignment cannot be replaced even before its star
 });
 
 test('shop reservation enforces two places and idempotency and records a durable provisioning job', function (): void {
+    $this->seed(FreePlanSeeder::class);
     $owner = User::factory()->create();
     $payload = ['shop_name' => 'Nour', 'slug' => 'nour', 'creation_key' => (string) Str::uuid()];
     $this->actingAs($this->admin, 'central')->post(route('central.users.tenants.store', $owner), $payload)->assertSessionHasNoErrors();
@@ -265,17 +275,24 @@ test('shop reservation enforces two places and idempotency and records a durable
 });
 
 test('the default free plan is idempotent and preserves existing paid subscriptions', function (): void {
+    $this->seed(FreePlanSeeder::class);
     $owner = User::factory()->create();
     $first = app(DefaultSubscription::class)->ensure($owner);
     expect(app(DefaultSubscription::class)->ensure($owner)->id)->toBe($first->id);
     expect(app(FreePlanCatalog::class)->current()->id)->toBe($first->plan_id);
     $other = User::factory()->create();
-    $paid = Subscription::factory()->create(['user_id' => $other->id]);
+    $plan = Plan::factory()->create(['monthly_price' => '3000.00', 'annual_price' => '36000.00']);
+    $paid = Subscription::factory()->create(['user_id' => $other->id, 'plan_id' => $plan->id,
+        'agreed_amount' => '3000.00', 'status' => StatusEnum::ACTIVE, 'started_at' => now()->subDay(),
+        'period_starts_at' => now()->subDay(), 'period_ends_at' => now()->subDay()->addMonth()]);
+    expect($paid->isFree())->toBeFalse();
     expect(app(DefaultSubscription::class)->ensure($other)->id)->toBe($paid->id);
+    expect($paid->fresh()->status)->toBe(StatusEnum::ACTIVE);
     expect(Plan::where('code', 'free')->count())->toBe(1);
 });
 
 test('service audit replaces an already expired free subscription without reusing its operation key', function (): void {
+    $this->seed(FreePlanSeeder::class);
     $owner = User::factory()->create();
     $service = app(DefaultSubscription::class);
     $previous = $service->ensure($owner);
@@ -294,8 +311,10 @@ test('service audit replaces an already expired free subscription without reusin
 test('expired subscriptions fall back to the new free version without rewriting a used offer', function (): void {
     $owner = User::factory()->create();
     $feature = Feature::factory()->create(['code' => 'shops']);
-    $old = Plan::factory()->create(['code' => 'free']);
+    $old = Plan::factory()->create(['code' => 'free', 'is_active' => false]);
     $old->features()->create(['feature_id' => $feature->id, 'is_active' => true, 'limit' => 1]);
+    $new = Plan::factory()->create(['code' => 'free', 'version' => 2, 'is_active' => true]);
+    $new->features()->create(['feature_id' => $feature->id, 'is_active' => true, 'limit' => 2]);
     $expired = Subscription::factory()->create([
         'user_id' => $owner->id, 'plan_id' => $old->id,
         'started_at' => now()->subDays(3), 'period_starts_at' => now()->subDays(3), 'period_ends_at' => now()->subDay(),
