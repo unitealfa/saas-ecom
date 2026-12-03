@@ -253,8 +253,6 @@ class TenantDeploymentService
             ? new ProvisionTenantDatabase($deployment->id)
             : new MigrateTenantJob($deployment->id);
 
-        // La file « database » centrale partage la transaction : le worker ne voit le job qu'après validation.
-        // Avec une autre file (Redis…), utiliser afterCommit() à la place.
         dispatch($job->beforeCommit());
     }
 

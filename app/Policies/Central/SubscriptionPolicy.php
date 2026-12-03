@@ -24,9 +24,17 @@ class SubscriptionPolicy
 
     public function startNow(User $actor, Subscription $subscription): bool
     {
-        return $this->purchase($actor) && $subscription->user_id === $actor->id
-            && $subscription->status === SubscriptionStatus::SCHEDULED
-            && $subscription->request?->status === RequestStatusEnum::ACCEPTED;
+        if ($subscription->status !== SubscriptionStatus::SCHEDULED
+            || $subscription->request?->status !== RequestStatusEnum::ACCEPTED) {
+            return false;
+        }
+
+        if ($subscription->user_id === $actor->id) {
+            return $this->purchase($actor);
+        }
+
+        return ! tenancy()->initialized && $this->change($actor, $subscription)
+            && ($this->access->allows($actor, 'saas.invoices.view') || $this->access->allows($actor, 'saas.payments.view'));
     }
 
     public function purchaseFor(User $actor, User $owner, ?Subscription $source = null): bool

@@ -1,4 +1,6 @@
-# Mails de comptes : mode synchrone par défaut
+# Mails de comptes : historique et configuration actuelle
+
+> Architecture actuelle : `compose.final.yml`, avec `compose.smtp.yml` en option. Les commandes Docker historiques ci-dessous ne sont plus applicables ; voir [Workers Docker locaux](Workers-Docker-Locaux.md). Ne pas relancer automatiquement des envois dont le résultat est incertain.
 
 > Pour activer localement les listeners en mode database avec Docker, consulter [Workers Docker locaux](Workers-Docker-Locaux.md). La valeur par défaut de l’application reste sync ; ne pas démarrer simultanément Windows et Docker.
 
@@ -49,6 +51,12 @@ En mode `QUEUE_ACCOUNT_MAIL_CONNECTION=database`, la demande est chiffrée et co
 La validation Windows/Docker et les mesures des catalogues sont consignées dans le suivi.
 
 ## Cache des sept catalogues
+
+Avec `AYDRA_REFERENCE_CACHE_BACKEND=redis`, les projections sont publiées avec une expiration native dans la base `catalogs`. Le verrou de reconstruction Redis a un jeton et une expiration. Deux scripts Lua vérifient le jeton lors de la publication et de la libération. Les marqueurs avant SQL et les générations restent sur le volume durable partagé comme source d’autorité. Une restauration AOF peut perdre des clés Redis et ne peut pas effacer un marqueur déjà posé sur ce volume. La génération est contrôlée avant et après chaque lecture chaude. En cas de Redis indisponible, saturé ou de marqueur incertain, lire MySQL. Si le volume de clôture est perdu ou restauré, garder le cache désactivé et repartir avec un identifiant inédit. Les anciennes projections Redis expirent selon leur TTL. Le nettoyage Artisan continue de cibler les fichiers historiques.
+
+### Queues Redis et Horizon
+
+Les e-mails et documents utilisent deux files Redis supervisées par Horizon. Le provisionnement, les migrations et les projections boutique utilisent la file MySQL `central-provisioning`, insérée dans la transaction métier, et un worker dédié. Son délai de 300 secondes reste inférieur à `retry_after=360`. Un sinistre Redis peut perdre des jobs d’e-mail ou document selon sa persistance. Ne relancer un envoi SMTP au résultat incertain qu’après vérification. Voir [la bascule Docker](<Workers-Docker-Locaux.md#bascule-vers-redis-et-horizon>).
 
 Sans identifiant ou validation, les catalogues lisent directement MySQL. Définir
 `AYDRA_REFERENCE_CACHE_DEPLOYMENT` avec un identifiant non secret, unique pour

@@ -164,10 +164,12 @@ class PaymentDocumentService
         Gate::forUser($actor)->authorize('viewInitialProof', $request);
         $id = $request->getAttribute('submitted_payment')['proof_uuid'] ?? null;
         $media = Media::where('model_type', $request->getMorphClass())->where('model_id', $request->id)->where('uuid', $id)->firstOrFail();
-        if ($media->collection_name !== self::PROOF || $media->mime_type !== 'application/pdf') {
-            $this->fail('Le justificatif initial est indisponible ou son format est invalide.');
+        abort_unless($media->collection_name === self::PROOF && $media->mime_type === 'application/pdf', 409, 'Le justificatif initial est indisponible ou son format est invalide.');
+        try {
+            $this->assertFile($media);
+        } catch (ValidationException) {
+            abort(409, 'L’intégrité du justificatif ne peut pas être confirmée.');
         }
-        $this->assertFile($media);
 
         $response = $this->files->download($actor, $media);
         if ($inline) {

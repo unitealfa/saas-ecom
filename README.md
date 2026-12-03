@@ -35,8 +35,9 @@ npm.cmd --version
 ### 3. Installer les dépendances
 
 ```powershell
-composer install --prefer-dist
-composer check-platform-reqs
+$php = 'C:\Users\habou\.config\herd\bin\php85\php.exe'
+$composer = 'C:\Users\habou\.config\herd\bin\composer.phar'
+& $php $composer install --prefer-dist --ignore-platform-req=ext-pcntl --ignore-platform-req=ext-posix
 npm.cmd ci
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
@@ -125,9 +126,9 @@ npm.cmd run build
 
 ### 7. Démarrer les workers Docker locaux (mode recommandé)
 
-Le [cache des catalogues](<documentation et recherche/asynchrone.md>) partage le volume Herd/Docker. Activez les nouveaux TTL après la [sonde de cohérence](<documentation et recherche/Verification-Cache-Windows-Docker.md>).
+Le [cache des catalogues](<documentation et recherche/asynchrone.md>) peut stocker ses projections dans Redis avec des marqueurs durables sur le volume Herd/Docker. Activez-le après la [sonde de cohérence](<documentation et recherche/Verification-Cache-Windows-Docker.md>).
 
-Voir [Workers Docker locaux](<documentation et recherche/Workers-Docker-Locaux.md>) pour la construction locale de l’image, le `.env`, les droits MySQL et les contrôles. Après activation de `AYDRA_LOCAL_WORKERS=docker`, `php artisan serve` ou `composer dev` démarre les trois workers et le Scheduler. Ne pas démarrer les anciennes tâches Windows ni un deuxième Scheduler.
+Voir [Workers Docker locaux](<documentation et recherche/Workers-Docker-Locaux.md>) pour les commandes et la bascule contrôlée. Le provisionnement conserve son worker MySQL. Horizon traite les e-mails et documents en mode Redis, avec un Scheduler séparé.
 
 #### Ancien mode Windows (uniquement si Docker non activé)
 
@@ -177,7 +178,7 @@ npm.cmd run dev
 
 ### 10. Démarrer les tâches planifiées locales
 
-**Mode Docker : ne pas exécuter la commande ci-dessous.** Le Scheduler est déjà démarré par `aydra:docker-workers start` (ou `php artisan serve`). La procédure historique ci-dessous concerne uniquement le mode Windows ou un lancement manuel sans Scheduler actif.
+**Mode Docker : ne pas exécuter la commande ci-dessous.** Le Scheduler est géré par `deployment/docker/compose.final.yml`. La procédure historique ci-dessous concerne uniquement le mode Windows ou un lancement manuel sans Scheduler actif.
 
 Dans un troisième terminal ouvert à la racine :
 
@@ -188,7 +189,7 @@ $aydraPhp = "$env:USERPROFILE\.config\herd\bin\php85\php.exe"
 
 ### 11. Vérifier le démarrage
 
-En mode Docker, remplacer les commandes `aydra:local-queue status/stop/start` ci-dessous par `aydra:docker-workers status/stop/start` ; après modification du code ou du `.env`, utiliser `php artisan config:clear` si nécessaire puis `php artisan aydra:docker-workers restart`.
+En mode Docker, utiliser `deployment/docker/compose.final.yml` et la procédure des workers Docker locaux. Ne pas démarrer simultanément les workers Windows sur les mêmes files.
 
 ```powershell
 & $aydraPhp artisan --version
@@ -205,11 +206,8 @@ En mode Docker, remplacer les commandes `aydra:local-queue status/stop/start` ci
 
 Utiliser PHP 8.5 et Composer 2. Vérifier `php --version` et `composer --version` dans le terminal avant l'installation. Sous Windows avec Herd, utiliser PHP 8.5 de Herd et ne pas utiliser le wrapper Composer de herd-lite.
 
-Depuis la racine du dépôt :
+Depuis la racine du dépôt, Linux installe avec `composer install --prefer-dist`. Sous Herd Windows, utiliser la commande de l’étape 3. Les extensions POSIX et PCNTL restent obligatoires dans l’image Linux.
 
-```shell
-composer install --prefer-dist
-```
 
 Cette commande installe les versions de `composer.lock`, déjà suivi dans Git. Ne pas utiliser `composer update` pour une simple installation et ne pas supprimer le fichier de verrouillage. Le projet privilégie déjà les archives avec `preferred-install: dist`.
 

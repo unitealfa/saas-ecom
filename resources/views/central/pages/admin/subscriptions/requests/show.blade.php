@@ -104,7 +104,7 @@
                     <input type="hidden" name="expected_state" value="{{ $item->managementState() }}">
                     <input type="hidden" name="operation_id" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
                     @php($requestablePlans = array_values(array_filter($plans, fn ($plan) => ! $plan['is_default'])))
-                    <div x-data="{ plans: @js($requestablePlans), plan: @js($item->subscription->plan->uuid), period: @js((string) $item->subscription->period->value), mode: @js((string) $item->subscription->transition_mode->value) }" class="flex flex-col gap-3">
+                    <div x-data="{ plans: @js($requestablePlans), plan: @js(old('plan_uuid', $item->subscription->plan->uuid)), period: @js((string) old('period', $item->subscription->period->value)), mode: @js((string) old('transition_mode', $item->subscription->transition_mode->value)) }" class="flex flex-col gap-3">
                         <flux:select name="plan_uuid" label="Nouvelle offre" x-model="plan" required>
                             @foreach ($requestablePlans as $plan)<option value="{{ $plan['uuid'] }}">{{ $plan['name'] }} — {{ $plan['monthly_price'] }} DZD/mois, {{ $plan['annual_price'] }} DZD/an</option>@endforeach
                         </flux:select>
@@ -129,7 +129,10 @@
                         <flux:text>Les nouveaux droits commenceront après confirmation du paiement intégral, pour une période complète. Aucun prorata ni remboursement automatique.</flux:text>
                         <label class="flex items-start gap-2"><input type="checkbox" name="confirm_replacement" value="1" x-bind:required="mode === '1'" x-bind:disabled="mode !== '1'">Je confirme l’arrêt des droits actuels lors de l’activation de la nouvelle période.</label>
                     </div>
-                    <flux:button type="submit" class="max-w-full self-start whitespace-normal">Modifier l’offre ou la période</flux:button>
+                    <div class="flex flex-wrap gap-2">
+                        <flux:button type="submit" variant="primary" class="max-w-full whitespace-normal">Envoyer les modifications</flux:button>
+                        <flux:button type="button" x-on:click="window.location.reload()">Annuler les modifications</flux:button>
+                    </div>
                     </div>
                 </form>
                 <form method="POST" action="{{ route('owner.subscription-requests.cancel', $item) }}">@csrf
@@ -149,7 +152,10 @@
                         <flux:input name="payment[amount]" label="Montant versé (DZD)" :value="$item->subscription->agreed_amount" required />
                         <flux:input type="file" name="proof" label="Justificatif PDF/JPG/PNG" accept="application/pdf,image/jpeg,image/png" required />
                     </fieldset>
-                    <flux:button type="submit" class="self-start">Enregistrer mon choix</flux:button>
+                    <div class="flex flex-wrap gap-2">
+                        <flux:button type="submit" variant="primary">Envoyer le changement de paiement</flux:button>
+                        <flux:button type="button" x-on:click="window.location.reload()">Annuler les modifications</flux:button>
+                    </div>
                 </form>
                 @if ($cash)<flux:callout>Présentez votre référence de demande au bureau Aydra. Seul l’administrateur peut constater les espèces réellement reçues. Aucun droit ne sera activé avant ce contrôle. {{ config('central.billing.cash_instructions') }}</flux:callout>
                 @elseif ($item->invoice !== null && $item->subscription->status === \App\Enums\Central\Subscriptions\StatusEnum::SCHEDULED)

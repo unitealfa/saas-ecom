@@ -1,5 +1,7 @@
 <?php
 
+namespace Tests\Central\Unit;
+
 use App\Services\ReferenceCacheGeneration;
 use PHPUnit\Framework\TestCase;
 

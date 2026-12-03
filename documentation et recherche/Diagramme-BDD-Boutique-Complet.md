@@ -1164,6 +1164,11 @@ users {
   timestamp created_at "?"
   timestamp updated_at "?"
   timestamp deleted_at "?"
+  char(36) country_uuid "? ; REF central.countries.uuid"
+  char(36) phone_country_uuid "? ; REF central.countries.uuid"
+  text two_factor_secret "?"
+  text two_factor_recovery_codes "?"
+  timestamp two_factor_confirmed_at "?"
 }
 
 permissions {
@@ -3199,3 +3204,30 @@ Décisions confirmées : first_name/last_name pour les personnes centrales et lo
 
 
 Les scénarios d’invitation, réactivation, concurrence et isolation propres aux boutiques sont détaillés en T24.1 ; les contrôles temporels et la protection des callbacks Spatie sont requis dans les deux modèles utilisateurs.
+
+
+## Complément de schéma
+
+Les passkeys de boutique appartiennent à un utilisateur local (suppression en cascade) ; leur UUID et leur identifiant de credential sont uniques. `tenant_authorization_state` est un singleton id=1, sans auto-incrément ; individual_only vaut false par défaut et converted_at reste nullable.
+
+```mermaid
+erDiagram
+passkeys {
+  u64 id PK
+  char(36) uuid UK
+  u64 user_id FK
+  varchar name
+  varchar credential_id UK
+  json credential
+  timestamp last_used_at "?"
+  timestamp created_at "?"
+  timestamp updated_at "?"
+}
+tenant_authorization_state {
+  u8 id PK
+  boolean individual_only
+  datetime converted_at "?"
+  timestamp created_at "?"
+  timestamp updated_at "?"
+}
+```

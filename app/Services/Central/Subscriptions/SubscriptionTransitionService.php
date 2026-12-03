@@ -5,11 +5,15 @@ namespace App\Services\Central\Subscriptions;
 use App\Enums\Central\Billing\TransferStatusEnum;
 use App\Enums\Central\Subscriptions\InstallmentStatusEnum;
 use App\Enums\Central\Subscriptions\PeriodEnum;
+use App\Enums\Central\Subscriptions\RequestStatusEnum;
 use App\Enums\Central\Subscriptions\StatusEnum;
 use App\Enums\Central\Subscriptions\TransitionModeEnum;
+use App\Enums\Central\Tenants\StatusEnum as TenantStatus;
 use App\Models\Central\Billing\SaasCreditNote;
 use App\Models\Central\Billing\SaasPayment;
+use App\Models\Central\Features\Feature;
 use App\Models\Central\Subscriptions\Subscription;
+use App\Models\Central\Tenants\Tenant;
 use App\Models\Central\Users\User;
 use App\Services\Central\Authorization\AuthorizationMutation;
 use App\Services\Central\Billing\InvoicePaymentService;
@@ -51,6 +55,9 @@ class SubscriptionTransitionService
     {
         $this->mutations->run($actor, 'startNow', fn () => $this->lock($subscription), function (Subscription $next) use ($actor, $data): void {
             $values = Validator::make($data, self::startNowRules())->validate();
+            if ($next->status !== StatusEnum::SCHEDULED || $next->request?->status !== RequestStatusEnum::ACCEPTED) {
+                throw ValidationException::withMessages(['subscription' => 'Cette période doit être prévue et sa demande acceptée.']);
+            }
             if (! hash_equals($next->transitionState(), $values['expected_state'])) {
                 throw ValidationException::withMessages(['expected_state' => 'Cette période a changé. Rechargez la page.']);
             }
@@ -78,6 +85,12 @@ class SubscriptionTransitionService
                 || $transfers->contains(fn (SaasPayment $payment): bool => in_array($payment->getAttribute('transfer_status'),
                     [TransferStatusEnum::DECLARED, TransferStatusEnum::APPROVED, TransferStatusEnum::UNCERTAIN], true))) {
                 throw ValidationException::withMessages(['subscription' => 'Cette période exige un paiement intégral confirmé, sans correction ni remboursement à examiner.']);
+            }
+            $shops = Tenant::where('user_id', $next->user_id)->whereIn('status', [TenantStatus::ACTIVE, TenantStatus::OVER_QUOTA])->lockForUpdate()->get();
+            $grant = $next->plan->features()->whereHas('feature', fn ($query) => $query->where('code', Feature::SHOPS_CODE))->first();
+            if ($shops->contains('status', TenantStatus::OVER_QUOTA)
+                || ($shops->isNotEmpty() && ($grant === null || ! $grant->is_active || ($grant->limit !== null && $shops->count() > $grant->limit)))) {
+                throw ValidationException::withMessages(['subscription' => 'Le quota de boutiques nécessite un choix avant ce changement. Aucune boutique n’a été désactivée.']);
             }
             $start = now()->toImmutable()->startOfSecond();
             $end = $next->period === PeriodEnum::MONTHLY ? $start->addMonthNoOverflow() : $start->addYearNoOverflow();

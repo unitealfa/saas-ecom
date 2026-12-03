@@ -119,7 +119,8 @@ test('test seeding creates two independently migrated shops with separate owner 
     $this->seed([DatabaseSeeder::class, TenantTestSeeder::class]);
 
     expect(Country::count())->toBe(5);
-    expect(User::count())->toBe(2);
+    expect(User::count())->toBe(3);
+    expect(User::where('email', 'admin@example.test')->count())->toBe(1);
     expect(Tenant::count())->toBe(2);
     $this->assertDatabaseCount('domains', 2);
 
@@ -131,7 +132,7 @@ test('test seeding creates two independently migrated shops with separate owner 
         $owner = User::where('email', "boutique{$number}@test.com")->firstOrFail();
         $tenant = Tenant::where('slug', "boutique{$number}")->firstOrFail();
 
-        expect($owner->id)->toBe($number);
+        expect($owner->id)->toBe($number + 1);
         expect($owner->name)->toBe("Owner Boutique {$number}");
         expect(Hash::check('password', $owner->password))->toBeTrue();
         expect($tenant->user_id)->toBe($owner->id);
@@ -171,7 +172,7 @@ test('test seeding creates two independently migrated shops with separate owner 
         expect($shop->colors)->toEqual(['primary' => '#2563EB', 'secondary' => '#FFFFFF']);
         expect($shop->cart_lifetime_days)->toBe(7);
         expect($shop->contact_email)->toBeNull();
-        expect(User::count())->toBe(2);
+        expect(User::count())->toBe(3);
         $local = ShopUser::firstOrFail();
         expect($local->central_user_uuid)->toBe($owner->uuid);
         expect($local->uuid)->not->toBe($owner->uuid);
@@ -345,7 +346,8 @@ test('retrying test seeding preserves owners passwords tenants domains and local
     config(['tenancy.saas_base_domain' => 'another-saas.localhost']);
     $this->seed([DatabaseSeeder::class, TenantTestSeeder::class]);
 
-    expect(User::count())->toBe(2);
+    expect(User::count())->toBe(3);
+    expect(User::where('email', 'admin@example.test')->count())->toBe(1);
     expect(Tenant::count())->toBe(2);
     expect(Hash::check('changed-password', $owner->fresh()->password))->toBeTrue();
     expect($owner->fresh()->email)->toBe('boutique1@test.com');
@@ -385,7 +387,8 @@ test('each domain selects its own database and restores the central context afte
     expect($captured[0][1])->not->toBe($captured[1][1]);
     expect(array_column($captured, 2))->toBe(['tenant', 'tenant']);
     expect(Auth::getDefaultDriver())->toBe('central');
-    expect(User::count())->toBe(2);
+    expect(User::count())->toBe(3);
+    expect(User::where('email', 'admin@example.test')->count())->toBe(1);
 
     config(['app.debug' => false]);
     $this->get('http://boutique1.aydra.localhost/')->assertOk()->assertSee('Boutique 1')->assertDontSee('ID du propriétaire');
@@ -494,7 +497,12 @@ test('tenant and unknown hosts cannot use central login dashboard or Livewire en
     $this->artisan('migrate', ['--no-interaction' => true])->assertSuccessful();
     $this->seed([DatabaseSeeder::class, TenantTestSeeder::class]);
 
-    $this->get('http://boutique1.aydra.localhost/login')->assertNotFound();
+    $routes = app('router')->getRoutes();
+    expect($routes->match(\Illuminate\Http\Request::create('http://boutique1.aydra.localhost/login'))->getName())->toBe('tenant.login');
+    expect($routes->match(\Illuminate\Http\Request::create('http://boutique1.aydra.localhost/admin'))->getName())->toBe('tenant.dashboard');
+    expect(Tenant::where('slug', 'boutique1')->sole()->status)->toBe(StatusEnum::PROVISIONING);
+    $this->get('http://boutique1.aydra.localhost/login')->assertForbidden();
+    $this->get('http://boutique1.aydra.localhost/admin')->assertForbidden();
     $this->get('http://boutique1.aydra.localhost/dashboard')->assertNotFound();
     $this->post('http://boutique1.aydra.localhost/livewire/update', [])->assertNotFound();
     $this->get('http://unknown.aydra.localhost/')->assertNotFound();
@@ -595,19 +603,25 @@ test('tenant ownership and public identifiers cannot be changed', function (): v
 test('a failed migration remains failed and a retry installs the missing local tables', function (): void {
     $this->artisan('migrate', ['--no-interaction' => true])->assertSuccessful();
     $owner = User::factory()->create();
-    $paths = config('tenancy.migration_parameters.--path');
-    config(['tenancy.migration_parameters.--path' => [base_path('tests/nonexistent-migrations')]]);
+    $versions = app(\App\Services\Central\Tenants\TenantSchemaVersions::class);
+    $this->partialMock(\App\Services\Central\Tenants\TenantSchemaVersions::class, function ($mock) use ($versions): void {
+        $mock->shouldReceive('through')->once()->with($versions->latest())
+            ->andReturn([base_path('tests/Fixtures/TenantMigrations/0000_01_01_000000_fail_tenant_migration.php')]);
+    });
 
     $reservation = Tenant::factory()->make(['user_id' => $owner->id]);
     $reservation->configureShopForProvisioning(['cart_lifetime_days' => 15]);
-    expect(fn () => $reservation->save())->toThrow(Exception::class);
+    try {
+        expect(fn () => $reservation->save())->toThrow(Exception::class);
+    } finally {
+        app()->instance(\App\Services\Central\Tenants\TenantSchemaVersions::class, $versions);
+    }
     $tenant = Tenant::firstOrFail();
     expect($tenant->status)->toBe(StatusEnum::PROVISIONING_FAILED);
     expect($tenant->provisioned_at)->toBeNull();
     expect(tenancy()->initialized)->toBeFalse();
     expect($tenant->getInternal('shop_settings')['cart_lifetime_days'])->toBe(15);
 
-    config(['tenancy.migration_parameters.--path' => $paths]);
     app(TenantProvisioner::class)->provision($tenant);
 
     expect($tenant->fresh()->status)->toBe(StatusEnum::PROVISIONING);
@@ -619,14 +633,15 @@ test('a failed migration remains failed and a retry installs the missing local t
     tenancy()->end();
 });
 
-test('normal seeding creates only reference countries in local and production environments', function (string $environment): void {
+test('normal seeding keeps demonstration accounts local and creates reference countries', function (string $environment): void {
     $this->artisan('migrate', ['--no-interaction' => true])->assertSuccessful();
     $this->app->instance('env', $environment);
     $this->artisan('db:seed', ['--class' => DatabaseSeeder::class, '--force' => true, '--no-interaction' => true])->assertSuccessful();
     $this->artisan('db:seed', ['--class' => DatabaseSeeder::class, '--force' => true, '--no-interaction' => true])->assertSuccessful();
 
     expect(Country::count())->toBe(5);
-    expect(User::count())->toBe(0);
+    expect(User::count())->toBe($environment === 'local' ? 1 : 0);
+    expect(User::where('email', 'admin@example.test')->count())->toBe($environment === 'local' ? 1 : 0);
     expect(Tenant::count())->toBe(0);
     $this->assertDatabaseCount('domains', 0);
     expect(fn () => app(TenantTestSeeder::class)->run())->toThrow(LogicException::class);

@@ -20,7 +20,6 @@ use App\Services\Central\Billing\BillingRuleService;
 use App\Services\Central\Billing\SaasInvoiceService;
 use App\Services\Central\Billing\SaasNumberingService;
 use App\Services\Central\Plans\PlanActivationService;
-use App\Services\Central\Plans\PlanCompositionService;
 use App\Services\Central\Plans\PlanCreationService;
 use Database\Seeders\Central\AuthorizationSeeder;
 use Database\Seeders\Central\FreePlanSeeder;
@@ -134,10 +133,7 @@ function invoiceScenario(): array
     $owner = User::factory()->create(['first_name' => 'Commerçant', 'last_name' => 'Test']);
     $plan = app(PlanCreationService::class)->create($actor, [
         'code' => 'pro', 'name' => 'Pro', 'description' => null, 'monthly_price' => '3000.00', 'annual_price' => '36000.00',
-    ]);
-    app(PlanCompositionService::class)->update($actor, $plan, [
-        'expected_state' => $plan->compositionState($plan->features()->get()),
-        'features' => [['uuid' => Feature::where('code', Feature::SHOPS_CODE)->sole()->uuid, 'is_active' => true, 'limit' => 2]],
+        'features' => [['uuid' => Feature::where('code', Feature::SHOPS_CODE)->sole()->uuid, 'limit' => 2, 'unlimited' => false]],
     ]);
     $plan->refresh();
     app(PlanActivationService::class)->setActive($actor, $plan, ['is_active' => true, 'expected_state' => $plan->compositionState($plan->features()->get())]);
@@ -196,7 +192,10 @@ test('invoice and installment pages render the persisted rule and amounts', func
     $this->actingAs($s['actor'], 'central');
     $this->get(route('central.invoices.index'))->assertOk()->assertSee('3000.00');
     $this->get('/admin/subscriptions/'.$s['subscription']->uuid.'/invoice/create')->assertNotFound();
-    $this->get(route('central.invoices.show', $invoice))->assertOk()->assertSee('version 1')->assertSee('Réserver le numéro');
+    $this->get(route('central.invoices.show', $invoice))->assertOk()->assertSee('version 1')
+        ->assertSee('Préparation limitée de démonstration')->assertSee('numéro non réservé')
+        ->assertDontSee('Réserver le numéro');
+    expect($invoice->fresh()->number)->toBeNull()->and(BillingSequence::count())->toBe(0);
     $this->get('/admin/subscriptions/'.$s['subscription']->uuid.'/installments')->assertNotFound();
     $this->get(route('central.invoices.show', $invoice->id))->assertNotFound();
 });

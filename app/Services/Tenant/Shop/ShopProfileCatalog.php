@@ -6,7 +6,9 @@ use App\Models\Central\Tenants\Tenant;
 use App\Models\Tenant\Shop\Shop;
 use App\Services\ReferenceCacheGeneration;
 use Illuminate\Contracts\Cache\Repository;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use LogicException;
 
@@ -51,7 +53,17 @@ class ShopProfileCatalog
     /** @return array<string, mixed> */
     private function read(): array
     {
-        $shop = Shop::query()->with(['logoMedia', 'faviconMedia'])->sole();
+        try {
+            $shop = Shop::query()->with(['logoMedia', 'faviconMedia'])->sole();
+        } catch (QueryException $exception) {
+            if (($exception->errorInfo[1] ?? null) !== 1146
+                || ! preg_match('/^select \* from `shop`(?:\s|$)/i', $exception->getSql())) {
+                throw $exception;
+            }
+
+            Log::warning('Tenant shop profile table is missing.');
+            abort(503, 'Cette boutique est en préparation.');
+        }
         abort_unless($shop->tenant_uuid === tenant()->uuid, 403);
 
         $addresses = $shop->addresses()->where('visible', true)->orderBy('position')->get()->keyBy('id');

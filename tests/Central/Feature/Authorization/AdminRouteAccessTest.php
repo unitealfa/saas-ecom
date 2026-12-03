@@ -1,14 +1,37 @@
 <?php
 
+use App\Enums\Central\Billing\DocumentTypeEnum;
+use App\Enums\Central\Billing\TriggerEventEnum;
+use App\Enums\Central\Geography\GeoZoneTypeEnum;
+use App\Enums\Central\Subscriptions\PaymentChoiceEnum;
+use App\Models\Central\Audit\Activity;
+use App\Models\Central\Deployments\TenantSchemaDeployment;
+use App\Models\Central\Features\Feature;
+use App\Models\Central\Media\Media;
+use App\Models\Central\Shipping\CarrierGeoMapping;
+use App\Models\Central\Shipping\PickupPoint;
+use App\Models\Central\Subscriptions\SubscriptionRequest;
+use App\Services\Central\Billing\BillingRuleService;
+use App\Services\Central\Billing\OwnerPaymentCorrectionService;
+use App\Services\Central\Billing\SaasCreditNoteService;
+use App\Services\Central\Billing\SaasPaymentService;
+use Database\Factories\Central\DomainFactory;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Str;
 use App\Enums\Central\Users\StatusEnum;
 use App\Models\Central\Countries\Country;
 use App\Models\Central\Permissions\Permission;
 use App\Models\Central\Roles\Role;
+use App\Models\Central\Shipping\ShippingCarrier;
 use App\Models\Central\Tenants\Tenant;
 use App\Models\User;
 use Database\Seeders\Central\AuthorizationSeeder;
 use Illuminate\Support\Facades\Event;
 use Stancl\Tenancy\Events\TenantCreated;
+
+require_once dirname(__DIR__, 3).'/Support/ManualBillingFixtures.php';
 
 test('central administrators without permissions receive 403 on administrative endpoints', function (string $method, string $routeName): void {
     $actor = User::factory()->create();
@@ -83,8 +106,11 @@ test('personnel permission consultation does not require the modification permis
 });
 
 test('SaaS personnel with a retained profile and no effective permissions receive 403 on every admin route', function (): void {
-    Permission::findOrCreate('saas.users.view', 'central');
-    $role = Role::createWithPermissions('revoked-staff-profile', ['saas.users.view' => 9999]);
+    Notification::fake();
+    Queue::fake();
+    $f = manualPaymentFixture();
+    // manualPaymentFixture seeds the canonical user-reader role with this composition.
+    $role = Role::findByName('user-reader', 'central');
     $actor = User::factory()->create();
     $actor->assignRole($role);
     $actor->revokePermissionTo('saas.users.view');
@@ -93,8 +119,45 @@ test('SaaS personnel with a retained profile and no effective permissions receiv
     $staff->assignRole($role);
     Event::fake([TenantCreated::class]);
     $tenant = Tenant::factory()->create(['user_id' => $merchant->id]);
+    $carrier = ShippingCarrier::factory()->create();
+    $point = PickupPoint::factory()->create(['carrier_id' => $carrier->id]);
+    $mapping = new CarrierGeoMapping;
+    $mapping->forceFill(['carrier_id' => $carrier->id, 'geographic_area_id' => $point->province_id,
+        'zone_type' => GeoZoneTypeEnum::PROVINCE, 'external_code' => 'TEST-ADMIN-AREA',
+        'external_name' => 'Wilaya de test', 'external_province_code' => 'TEST-ADMIN-AREA',
+        'verification_source' => 'test', 'mapping_version' => 1, 'is_active' => false])->save();
+    $payment = app(SaasPaymentService::class)->recordCashPayment($f['actor'], $f['invoice'], [
+        'amount' => '3000.00', 'currency' => 'DZD', 'occurred_at' => now()->toDateTimeString(),
+        'operation_id' => (string) Str::uuid(), 'received' => true,
+    ]);
+    $rules = app(BillingRuleService::class);
+    $rule = $rules->create($f['actor'], ['code' => 'credit.admin.route.test', 'trigger_event' => TriggerEventEnum::INVOICE_CORRECTION->value,
+        'parameters' => ['document_type' => DocumentTypeEnum::CREDIT_NOTE->value, 'payment_due_days' => 0]], (string) Str::uuid());
+    $rules->validateRule($f['actor'], $rule, $rule->managementState(), 'TEST-CREDIT');
+    $rule->refresh();
+    $rules->activate($f['actor'], $rule, $rule->managementState(), now()->subDay()->toDateTimeString(), null);
+    $credit = app(SaasCreditNoteService::class)->createCreditNoteDraft($f['actor'], $f['invoice'], [
+        'billing_rule_uuid' => $rule->uuid, 'operation_id' => (string) Str::uuid(),
+        'expected_state' => $f['invoice']->managementState(), 'reason' => 'Correction de test',
+        'lines' => [['original_line_uuid' => $f['invoice']->lines()->sole()->uuid, 'quantity' => '0.1',
+            'total_amount' => '500.00', 'reason' => 'Correction de test']],
+    ]);
+    app(OwnerPaymentCorrectionService::class)->report($f['owner'], $payment, (string) Str::uuid(), 'Correction de test');
+    $report = Activity::forSubject($payment)->where('event', OwnerPaymentCorrectionService::EVENT)->sole();
+    $subscriptionRequest = new SubscriptionRequest;
+    $subscriptionRequest->forceFill(['user_id' => $f['owner']->id, 'payment_choice' => PaymentChoiceEnum::CASH,
+        'operation_key' => (string) Str::uuid(), 'initial_payload_hash' => hash('sha256', 'admin-route-fixture'),
+        'submitted_at' => now()])->save();
     $parameters = ['user' => $merchant, 'role' => $role, 'tenant' => $tenant,
-        'country' => Country::findOrFail($actor->country_id)];
+        'country' => Country::findOrFail($actor->country_id), 'carrier' => $carrier,
+        'mapping' => $mapping, 'point' => $point, 'area' => $mapping->area,
+        'domain' => DomainFactory::new()->create(['tenant_id' => $tenant->id]),
+        'deployment' => TenantSchemaDeployment::factory()->create(['tenant_id' => $tenant->id]),
+        'feature' => Feature::factory()->create(), 'plan' => $f['subscription']->plan,
+        'subscription' => $f['subscription'], 'subscriptionRequest' => $subscriptionRequest,
+        'invoice' => $f['invoice'], 'credit' => $credit, 'payment' => $payment,
+        'delivery' => $f['invoice']->deliveries()->sole(), 'activity' => $report, 'report' => $report,
+        'media' => Media::factory()->create(['model_id' => $f['owner']->id, 'created_by_id' => $f['actor']->id])];
     $routes = collect(app('router')->getRoutes()->getRoutes())->filter(fn ($route): bool => $route->getDomain() === parse_url(config('app.url'), PHP_URL_HOST)
         && str_starts_with($route->uri(), 'admin/'));
     expect($actor->hasRole($role))->toBeTrue();
@@ -105,9 +168,18 @@ test('SaaS personnel with a retained profile and no effective permissions receiv
     foreach ($routes as $route) {
         $arguments = [...$parameters, 'user' => str_starts_with($route->getName(), 'central.staff.') ? $staff : $merchant];
         $arguments = array_intersect_key($arguments, array_flip($route->parameterNames()));
-        $this->json($route->methods()[0], route($route->getName(), $arguments), [
+        expect(array_diff($route->parameterNames(), array_keys($arguments)))->toBeEmpty($route->getName());
+        $middleware = $route->gatherMiddleware();
+        $url = match (true) {
+            in_array('signed:relative', $middleware, true) => rtrim(config('app.url'), '/').URL::signedRoute($route->getName(), $arguments, absolute: false),
+            in_array('signed', $middleware, true) => URL::signedRoute($route->getName(), $arguments),
+            default => route($route->getName(), $arguments),
+        };
+        $response = $this->json($route->methods()[0], $url, [
             'status' => StatusEnum::SUSPENDED->value, 'is_active' => false,
-        ])->assertForbidden();
+        ]);
+        expect($response->getStatusCode())->toBe(403, $route->getName());
+        $response->assertForbidden();
     }
 
     Event::assertDispatchedTimes(TenantCreated::class, 1);

@@ -3,6 +3,7 @@
 use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 test('plain decimal columns preserve large amounts and exact cents on new MySQL connections', function (): void {
@@ -72,6 +73,7 @@ test('MySQL executes both schemas with the documented types collations and relat
     $created = [];
     $default = DB::getDefaultConnection();
     $originalCentralConnection = config('tenancy.database.central_connection');
+    $originalTenantConnection = config('database.connections.tenant');
 
     try {
         foreach (['central', 'tenant'] as $context) {
@@ -79,15 +81,21 @@ test('MySQL executes both schemas with the documented types collations and relat
             DB::connection('schema_admin')->statement('CREATE DATABASE `'.$database.'` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci');
             $created[] = $database;
             $connection['database'] = $database;
-            config(['database.connections.schema_check' => $connection]);
-            DB::purge('schema_check');
-            DB::setDefaultConnection('schema_check');
+            // Explicit tenant migrations must use the same temporary database as the migrator.
+            $connectionName = $context === 'central' ? 'schema_check' : 'tenant';
+            config(['database.connections.'.$connectionName => $connection]);
+            DB::purge($connectionName);
+            DB::setDefaultConnection($connectionName);
+            Schema::clearResolvedInstance('db.schema');
             // Une migration centrale utilise explicitement cette connexion.
             config(['tenancy.database.central_connection' => $context === 'central'
                 ? 'schema_check' : $originalCentralConnection]);
 
-            $this->artisan('migrate', ['--database' => 'schema_check', '--path' => database_path('migrations/'.$context), '--realpath' => true, '--no-interaction' => true])->assertSuccessful();
+            $this->artisan('migrate', ['--database' => $connectionName, '--path' => database_path('migrations/'.$context), '--realpath' => true, '--no-interaction' => true])->assertSuccessful();
 
+            Schema::clearResolvedInstance('db.schema');
+            expect(DB::connection($connectionName)->getDatabaseName())->toBe($database);
+            expect(Schema::getConnection()->getDatabaseName())->toBe($database);
             assertDocumentedDatabaseSchema($context);
             expect(DB::table('information_schema.triggers')->where('trigger_schema', $database)->count())->toBe($context === 'central' ? 78 : 205);
             assertDocumentedAuthorizationConstraints($context);
@@ -103,6 +111,9 @@ test('MySQL executes both schemas with the documented types collations and relat
         config(['tenancy.database.central_connection' => $originalCentralConnection]);
         DB::setDefaultConnection($default);
         DB::purge('schema_check');
+        DB::purge('tenant');
+        config(['database.connections.tenant' => $originalTenantConnection]);
+        Schema::clearResolvedInstance('db.schema');
         foreach ($created as $database) {
             if (! preg_match('/^aydra_migration_test_(central|tenant)_[a-f0-9]{32}$/D', $database)) {
                 throw new LogicException('Refusing to drop a database outside this migration test.');

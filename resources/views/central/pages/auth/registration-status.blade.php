@@ -1,5 +1,5 @@
 <x-layouts::auth title="Votre inscription Aydra">
-    @if (session('status'))<flux:callout>{{ session('status') }}</flux:callout>@endif
+    @if ($errors->any())<flux:callout variant="danger" role="alert">{{ $errors->first() }}</flux:callout>@endif
     <div class="space-y-6"
         x-data="{
             version: @js($progress['version']),
@@ -96,6 +96,13 @@
                     <p x-show="shop.failed" class="text-sm">Vos informations sont conservées. Une reprise peut être demandée.</p>
                     <template x-if="shop.retry_url">
                         <form method="POST" :action="shop.retry_url">@csrf <flux:button type="submit">Relancer la préparation</flux:button></form>
+                    </template>
+                    <template x-if="shop.archive_url">
+                        <form method="POST" :action="shop.archive_url" onsubmit="return confirm('Archiver cette boutique ? Son accès sera fermé et ses données conservées.')">
+                            @csrf
+                            <input type="hidden" name="expected_status" :value="shop.status_value">
+                            <flux:button type="submit" variant="danger">Archiver</flux:button>
+                        </form>
                     </template>
                 </div>
             </template>

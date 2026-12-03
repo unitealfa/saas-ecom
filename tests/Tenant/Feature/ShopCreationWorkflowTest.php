@@ -17,6 +17,7 @@ use App\Services\Central\Tenants\TenantProvisioner;
 use App\Services\Central\Users\UserApprovalService;
 use Database\Seeders\Central\AuthorizationSeeder;
 use Database\Seeders\Central\CountrySeeder;
+use Database\Seeders\Central\FreePlanSeeder;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -27,7 +28,7 @@ use Tests\TestCase;
 
 beforeEach(function (): void {
     Artisan::call('migrate', ['--force' => true, '--no-interaction' => true]);
-    $this->seed([CountrySeeder::class, AuthorizationSeeder::class]);
+    $this->seed([CountrySeeder::class, AuthorizationSeeder::class, FreePlanSeeder::class]);
     Notification::fake();
     $this->admin = User::factory()->create();
     $this->admin->assignRole(Role::findByName('root', 'central'));
@@ -51,14 +52,16 @@ function shopWorkflowPayload(string $name = 'Nour'): array
 function runShopWorkflowWorker(): void
 {
     Artisan::call('queue:work', ['connection' => 'central-provisioning', '--queue' => 'tenant-provisioning',
-        '--stop-when-empty' => true, '--sleep' => 0, '--no-interaction' => true]);
+        '--stop-when-empty' => true, '--sleep' => 0, '--memory' => 512, '--no-interaction' => true]);
 }
 
 test('a public registration completes verification approval first shop provisioning and dashboard access', function (): void {
+    config(['queue.account_mail_connection' => 'sync']);
     $this->post(route('register.store'), [
         'last_name' => 'Parcours complet', 'email' => 'full-journey@example.test', 'phone' => '0555123456',
         'password' => 'password', 'password_confirmation' => 'password', 'country_uuid' => $this->owner->country->uuid,
-    ])->assertSessionHasNoErrors()->assertRedirect(route('verification.notice'));
+    ])->assertSessionHasNoErrors()->assertRedirect(route('login'));
+    $this->assertGuest('central');
     $merchant = User::where('email', 'full-journey@example.test')->firstOrFail();
     Notification::assertSentTo($merchant, VerifyEmail::class);
     expect(Tenant::count())->toBe(0)->and($merchant->hasVerifiedEmail())->toBeFalse();
@@ -67,7 +70,9 @@ test('a public registration completes verification approval first shop provision
     ]);
     $this->get($url)->assertRedirect(route('login'));
     $this->assertGuest('central');
-    $this->post(route('login.store'), ['email' => $merchant->email, 'password' => 'password'])->assertRedirect(route('registration.status'));
+    $this->post(route('login.store'), ['email' => $merchant->email, 'password' => 'password'])->assertRedirect($url);
+    $this->get($url)->assertRedirect(route('registration.status'));
+    expect($merchant->fresh()->hasVerifiedEmail())->toBeTrue();
     $this->actingAs($this->admin, 'central')->post(route('central.users.approve', $merchant), [
         'expected_status' => StatusEnum::PENDING->value, 'legal_profile_version' => 1,
     ])->assertSessionHasNoErrors();
@@ -123,13 +128,22 @@ test('pending refused and unverified owners cannot create shops through direct U
 })->with([[StatusEnum::PENDING, true], [StatusEnum::REJECTED, true], [StatusEnum::ACTIVE, false]]);
 
 test('registration and approval never create a shop or enqueue its provisioning', function (): void {
+    config(['queue.account_mail_connection' => 'sync']);
     $this->post(route('register.store'), ['last_name' => 'New Owner', 'email' => 'public-owner@example.test',
         'phone' => '0779107446', 'country_uuid' => Country::where('code', 'DZ')->firstOrFail()->uuid,
         'password' => 'password', 'password_confirmation' => 'password'])->assertSessionHasNoErrors();
     $newOwner = User::where('email', 'public-owner@example.test')->firstOrFail();
     expect(Tenant::count())->toBe(0)->and(DB::table('jobs')->count())->toBe(0);
-    app(UserApprovalService::class)->decide($this->admin, $newOwner, true, null, 1, StatusEnum::PENDING);
-    $newOwner->refresh()->markEmailAsVerified();
+    Notification::assertSentTo($newOwner, VerifyEmail::class);
+    expect($newOwner->hasVerifiedEmail())->toBeFalse();
+    $this->post(route('login.store'), ['email' => $newOwner->email, 'password' => 'password'])->assertRedirect(route('verification.notice'));
+    $url = URL::temporarySignedRoute('verification.verify', now()->addMinutes(60), [
+        'id' => $newOwner->id, 'hash' => sha1($newOwner->email),
+    ]);
+    $this->get($url)->assertRedirect(route('registration.status'));
+    expect($newOwner->fresh()->hasVerifiedEmail())->toBeTrue();
+    expect(Tenant::count())->toBe(0)->and(DB::table('jobs')->count())->toBe(0);
+    app(UserApprovalService::class)->decide($this->admin, $newOwner->fresh(), true, null, 1, StatusEnum::PENDING);
     expect(Tenant::count())->toBe(0)->and(DB::table('jobs')->count())->toBe(0);
     $this->actingAs($newOwner->fresh(), 'central')->get(route('dashboard'))->assertRedirect(route('owner.first-shop'));
 });

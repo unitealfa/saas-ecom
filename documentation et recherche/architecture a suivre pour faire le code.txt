@@ -1869,7 +1869,7 @@ La réservation et l’insertion du job restent atomiques dans la même transact
 
 ## Workers locaux Docker / Herd
 
-Mode local optionnel `AYDRA_LOCAL_WORKERS=docker` : voir [Workers-Docker-Locaux.md](Workers-Docker-Locaux.md). Une image de runtime PHP 8.5 construite localement depuis Git, trois conteneurs workers et un scheduler, code et stockage montés, vendor Linux dédié par version du lock. La commande `serve` explicite démarre Docker après contrôles ; aucune action HTTP ni production. Les connexions et files existantes ne changent pas. Les tâches Windows ci-dessous sont le mode historique, à arrêter avant Docker. Aucune base n’est créée ou migrée par l’installateur.
+Historique : l’ancien mode `AYDRA_LOCAL_WORKERS=docker`, les montages de code et le démarrage automatique par `serve` sont remplacés. La configuration courante utilise `compose.final.yml`, avec `compose.smtp.yml` en option ; voir [Workers-Docker-Locaux.md](Workers-Docker-Locaux.md). Les workers Windows sont arrêtés avant Docker. Aucune migration des bases définitives n’est automatique.
 
 ## Workers locaux Windows / Herd
 

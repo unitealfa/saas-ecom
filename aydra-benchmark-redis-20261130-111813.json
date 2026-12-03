@@ -1,0 +1,265 @@
+{
+  "host": "aydra.localhost",
+  "target": "127.0.0.1:80",
+  "warmup_per_concurrency": 30,
+  "runs_per_concurrency": 3,
+  "requests_per_run": 300,
+  "p95_method": "nearest_rank",
+  "started_at": "2026-11-30T11:18:13.677269+01:00",
+  "results": [
+    {
+      "path": "/reference/geography",
+      "concurrency": 1,
+      "run": 1,
+      "statuses": {
+        "200": 300
+      },
+      "requests": 300,
+      "seconds": 52.4947,
+      "p50_ms": 166.77,
+      "p95_ms": 260.201,
+      "mean_ms": 174.931,
+      "rps_200": 5.715
+    },
+    {
+      "path": "/reference/geography",
+      "concurrency": 1,
+      "run": 2,
+      "statuses": {
+        "200": 300
+      },
+      "requests": 300,
+      "seconds": 50.9017,
+      "p50_ms": 161.796,
+      "p95_ms": 247.661,
+      "mean_ms": 169.623,
+      "rps_200": 5.894
+    },
+    {
+      "path": "/reference/geography",
+      "concurrency": 1,
+      "run": 3,
+      "statuses": {
+        "200": 300
+      },
+      "requests": 300,
+      "seconds": 51.2854,
+      "p50_ms": 164.768,
+      "p95_ms": 242.248,
+      "mean_ms": 170.903,
+      "rps_200": 5.85
+    },
+    {
+      "path": "/reference/geography",
+      "concurrency": 10,
+      "run": 1,
+      "statuses": {
+        "200": 300
+      },
+      "requests": 300,
+      "seconds": 14.5982,
+      "p50_ms": 472.702,
+      "p95_ms": 622.666,
+      "mean_ms": 480.968,
+      "rps_200": 20.551
+    },
+    {
+      "path": "/reference/geography",
+      "concurrency": 10,
+      "run": 2,
+      "statuses": {
+        "200": 300
+      },
+      "requests": 300,
+      "seconds": 15.2689,
+      "p50_ms": 511.639,
+      "p95_ms": 630.786,
+      "mean_ms": 502.37,
+      "rps_200": 19.648
+    },
+    {
+      "path": "/reference/geography",
+      "concurrency": 10,
+      "run": 3,
+      "statuses": {
+        "200": 300
+      },
+      "requests": 300,
+      "seconds": 15.0844,
+      "p50_ms": 479.339,
+      "p95_ms": 629.975,
+      "mean_ms": 494.148,
+      "rps_200": 19.888
+    },
+    {
+      "path": "/reference/geography",
+      "concurrency": 30,
+      "run": 1,
+      "statuses": {
+        "200": 300
+      },
+      "requests": 300,
+      "seconds": 14.1525,
+      "p50_ms": 1472.964,
+      "p95_ms": 1639.502,
+      "mean_ms": 1379.768,
+      "rps_200": 21.198
+    },
+    {
+      "path": "/reference/geography",
+      "concurrency": 30,
+      "run": 2,
+      "statuses": {
+        "200": 300
+      },
+      "requests": 300,
+      "seconds": 13.0451,
+      "p50_ms": 1333.366,
+      "p95_ms": 1612.88,
+      "mean_ms": 1228.532,
+      "rps_200": 22.997
+    },
+    {
+      "path": "/reference/geography",
+      "concurrency": 30,
+      "run": 3,
+      "statuses": {
+        "200": 300
+      },
+      "requests": 300,
+      "seconds": 15.3529,
+      "p50_ms": 1522.427,
+      "p95_ms": 1688.63,
+      "mean_ms": 1467.274,
+      "rps_200": 19.54
+    },
+    {
+      "path": "/up",
+      "concurrency": 1,
+      "run": 1,
+      "statuses": {
+        "200": 300
+      },
+      "requests": 300,
+      "seconds": 46.0395,
+      "p50_ms": 147.268,
+      "p95_ms": 216.682,
+      "mean_ms": 153.392,
+      "rps_200": 6.516
+    },
+    {
+      "path": "/up",
+      "concurrency": 1,
+      "run": 2,
+      "statuses": {
+        "200": 300
+      },
+      "requests": 300,
+      "seconds": 46.7222,
+      "p50_ms": 149.739,
+      "p95_ms": 207.466,
+      "mean_ms": 155.673,
+      "rps_200": 6.421
+    },
+    {
+      "path": "/up",
+      "concurrency": 1,
+      "run": 3,
+      "statuses": {
+        "200": 300
+      },
+      "requests": 300,
+      "seconds": 42.8757,
+      "p50_ms": 135.201,
+      "p95_ms": 179.516,
+      "mean_ms": 142.879,
+      "rps_200": 6.997
+    },
+    {
+      "path": "/up",
+      "concurrency": 10,
+      "run": 1,
+      "statuses": {
+        "200": 300
+      },
+      "requests": 300,
+      "seconds": 13.4737,
+      "p50_ms": 453.463,
+      "p95_ms": 543.255,
+      "mean_ms": 442.712,
+      "rps_200": 22.266
+    },
+    {
+      "path": "/up",
+      "concurrency": 10,
+      "run": 2,
+      "statuses": {
+        "200": 300
+      },
+      "requests": 300,
+      "seconds": 9.8276,
+      "p50_ms": 310.55,
+      "p95_ms": 507.378,
+      "mean_ms": 322.281,
+      "rps_200": 30.526
+    },
+    {
+      "path": "/up",
+      "concurrency": 10,
+      "run": 3,
+      "statuses": {
+        "200": 300
+      },
+      "requests": 300,
+      "seconds": 13.5993,
+      "p50_ms": 464.257,
+      "p95_ms": 603.217,
+      "mean_ms": 448.176,
+      "rps_200": 22.06
+    },
+    {
+      "path": "/up",
+      "concurrency": 30,
+      "run": 1,
+      "statuses": {
+        "200": 300
+      },
+      "requests": 300,
+      "seconds": 13.2785,
+      "p50_ms": 1322.514,
+      "p95_ms": 1487.279,
+      "mean_ms": 1262.878,
+      "rps_200": 22.593
+    },
+    {
+      "path": "/up",
+      "concurrency": 30,
+      "run": 2,
+      "statuses": {
+        "200": 300
+      },
+      "requests": 300,
+      "seconds": 13.6882,
+      "p50_ms": 1346.564,
+      "p95_ms": 1539.167,
+      "mean_ms": 1303.493,
+      "rps_200": 21.917
+    },
+    {
+      "path": "/up",
+      "concurrency": 30,
+      "run": 3,
+      "statuses": {
+        "200": 300
+      },
+      "requests": 300,
+      "seconds": 13.2887,
+      "p50_ms": 1312.379,
+      "p95_ms": 1483.301,
+      "mean_ms": 1264.219,
+      "rps_200": 22.576
+    }
+  ],
+  "complete": true,
+  "finished_at": "2026-11-30T11:26:07.133320+01:00"
+}

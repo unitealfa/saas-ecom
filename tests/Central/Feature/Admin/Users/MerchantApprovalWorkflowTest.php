@@ -17,6 +17,8 @@ function merchantDecisionSnapshot(User $user): array
     return ['expected_status' => $user->status->value, 'legal_profile_version' => $user->legal_profile_version ?? 0];
 }
 
+pest()->use(\Tests\Support\CommittedAccountMail::class);
+
 beforeEach(function (): void {
     $this->seed(AuthorizationSeeder::class);
     $this->admin = User::factory()->create();
@@ -208,7 +210,7 @@ test('an administrative merchant is approved and invited before secure password 
         ->assertSessionHasNoErrors()->assertRedirect(route('owner.first-shop'));
     $this->get(route('owner.first-shop'))->assertOk()->assertSee('Nom de votre boutique');
     expect(Tenant::count())->toBe(0);
-});
+})->group('committed-account-mail');
 
 test('an expired activation invitation can be replaced without verifying the address early', function (): void {
     $this->seed(FreePlanSeeder::class);
@@ -243,7 +245,7 @@ test('an expired activation invitation can be replaced without verifying the add
     $this->post(route('password.update'), ['email' => $merchant->email, 'token' => $newToken,
         'password' => 'chosen-password', 'password_confirmation' => 'chosen-password'])->assertSessionHasNoErrors();
     expect($merchant->fresh()->hasVerifiedEmail())->toBeTrue();
-});
+})->group('committed-account-mail');
 
 test('administrative creation validates supplied professional fields before saving or inviting', function (array $fields): void {
     Notification::fake();

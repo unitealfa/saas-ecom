@@ -19,12 +19,12 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /** @return array<string, mixed> */
-function manualPaymentFixture(bool $future = false, bool $purchase = false, array $rates = [], bool $issued = true): array
+function manualPaymentFixture(bool $future = false, bool $purchase = false, array $rates = [], bool $issued = true, ?string $recipient = null): array
 {
     test()->seed(AuthorizationSeeder::class);
     $actor = User::factory()->create();
     $actor->assignRole(Role::findByName('root', 'central'));
-    $owner = User::factory()->create();
+    $owner = User::factory()->create($recipient === null ? [] : ['email' => $recipient]);
     $owner->forceFill(['legal_address' => 'Adresse fictive de test', 'nif' => '123456789012345',
         'legal_verification_status' => VerificationStatusEnum::VERIFIED, 'legal_verified_at' => now()->subDay(),
         'legal_verified_by_id' => $actor->id, 'legal_profile_version' => 1])->save();

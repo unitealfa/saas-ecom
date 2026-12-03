@@ -40,15 +40,19 @@
                                 <input type="hidden" name="plan_uuid" value="{{ $defaultPlan->uuid }}">
                                 <input type="hidden" name="expected_plan_state" value="{{ $defaultPlan->compositionState($defaultPlan->features) }}">
                                 <flux:checkbox name="confirmed" value="1" required label="J’accepte de perdre les avantages de mon offre actuelle." />
-                                <flux:button type="submit" :disabled="$pending">Confirmer le passage au plan par défaut</flux:button>
+                                @if ($pending)<flux:text>Votre période prévue reste programmée et pourra être activée à sa date ou démarrée plus tôt si elle est validée.</flux:text>@endif
+                                <flux:button type="submit">Confirmer le passage au plan par défaut</flux:button>
                             </form>
                         </details>
                     @endif
                 @else
-                    <form method="POST" enctype="multipart/form-data" action="{{ route('owner.subscriptions.store') }}" class="mt-4 flex flex-col gap-3" x-data="{ period: @js($oldText('plan_uuid') === $plan['uuid'] ? $oldText('period', '1') : '1') }">
+                    <form method="POST" enctype="multipart/form-data" action="{{ route('owner.subscriptions.store') }}" class="mt-4 flex flex-col gap-3" x-data="{ editing: @js($errors->any() && $oldText('plan_uuid') === $plan['uuid']), period: @js($oldText('plan_uuid') === $plan['uuid'] ? $oldText('period', '1') : '1') }">
                         @csrf<input type="hidden" name="plan_uuid" value="{{ $plan['uuid'] }}">
                         <input type="hidden" name="operation_id" value="{{ $oldText('plan_uuid') === $plan['uuid'] ? $oldText('operation_id', (string) \Illuminate\Support\Str::uuid()) : (string) \Illuminate\Support\Str::uuid() }}">
                         <input type="hidden" name="expected_amount" value="{{ $plan['monthly_price'] }}" x-bind:value="period === '1' ? '{{ $plan['monthly_price'] }}' : '{{ $plan['annual_price'] }}'">
+                        <flux:button type="button" :disabled="$pending" x-show="!editing" x-on:click="editing = true">Créer ma demande</flux:button>
+                        <div x-show="editing" x-cloak class="flex flex-col gap-3">
+                        <flux:heading>Préparer ma demande — {{ $plan['name'] }}</flux:heading>
                         <flux:select name="period" label="Période" x-model="period" required>
                             <option value="1">Un mois — {{ $plan['monthly_price'] }} DZD</option><option value="2">Un an — {{ $plan['annual_price'] }} DZD</option>
                         </flux:select>
@@ -64,7 +68,11 @@
                                 </div>
                             </template>
                         @endif
-                        <flux:button type="submit" :disabled="$pending">Créer ma demande</flux:button>
+                        <div class="flex flex-wrap gap-2">
+                            <flux:button type="submit" variant="primary" :disabled="$pending">Envoyer ma demande</flux:button>
+                            <flux:button type="button" x-on:click="$el.closest('form').reset(); editing = false; period = '1'">Annuler</flux:button>
+                        </div>
+                        </div>
                     </form>
                 @endif
             </article>@endforeach
@@ -74,7 +82,11 @@
             <article class="aydra-users-panel flex flex-col items-start gap-3 p-5 sm:p-6">
                 <flux:button :href="route('owner.subscriptions.show', $subscription)">{{ $subscription->plan->name }} — {{ $subscription->status->label() }} — {{ $subscription->effectiveStartsAt()->format('d/m/Y') }}</flux:button>
                 @can('startNow', $subscription)
-                    <flux:button :href="route('owner.subscriptions.show', $subscription).'#demarrer'">Appliquer ce plan maintenant</flux:button>
+                    <flux:button variant="primary" :href="route('owner.subscriptions.show', $subscription).'#demarrer'">Utiliser ce plan maintenant</flux:button>
+                @else
+                    @if ($subscription->status === \App\Enums\Central\Subscriptions\StatusEnum::SCHEDULED)
+                        <flux:text>Ce plan pourra être utilisé dès que sa demande sera acceptée et son paiement confirmé si nécessaire.</flux:text>
+                    @endif
                 @endcan
                 @if ($subscription->request?->current_subscription_id === $subscription->id)
                     <div class="flex flex-wrap gap-2">

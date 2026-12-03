@@ -280,6 +280,7 @@ plans {
   timestamp created_at "?"
   timestamp updated_at "?"
   timestamp deleted_at "?"
+  u8 is_default UK "? ; 1 ou NULL"
 }
 
 plan_features {
@@ -314,6 +315,10 @@ subscriptions {
   u8 active_owner_slot "?"
   timestamp created_at "?"
   timestamp updated_at "?"
+  u8 transition_mode "DEFAULT 2"
+  u64 replaces_subscription_id FK "? ; FK composite avec user_id"
+  datetime effective_starts_at "?"
+  datetime effective_ends_at "?"
 }
 
 subscription_installments {
@@ -354,6 +359,8 @@ subscription_requests {
   u8 payment_record_type "?"
   timestamp created_at "?"
   timestamp updated_at "?"
+  text submitted_payment "? ; chiffre"
+  boolean accepted_without_payment "DEFAULT FALSE"
 }
 
 feature_usage {
@@ -1526,3 +1533,52 @@ Décisions confirmées : first_name/last_name pour les personnes centrales et lo
 
 
 Les scénarios d’invitation, réactivation, concurrence et isolation propres aux boutiques sont détaillés en T24.1 ; les contrôles temporels et la protection des callbacks Spatie sont requis dans les deux modèles utilisateurs.
+
+
+## Complément de schéma
+
+Les notifications gardent leur clé UUID, leur destinataire polymorphe et l'index (notifiable_type, notifiable_id, read_at). `saas_payment_proof_claims` associe chaque empreinte ASCII binaire unique au paiement, avec restriction à la suppression. Les tarifs centraux possèdent l'unicité (carrier_id, geographic_area_id, service, delivery_mode), des références restrictives et le contrôle CHECK de devise DZD, montant et valeurs de service et mode. `tenant_migration_schedules` est un singleton id=1, désactivé par défaut, version 1 ; l'auteur est facultatif et référencé de manière restrictive.
+
+```mermaid
+erDiagram
+notifications {
+  char(36) id PK
+  varchar type
+  varchar notifiable_type
+  u64 notifiable_id
+  text data
+  timestamp read_at "?"
+  timestamp created_at "?"
+  timestamp updated_at "?"
+}
+saas_payment_proof_claims {
+  char(64) proof_hash PK
+  u64 payment_id FK
+}
+shipping_rates {
+  u64 id PK
+  char(36) uuid UK
+  u64 carrier_id FK
+  u64 geographic_area_id FK
+  varchar(20) service
+  varchar(20) delivery_mode
+  decimal(12,2) amount
+  char(3) currency
+  varchar reference_source
+  boolean is_active
+  timestamp created_at "?"
+  timestamp updated_at "?"
+}
+tenant_migration_schedules {
+  u8 id PK
+  boolean enabled
+  varchar(5) run_time "?"
+  varchar timezone "?"
+  u64 updated_by_id FK "?"
+  u32 version
+  date start_date "?"
+  date last_run_on "?"
+  timestamp created_at "?"
+  timestamp updated_at "?"
+}
+```

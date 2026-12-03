@@ -5,6 +5,7 @@ namespace App\Services;
 use Closure;
 use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Redis;
 use Throwable;
 
 /** Coordinates cache generations; callers must mark every write before it begins. */
@@ -74,7 +75,100 @@ final class ReferenceCacheGeneration
             return $read();
         }
 
-        return self::shared()->remember($identity, $key, $tenant === null ? self::CENTRAL_TTL : self::SHOP_TTL, $read);
+        $cache = self::shared();
+        $ttl = $tenant === null ? self::CENTRAL_TTL : self::SHOP_TTL;
+
+        return match (config('central.reference_cache.backend')) {
+            'redis' => $cache->rememberRedis($identity, $key, $ttl, $read),
+            'file' => $cache->remember($identity, $key, $ttl, $read),
+            default => $read(),
+        };
+    }
+
+    /** @template T of array
+     * @param Closure(): T $read
+     * @return T
+     */
+    public function rememberRedis(string $identity, string $key, int $ttl, Closure $read): array
+    {
+        // The shared volume is the durable write fence. Redis may restore an older AOF.
+        $generation = $this->readableGeneration($identity) ?? $this->generation($identity);
+        if ($generation === null) {
+            return $read();
+        }
+
+        $entry = 'entry:'.$identity.':'.$generation.':'.hash('sha256', $key);
+        $lock = 'rebuild:'.$entry;
+        try {
+            $redis = Redis::connection('catalogs');
+            $raw = $redis->get($entry);
+            $cached = is_string($raw) ? json_decode($raw, true) : null;
+            if (is_array($cached) && $this->readableGeneration($identity) === $generation) {
+                return $cached;
+            }
+            $owner = bin2hex(random_bytes(16));
+            $acquired = $redis->set($lock, $owner, 'EX', 30, 'NX');
+        } catch (Throwable) {
+            $this->reportUnavailable();
+
+            return $read();
+        }
+        if (! $acquired) {
+            return $read();
+        }
+
+        try {
+            try {
+                $raw = $redis->get($entry);
+                $cached = is_string($raw) ? json_decode($raw, true) : null;
+                if (is_array($cached) && $this->readableGeneration($identity) === $generation) {
+                    return $cached;
+                }
+            } catch (Throwable) {
+                $this->reportUnavailable();
+
+                return $read();
+            }
+            $data = $read();
+            if ($this->readableGeneration($identity) !== $generation) {
+                return $read();
+            }
+            try {
+                $redis->eval(
+                    "if redis.call('get', KEYS[2]) == ARGV[1] then return redis.call('set', KEYS[1], ARGV[2], 'EX', ARGV[3]) end",
+                    2, $entry, $lock, $owner, json_encode($data, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION | JSON_UNESCAPED_UNICODE), $ttl,
+                );
+            } catch (Throwable) {
+                $this->reportUnavailable();
+            }
+
+            return $this->readableGeneration($identity) === $generation ? $data : $read();
+        } finally {
+            try {
+                $redis->eval("if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end", 1, $lock, $owner);
+            } catch (Throwable) {
+                $this->reportUnavailable();
+            }
+        }
+    }
+
+    private function readableGeneration(string $identity): ?string
+    {
+        if (! preg_match('/\A[a-f0-9]{64}\z/D', $identity) || is_link($this->directory)) {
+            return null;
+        }
+        $mutex = $this->directory.'/'.$identity.'.lock.mutex';
+        clearstatcache(true, $mutex);
+        if (file_exists($mutex) || is_link($mutex)) {
+            return null;
+        }
+        $raw = $this->readWarmFile($this->directory.'/'.$identity.'.json');
+        $state = $raw === null ? null : json_decode($raw, true);
+        clearstatcache(true, $mutex);
+
+        return ! file_exists($mutex) && ! is_link($mutex) && ($state['writers'] ?? null) === []
+            && is_string($state['generation'] ?? null) && preg_match('/\A[a-f0-9]{32}\z/D', $state['generation'])
+            ? $state['generation'] : null;
     }
 
     /** @template T of array
@@ -214,7 +308,79 @@ final class ReferenceCacheGeneration
             }, initialize: false);
         }
 
+        if (function_exists('app') && app()->bound('config') && config('central.reference_cache.backend') === 'redis') {
+            $pruneIdentity = hash('sha256', 'aydra-reference-prune');
+            $count += (int) $this->locked($pruneIdentity, function () use ($dryRun, $pruneIdentity): int {
+                    $count = 0;
+                    $checkpoint = $this->directory.'/.prune.cursor';
+                    if (is_link($checkpoint)) {
+                        return 0;
+                    }
+                    $last = is_file($checkpoint) ? trim((string) file_get_contents($checkpoint)) : '';
+                    $identities = [];
+                    foreach (glob($this->directory.'/*.json') ?: [] as $metadata) {
+                        $identity = pathinfo($metadata, PATHINFO_FILENAME);
+                        if ($identity !== $pruneIdentity && preg_match('/\A[a-f0-9]{64}\z/D', $identity)) {
+                            $identities[] = $identity;
+                        }
+                    }
+                    sort($identities, SORT_STRING);
+                    $after = array_values(array_filter($identities, static fn (string $id): bool => strcmp($id, $last) > 0));
+                    $before = array_values(array_filter($identities, static fn (string $id): bool => strcmp($id, $last) <= 0));
+                    foreach (array_slice([...$after, ...$before], 0, 100) as $identity) {
+                        $count += $this->pruneRedisScope($identity, $dryRun);
+                        if (! $dryRun) {
+                            $this->replace($checkpoint, $identity);
+                        }
+                    }
+                    return $count;
+            });
+        }
+
         return $count;
+    }
+
+    public function pruneRedisScope(string $identity, bool $dryRun = true): int
+    {
+        return (int) $this->locked($identity, function (array &$state) use ($identity, $dryRun): int {
+            if ($state['writers'] !== []) {
+                return 0;
+            }
+            try {
+                $connection = Redis::connection('catalogs');
+                $client = $connection->client();
+                $prefix = (string) $client->getOption(\Redis::OPT_PREFIX);
+                $checkpoint = $this->directory.'/'.$identity.'.scan.cursor';
+                if (is_link($checkpoint)) {
+                    return 0;
+                }
+                $saved = is_file($checkpoint) ? trim((string) file_get_contents($checkpoint)) : '';
+                $cursor = ctype_digit($saved) ? (int) $saved : null;
+                $keys = $client->scan($cursor, $prefix.'entry:'.$identity.':*', 100);
+                $count = 0;
+                foreach ($keys ?: [] as $key) {
+                    $pattern = '/\A'.preg_quote($prefix, '/').'entry:'.preg_quote($identity, '/').':([a-f0-9]{32}):[a-f0-9]{64}\z/D';
+                    if (! preg_match($pattern, $key, $match) || $match[1] === $state['generation']) {
+                        continue;
+                    }
+                    $lock = $prefix.'rebuild:'.substr($key, strlen($prefix));
+                    if ($client->rawCommand('EXISTS', $lock)) {
+                        continue;
+                    }
+                    $count += $dryRun ? 1 : (int) $client->rawCommand('UNLINK', $key);
+                }
+
+                if (! $dryRun) {
+                    $this->replace($checkpoint, (string) ($cursor ?? 0));
+                }
+
+                return $count;
+            } catch (Throwable) {
+                $this->reportUnavailable();
+
+                return 0;
+            }
+        }, initialize: false);
     }
 
     /** Call only after verifying all processes using this namespace have stopped. */

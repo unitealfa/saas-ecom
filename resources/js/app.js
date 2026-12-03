@@ -28,7 +28,7 @@ function beginPageLoading() {
         content.setAttribute('aria-busy', 'true');
         content.hidden = true;
         placeholder.hidden = false;
-    }, 200);
+    }, 500);
     pageLoadingFallback = setTimeout(finishPageLoading, 30000);
 }
 

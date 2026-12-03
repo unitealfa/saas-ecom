@@ -15,7 +15,7 @@ class AccountInvitation extends Notification implements ShouldBeEncrypted, Shoul
 
     public function __construct(public readonly string $token, public readonly ?string $preparedUrl = null)
     {
-        $this->onConnection('database')->afterCommit();
+        $this->onConnection(config('queue.account_mail_connection') === 'redis' ? 'redis' : 'database')->afterCommit();
     }
 
     /** @return list<string> */

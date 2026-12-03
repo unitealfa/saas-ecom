@@ -16,6 +16,8 @@ return [
     */
 
     'default' => env('CACHE_STORE', 'database'),
+    'limiter' => env('CACHE_LIMITER_STORE', env('CACHE_STORE', 'database')),
+    'scheduler_store' => env('CACHE_SCHEDULER_STORE', env('CACHE_STORE', 'database')),
 
     /*
     |--------------------------------------------------------------------------
@@ -80,9 +82,12 @@ return [
 
         'redis' => [
             'driver' => 'redis',
-            'connection' => env('REDIS_CACHE_CONNECTION', 'cache'),
-            'lock_connection' => env('REDIS_CACHE_LOCK_CONNECTION', 'default'),
+            'connection' => 'cache',
+            'lock_connection' => 'locks',
         ],
+        'redis-permissions' => ['driver' => 'redis', 'connection' => 'permissions'],
+        'redis-limiter' => ['driver' => 'redis', 'connection' => 'rate_limiter'],
+        'redis-locks' => ['driver' => 'redis', 'connection' => 'locks', 'lock_connection' => 'locks'],
 
         'dynamodb' => [
             'driver' => 'dynamodb',

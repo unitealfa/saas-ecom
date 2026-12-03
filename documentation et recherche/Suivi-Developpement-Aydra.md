@@ -2525,6 +2525,8 @@ Migration additive : 2026_11_16_171548_add_default_plan_and_effective_subscripti
 
 ## Validation locale des catalogues, 29 novembre 2026
 
+Intégration Redis/Horizon préparée pour une bascule contrôlée. Les projections Redis gardent le marqueur durable partagé avant SQL. Le provisionnement, les migrations et les projections boutique utilisent la file MySQL transactionnelle et un worker dédié. Le Scheduler est séparé de Horizon. Les validations d’intégration, de panne et de reprise restent à exécuter avant activation.
+
 Les sept catalogues ont ete verifies sur le volume Windows/Docker. Les points
 relais ont utilise une base temporaire avec rollback et commit. Les six autres
 ont utilise des donnees locales en lecture seule. Une lecture chaude Docker

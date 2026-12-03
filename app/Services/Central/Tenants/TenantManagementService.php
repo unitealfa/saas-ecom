@@ -141,7 +141,8 @@ class TenantManagementService
 
     private function assertProjectionQueue(Tenant $tenant): void
     {
-        if (config('queue.connections.central-provisioning.connection') !== $tenant->getConnectionName()) {
+        if (config('queue.connections.central-provisioning.driver') !== 'database'
+            || config('queue.connections.central-provisioning.connection') !== $tenant->getConnectionName()) {
             throw new LogicException('Profile projections require the central database queue.');
         }
     }

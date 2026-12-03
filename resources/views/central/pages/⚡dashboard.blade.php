@@ -23,6 +23,9 @@ new class extends Component {
     @if (session('warning'))
         <flux:callout variant="warning">{{ session('warning') }}</flux:callout>
     @endif
+    @if ($errors->any())
+        <flux:callout variant="danger" role="alert">{{ $errors->first() }}</flux:callout>
+    @endif
 
     @if ($this->overview['staff'])
         <flux:text>{{ __('Bienvenue dans l’administration Aydra. Les fonctionnalités disponibles dépendent de vos autorisations.') }}</flux:text>
@@ -52,6 +55,11 @@ new class extends Component {
                             @else
                                 <flux:text>Accès indisponible tant que la boutique n’est pas prête et active.</flux:text>
                             @endif
+                            <form method="POST" action="{{ route('owner.shops.archive', $shop['uuid']) }}" onsubmit="return confirm('Archiver cette boutique ? Son accès sera fermé et ses données conservées.')">
+                                @csrf
+                                <input type="hidden" name="expected_status" value="{{ $shop['status_value'] }}">
+                                <flux:button type="submit" variant="danger">Archiver</flux:button>
+                            </form>
                         </li>
                     @endforeach
                 </ul>

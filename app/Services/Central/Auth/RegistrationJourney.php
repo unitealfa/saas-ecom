@@ -16,7 +16,7 @@ use App\Services\Central\Tenants\TenantStatusService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Gate;
 
-/** @phpstan-type ShopProgress array{name: string, status: string, preparation: string, in_progress: bool, prepared: bool, failed: bool, ready: bool, retry_url: string|null} */
+/** @phpstan-type ShopProgress array{name: string, status: string, status_value: int, preparation: string, in_progress: bool, prepared: bool, failed: bool, ready: bool, retry_url: string|null, archive_url: string|null} */
 class RegistrationJourney
 {
     private const string EVENT_APPROVED = 'central_account_approved';
@@ -137,6 +137,7 @@ class RegistrationJourney
         return [
             'name' => $tenant->shop_name,
             'status' => $tenant->status->label(),
+            'status_value' => $tenant->status->value,
             'preparation' => $this->preparationLabel($tenant, $deployment),
             'in_progress' => $tenant->status === TenantStatus::PROVISIONING
                 && ! in_array($deployment?->status, [DeploymentStatus::FAILED, DeploymentStatus::CANCELLED, DeploymentStatus::SUCCEEDED], true),
@@ -145,6 +146,9 @@ class RegistrationJourney
             'ready' => $this->isReady($tenant),
             'retry_url' => $failed && Gate::forUser($user)->allows('retryProvisioning', $tenant)
                 ? route('owner.shops.retry', $tenant)
+                : null,
+            'archive_url' => Gate::forUser($user)->allows('archiveOwn', $tenant)
+                ? route('owner.shops.archive', $tenant)
                 : null,
         ];
     }

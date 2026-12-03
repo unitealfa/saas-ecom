@@ -162,7 +162,8 @@ class TenantCreator
     /** Vérifie que la création de base est possible avant toute écriture et retourne la version cible du schéma. */
     private function targetSchemaVersion(User $owner): string
     {
-        if (config('queue.connections.central-provisioning.connection') !== $owner->getConnectionName()) {
+        if (config('queue.connections.central-provisioning.driver') !== 'database'
+            || config('queue.connections.central-provisioning.connection') !== $owner->getConnectionName()) {
             throw new LogicException('The provisioning queue must use the same central database connection.');
         }
 

@@ -36,6 +36,7 @@ final class ReferenceCacheMySqlConnection extends MySqlConnection
             return parent::run($query, $bindings, $callback);
         }
 
+        // Keep the durable write fence even when the projection itself is stored in Redis.
         $cache = ReferenceCacheGeneration::shared();
         $transaction = $this->transactionLevel() > 0;
         $markers = [];

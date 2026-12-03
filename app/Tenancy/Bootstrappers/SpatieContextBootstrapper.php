@@ -23,6 +23,7 @@ class SpatieContextBootstrapper implements TenancyBootstrapper
             $this->original[$key] = config($key);
         }
         config(['permission.cache.key' => 'spatie.permission.tenant.'.$tenant->getTenantKey(), 'activitylog.activity_model' => Activity::class]);
+        // Re-resolve the namespaced cache repository and clear the previous worker context.
         $this->permissions->setPermissionClass(Permission::class)->setRoleClass(Role::class)->initializeCache();
         app()->forgetInstance(CauserResolver::class);
     }

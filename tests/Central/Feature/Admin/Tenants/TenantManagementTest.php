@@ -11,7 +11,9 @@ use App\Models\Central\Roles\Role;
 use App\Models\Central\Tenants\Tenant;
 use App\Models\User;
 use App\Services\Central\Tenants\TenantProfileProjection;
+use App\Services\Central\Tenants\TenantStatusService;
 use Database\Seeders\Central\AuthorizationSeeder;
+use Database\Seeders\Central\FreePlanSeeder;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
@@ -125,6 +127,7 @@ test('tenant readers search shops owners and domains without access to mutation 
 });
 
 test('a delegated creator reserves an idempotent shop under the free quota without user management rights', function (): void {
+    $this->seed(FreePlanSeeder::class);
     module05Admin();
     $actor = module05Actor('saas.tenants.create');
     $owner = User::factory()->create();
@@ -147,6 +150,39 @@ test('a delegated creator reserves an idempotent shop under the free quota witho
     Queue::assertPushed(ProvisionTenantDatabase::class, 2);
 });
 
+test('an administrator-created shop is activated after preparation while its owner verifies their email', function (): void {
+    $this->seed(FreePlanSeeder::class);
+    $admin = module05Admin();
+    $owner = User::factory()->create(['email_verified_at' => null, 'legal_profile_version' => 1, 'legal_verification_status' => 2, 'legal_verified_at' => now(), 'legal_verified_by_id' => $admin->id]);
+    Queue::fake([ProvisionTenantDatabase::class]);
+    $this->actingAs($admin, 'central')->post(route('central.users.tenants.store', $owner), [
+        'shop_name' => 'Boutique admin', 'slug' => 'boutique-admin', 'creation_key' => (string) Str::uuid(),
+    ])->assertSessionHasNoErrors();
+
+    $shop = Tenant::where('slug', 'boutique-admin')->firstOrFail();
+    $shop->forceFill(['schema_version' => 'prepared-fixture', 'provisioned_at' => now()])->save();
+    $deployment = TenantSchemaDeployment::where('tenant_id', $shop->id)->firstOrFail();
+    $deployment->update(['status' => DeploymentStatus::RUNNING, 'started_at' => now()]);
+    $this->mock(TenantProfileProjection::class)->shouldReceive('assertPrepared')->atLeast()->once();
+    app(TenantStatusService::class)->completeProvisioning($shop, $deployment->id);
+
+    expect($shop->fresh()->status)->toBe(StatusEnum::ACTIVE);
+    $owner->forceFill(['email_verified_at' => now()])->save();
+    $this->actingAs($owner, 'central')->get(route('owner.first-shop'))->assertRedirect(route('dashboard'));
+});
+
+test('an administrator can activate a prepared inactive shop before the owner verifies their email', function (): void {
+    $this->seed(FreePlanSeeder::class);
+    $admin = module05Admin();
+    $owner = User::factory()->create(['email_verified_at' => null, 'legal_profile_version' => 1, 'legal_verification_status' => 2, 'legal_verified_at' => now(), 'legal_verified_by_id' => $admin->id]);
+    $shop = module05Shop($owner, ['status' => StatusEnum::INACTIVE, 'schema_version' => 'prepared-fixture', 'provisioned_at' => now()]);
+    $this->mock(TenantProfileProjection::class)->shouldReceive('assertPrepared')->atLeast()->once();
+
+    $this->actingAs($admin, 'central')->post(route('central.tenants.activate', $shop), ['expected_status' => StatusEnum::INACTIVE->value])
+        ->assertSessionHasNoErrors();
+    expect($shop->fresh()->status)->toBe(StatusEnum::ACTIVE);
+});
+
 test('shop creation refuses staff owners and inactive merchant accounts', function (): void {
     $admin = module05Admin();
     $owner = User::factory()->create(['status' => UserStatus::SUSPENDED]);
@@ -157,6 +193,7 @@ test('shop creation refuses staff owners and inactive merchant accounts', functi
 });
 
 test('duplicate slugs and domains return a validation error without reserving another shop or job', function (): void {
+    $this->seed(FreePlanSeeder::class);
     $admin = module05Admin();
     $owner = User::factory()->create();
     $existing = module05Shop($owner, ['slug' => 'reserved']);
@@ -229,6 +266,35 @@ test('archival cannot race with a running deployment', function (): void {
     TenantSchemaDeployment::factory()->create(['tenant_id' => $shop->id, 'status' => DeploymentStatus::RUNNING, 'started_at' => now()]);
     $this->actingAs($admin, 'central')->post(route('central.tenants.archive', $shop), ['expected_status' => 1])->assertSessionHasErrors('tenant');
     expect($shop->fresh()->trashed())->toBeFalse();
+});
+
+test('a merchant archives only their own shop and an authorized administrator restores it inactive', function (): void {
+    $admin = module05Admin();
+    $owner = User::factory()->create(['legal_profile_version' => 1, 'legal_verification_status' => 2, 'legal_verified_at' => now(), 'legal_verified_by_id' => $admin->id]);
+    $other = User::factory()->create(['legal_profile_version' => 1, 'legal_verification_status' => 2, 'legal_verified_at' => now(), 'legal_verified_by_id' => $admin->id]);
+    $shop = module05Shop($owner, ['schema_version' => 'prepared-fixture', 'provisioned_at' => now(), 'status' => StatusEnum::ACTIVE]);
+    $this->actingAs($other, 'central')->post(route('owner.shops.archive', $shop), ['expected_status' => 2])->assertForbidden();
+    $this->actingAs($owner, 'central')->post(route('owner.shops.archive', $shop), ['expected_status' => 1])->assertSessionHasErrors('tenant');
+    $this->post(route('owner.shops.archive', $shop), ['expected_status' => 2])->assertSessionHasNoErrors();
+    expect(Tenant::withTrashed()->findOrFail($shop->id)->trashed())->toBeTrue();
+    $this->post(route('central.tenants.restore', $shop))->assertForbidden();
+    $this->actingAs($admin, 'central')->post(route('central.tenants.restore', $shop))->assertSessionHasNoErrors();
+    expect($shop->fresh()->status)->toBe(StatusEnum::INACTIVE)->and($shop->fresh()->trashed())->toBeFalse();
+});
+
+test('an inactive shop can be archived by its owner or an authorized administrator', function (): void {
+    $admin = module05Admin();
+    $owner = User::factory()->create(['legal_profile_version' => 1, 'legal_verification_status' => 2, 'legal_verified_at' => now(), 'legal_verified_by_id' => $admin->id]);
+    $shop = module05Shop($owner, ['schema_version' => 'prepared-fixture', 'provisioned_at' => now(), 'status' => StatusEnum::INACTIVE]);
+    $otherShop = module05Shop($owner, ['schema_version' => 'prepared-fixture', 'provisioned_at' => now(), 'status' => StatusEnum::INACTIVE]);
+
+    $this->actingAs($owner, 'central')->getJson(route('registration.status'))
+        ->assertOk()->assertJsonFragment(['archive_url' => route('owner.shops.archive', $shop), 'status_value' => StatusEnum::INACTIVE->value]);
+    $this->post(route('owner.shops.archive', $shop), ['expected_status' => StatusEnum::INACTIVE->value])->assertSessionHasNoErrors();
+    expect(Tenant::withTrashed()->findOrFail($shop->id)->trashed())->toBeTrue();
+
+    $this->actingAs($admin, 'central')->post(route('central.tenants.archive', $otherShop), ['expected_status' => StatusEnum::INACTIVE->value])->assertSessionHasNoErrors();
+    expect(Tenant::withTrashed()->findOrFail($otherShop->id)->trashed())->toBeTrue();
 });
 
 test('initial provisioning cannot be replaced by a manual administrative activation', function (): void {

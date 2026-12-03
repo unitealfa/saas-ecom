@@ -1,0 +1,34 @@
+FROM php:8.5.13-fpm-alpine@sha256:51414d5291758fe27f58a64c7e8a078465d32cc7dcef7bda803f5b36019802e0 AS php-base
+RUN apk add --no-cache ca-certificates icu-libs icu-data-full libzip libpng libjpeg-turbo libwebp freetype fontconfig ttf-dejavu nodejs \
+    && apk add --no-cache --virtual .build-deps $PHPIZE_DEPS icu-dev libzip-dev libpng-dev libjpeg-turbo-dev libwebp-dev freetype-dev \
+    && docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
+    && docker-php-ext-install -j"$(nproc)" pdo_mysql pcntl intl zip gd bcmath \
+    && pecl install redis-6.3.0 && docker-php-ext-enable redis \
+    && apk del .build-deps
+WORKDIR /app
+
+FROM composer:2@sha256:5b2137f112f939a92788ceb5e55f54859d9dbf467a44037cf7760bdda949f365 AS composer-bin
+FROM php-base AS dependencies
+COPY --from=composer-bin /usr/bin/composer /usr/local/bin/composer
+COPY composer.json composer.lock ./
+RUN --mount=type=cache,target=/tmp/composer-cache COMPOSER_CACHE_DIR=/tmp/composer-cache php -d default_socket_timeout=1200 /usr/local/bin/composer install --no-scripts --no-autoloader --prefer-dist --no-interaction
+COPY . .
+RUN composer dump-autoload --no-scripts --optimize --no-interaction
+
+FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS assets
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci
+COPY vite.config.js ./
+COPY resources/ resources/
+COPY public/ public/
+COPY --from=dependencies /app/vendor/ vendor/
+RUN npm run build
+
+FROM php-base AS tests
+COPY --from=dependencies /app/ /app/
+COPY --from=assets /app/public/build/ /app/public/build/
+RUN mkdir -p bootstrap/cache storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs storage/app/private storage/app/public \
+    && touch /app/.env.testing \
+    && php artisan package:discover --no-interaction
+CMD ["php", "artisan", "test", "--compact"]

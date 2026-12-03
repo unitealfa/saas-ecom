@@ -9,6 +9,34 @@
             </form>
         @endcan
         @can('viewAny', \App\Models\Central\Billing\SaasDocumentDelivery::class)
+            <div data-document-delivery-status aria-live="polite"
+                x-data="{
+                    timer: null,
+                    loading: false,
+                    init() { this.timer = window.setInterval(() => this.refresh(), 5000); },
+                    destroy() { window.clearInterval(this.timer); },
+                    async refresh() {
+                        if (document.hidden || this.loading) return;
+                        this.loading = true;
+                        try {
+                            const response = await fetch(window.location.href, {
+                                credentials: 'same-origin',
+                                cache: 'no-store',
+                                signal: AbortSignal.timeout(10000),
+                            });
+                            if (!response.ok || response.redirected) return;
+                            const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+                            const status = page.querySelector('[data-document-delivery-status]');
+                            if (status && this.$el.isConnected && this.$el.innerHTML !== status.innerHTML) {
+                                this.$el.innerHTML = status.innerHTML;
+                            }
+                        } catch (error) {
+                            console.error('Actualisation du statut d’envoi impossible.', error);
+                        } finally {
+                            this.loading = false;
+                        }
+                    },
+                }">
             @forelse ($document->deliveries as $delivery)
                 <div class="space-y-2">
                     <flux:text>Statut d’envoi : {{ $delivery->delivery_status->label() }} — {{ $delivery->attempts_count }} tentative(s).</flux:text>
@@ -29,6 +57,7 @@
             @empty
                 <flux:text>Aucune intention d’envoi enregistrée. Le document doit être vérifié avant toute transmission.</flux:text>
             @endforelse
+            </div>
         @endcan
     </section>
 @endif

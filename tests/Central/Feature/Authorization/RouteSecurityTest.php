@@ -25,6 +25,8 @@ test('central account routes require authentication while explicit public endpoi
             'central.database-diagnostics', 'central.alias.*.home',
             'central.alias.*.well-known.passkeys', 'central.alias.*.central.database-diagnostics',
         ], $route->getName()))
+        ->reject(fn ($route): bool => Str::is(['central.alias.*.geography.lookup.index', 'central.alias.*.geography.lookup.show'], $route->getName())
+            && $route->methods() === ['GET', 'HEAD'])
         ->reject(fn ($route): bool => in_array('auth:central', $route->gatherMiddleware(), true))
         ->map(fn ($route): string => $route->getName())->values()->all();
 

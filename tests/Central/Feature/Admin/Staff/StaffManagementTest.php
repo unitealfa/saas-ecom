@@ -13,6 +13,7 @@ use App\Services\Central\Authorization\CentralRoleAssignmentService;
 use App\Services\Central\Users\StaffManagementService;
 use App\Services\Central\Users\UserManagementService;
 use Database\Seeders\Central\AuthorizationSeeder;
+use Database\Seeders\Central\FreePlanSeeder;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -20,6 +21,8 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
+
+pest()->use(\Tests\Support\CommittedAccountMail::class);
 
 beforeEach(function (): void {
     $this->seed(AuthorizationSeeder::class);
@@ -210,6 +213,7 @@ test('staff pages refuse guests merchants and ordinary readers including direct 
 });
 
 test('staff creation uses existing Spatie roles and Fortify invitation without an administrative password', function (): void {
+    $this->seed(FreePlanSeeder::class);
     $role = Role::findByName('user-reader', 'central');
     $this->actingAs($this->admin, 'central')->get(route('central.staff.create'))->assertOk();
     $this->post(route('central.staff.store'), [
@@ -222,7 +226,7 @@ test('staff creation uses existing Spatie roles and Fortify invitation without a
     expect($staff->hasVerifiedEmail())->toBeFalse();
     Notification::assertSentTo($staff, AccountInvitation::class, fn ($notification): bool => Password::broker('central')->tokenExists($staff, $notification->token));
     expect(Activity::forSubject($staff)->where('event', 'account_invited')->count())->toBe(1);
-});
+})->group('committed-account-mail');
 
 test('staff creation refuses empty roles a supplied password and a protected root role', function (): void {
     $data = ['last_name' => 'Invalid', 'email' => 'invalid-staff@example.test', 'country_uuid' => $this->admin->country->uuid];
@@ -347,7 +351,7 @@ test('staff invitation resend has its own permission and refuses verified or sus
     $this->post(route('central.staff.invitation', $verified))->assertForbidden();
     $staff->forceFill(['status' => StatusEnum::SUSPENDED])->save();
     $this->post(route('central.staff.invitation', $staff))->assertForbidden();
-});
+})->group('committed-account-mail');
 
 test('staff profile changes preserve role and password and report an email transport failure', function (): void {
     $staff = staffTestAccount(false);
@@ -485,7 +489,7 @@ test('legacy users invitation accepts the staff resend permission without granti
         ->assertRedirect(route('central.users.show', $staff));
     Notification::assertSentTo(User::findOrFail($staff->id), AccountInvitation::class);
     expect(Activity::forSubject($staff)->where('event', 'account_invitation_requested')->count())->toBe(1);
-});
+})->group('committed-account-mail');
 
 test('legacy users invitation refuses staff recipients whose account is not active', function (StatusEnum $status): void {
     $staff = staffTestAccount(false);

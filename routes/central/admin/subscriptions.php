@@ -20,6 +20,7 @@ Route::controller(SubscriptionController::class)->prefix('subscriptions')->name(
     Route::get('{subscription}/history', 'history')->name('history');
     Route::post('{subscription}/close', 'close')->name('close');
     Route::post('{subscription}/deactivate', 'deactivate')->name('deactivate');
+    Route::post('{subscription}/start-now', 'startNow')->name('start-now');
     Route::get('{subscription}/change', 'changeForm')->name('change.form');
     Route::post('{subscription}/change', 'change')->name('change');
 });

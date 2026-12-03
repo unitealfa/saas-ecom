@@ -111,6 +111,7 @@ new #[Title('Utilisateurs')] class extends Component {
                 <flux:table.column>{{ __('Actions') }}</flux:table.column>
             </flux:table.columns>
             <flux:table.rows>
+                @php($canViewUser = null)
                 @forelse ($this->users as $user)
                     <flux:table.row :key="$user->uuid">
                         <flux:table.cell variant="strong"><div class="flex items-center gap-3"><flux:avatar :src="$user->profile_photo_url" :name="$user->name" size="sm" /><span>{{ $user->name }}</span></div></flux:table.cell>
@@ -125,9 +126,10 @@ new #[Title('Utilisateurs')] class extends Component {
                             }">{{ $user->status->label() }}</flux:badge>
                         </flux:table.cell>
                         <flux:table.cell><flux:dropdown position="bottom" align="end"><flux:button type="button" variant="ghost" size="sm" icon="bars-3" aria-label="Actions" title="Actions" /><flux:menu>
-                            @can('view', $user)
+                            @php($canViewUser ??= auth('central')->user()->can('view', $user))
+                            @if ($canViewUser)
                                 <flux:menu.item :href="route('central.users.show', $user)">Informations</flux:menu.item>
-                            @endcan
+                            @endif
                             @can('update', $user)
                                 <flux:menu.item :href="route('central.users.edit', $user)">Modifier</flux:menu.item>
                             @endcan

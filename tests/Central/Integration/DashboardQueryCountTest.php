@@ -25,7 +25,12 @@ test('staff dashboards read their account and role membership once and never loa
         $queries[] = $query->sql;
     });
 
-    $this->get(route('dashboard'))->assertOk()->assertSee('Consulter les utilisateurs');
+    $response = $this->get(route('dashboard'));
+    if ($role === 'root') {
+        $response->assertRedirect(route('central.admin-dashboard.index'));
+    } else {
+        $response->assertOk()->assertSee('Consulter les utilisateurs');
+    }
 
     $accounts = array_filter($queries, fn (string $sql): bool => str_starts_with($sql, 'select * from `users`'));
     $memberships = array_filter($queries, fn (string $sql): bool => str_contains($sql, 'model_has_roles'));

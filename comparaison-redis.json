@@ -1,0 +1,12 @@
+{
+  "host": "aydra.localhost",
+  "target": "127.0.0.1:80",
+  "warmup_per_concurrency": 30,
+  "runs_per_concurrency": 3,
+  "requests_per_run": 300,
+  "p95_method": "nearest_rank",
+  "started_at": "2026-11-30T11:42:36.879189+01:00",
+  "results": [],
+  "complete": false,
+  "finished_at": "2026-11-30T11:43:13.042206+01:00"
+}

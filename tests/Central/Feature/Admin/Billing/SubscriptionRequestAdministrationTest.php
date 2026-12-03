@@ -112,7 +112,7 @@ test('new bank proofs notify both parties and cancelled requests remain availabl
     $f = administrationRequestFixture();
     $service = app(SubscriptionRequestService::class);
     $payment = ['method' => TransferMethodEnum::BANK_TRANSFER->value, 'amount' => '3000.00',
-        'occurred_at' => now()->toDateTimeString(), 'reference' => 'BANK-TEST'];
+        'occurred_at' => now()->toDateTimeString()];
     $request = $service->create($f['owner'], [...administrationRequestInput($f, PaymentChoiceEnum::EXTERNAL), 'payment' => $payment], UploadedFile::fake()->image('bank-proof.png'));
     expect($request->status)->toBe(RequestStatusEnum::REVIEW);
     foreach ([$f['owner'], $f['actor']] as $recipient) {
@@ -227,7 +227,7 @@ test('an initial bank proof and its replay notify each party once per actual tra
     $f = administrationRequestFixture();
     $input = [...administrationRequestInput($f, PaymentChoiceEnum::EXTERNAL),
         'payment' => ['method' => TransferMethodEnum::BANK_TRANSFER->value, 'amount' => '3000.00',
-            'occurred_at' => now()->toDateTimeString(), 'reference' => 'TEST-INITIAL']];
+            'occurred_at' => now()->toDateTimeString()]];
     $proof = UploadedFile::fake()->image('initial.png');
     $service = app(SubscriptionRequestService::class);
     $request = $service->create($f['owner'], $input, $proof);

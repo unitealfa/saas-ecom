@@ -68,6 +68,19 @@ test('view permission is independently revocable and modification no longer recr
     $this->actingAs($staff, 'central')->get(route('central.users.index'))->assertForbidden();
 });
 
+test('a previously displayed user link cannot be used after its permission is revoked', function (): void {
+    $staff = User::factory()->create();
+    $staff->assignRole(Role::findByName('user-manager', 'central'));
+    $target = User::factory()->create();
+
+    $this->actingAs($staff, 'central')->get(route('central.users.index'))
+        ->assertOk()->assertSee(route('central.users.show', $target), false);
+
+    $staff->revokePermissionTo('saas.users.view');
+
+    $this->actingAs($staff->fresh(), 'central')->get(route('central.users.show', $target))->assertForbidden();
+});
+
 test('saving kept permissions preserves dates and expired rights require explicit renewal', function (): void {
     $role = Role::createWithPermissions('short-profile', ['saas.users.view' => 2]);
     $staff = User::factory()->create();

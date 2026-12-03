@@ -145,7 +145,7 @@ new #[Title('Profile settings')] class extends Component {
 
                         @if (session('status') === 'verification-link-sent')
                             <flux:text class="mt-2 font-medium !dark:text-green-400 !text-green-600">
-                                {{ config('queue.account_mail_connection', 'sync') === 'database' ? 'La demande d’envoi a été enregistrée.' : __('A new verification link has been sent to your email address.') }}
+                                {{ in_array(config('queue.account_mail_connection'), ['database', 'redis'], true) ? 'La demande d’envoi a été enregistrée.' : __('A new verification link has been sent to your email address.') }}
                             </flux:text>
                         @endif
                     </div>

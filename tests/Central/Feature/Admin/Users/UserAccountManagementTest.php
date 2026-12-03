@@ -29,12 +29,17 @@ use Illuminate\Support\Str;
 use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mailer\Transport\TransportInterface;
 
+pest()->use(\Tests\Support\CommittedAccountMail::class);
+
 beforeEach(function (): void {
     $this->seed(AuthorizationSeeder::class);
     $this->admin = User::factory()->create();
     $this->admin->assignRole(Role::findByName('root', 'central'));
     Notification::fake();
-    Queue::fake();
+    $queue = Queue::fake();
+    if ($this->requiresCommittedAccountMail()) {
+        $queue->except([\Illuminate\Events\CallQueuedListener::class]);
+    }
 });
 
 function editableCentralProfile(User $user): array
@@ -71,7 +76,7 @@ test('central account creation form offers authorized account types and creates 
     $staff = User::where('email', 'central-staff@example.test')->firstOrFail();
     expect($staff->hasRole($role))->toBeTrue()->and($staff->hasVerifiedEmail())->toBeFalse();
     Notification::assertSentTo($staff, AccountInvitation::class);
-});
+})->group('committed-account-mail');
 
 test('merchants cannot receive SaaS roles or direct permissions through either administration module', function (): void {
     $merchant = User::factory()->create();
@@ -107,7 +112,7 @@ test('an admin created account sends its invitation immediately without a queue 
     expect($message->getHtmlBody())->toContain('Choisir mon mot de passe');
     expect(User::where('email', 'immediate@example.test')->exists())->toBeTrue();
     Queue::assertNothingPushed();
-});
+})->group('committed-account-mail');
 
 test('SMTP failure keeps the new account and shows a warning without exposing the private error', function (): void {
     $this->seed(FreePlanSeeder::class);
@@ -123,12 +128,12 @@ test('SMTP failure keeps the new account and shows a warning without exposing th
         ->assertSessionHas('warning', fn (string $message): bool => str_contains($message, 'n’a pas pu être envoyée')
             && ! str_contains($message, 'private-smtp-secret'));
     $user = User::where('email', 'retained@example.test')->firstOrFail();
-    Log::shouldHaveReceived('warning')->once()->with('Central account email delivery failed.', [
-        'operation' => 'invitation', 'user_uuid' => $user->uuid, 'exception_class' => TransportException::class,
+    Log::shouldHaveReceived('warning')->twice()->with('Account mail delivery failed.', [
+        'operation' => 'central_invitation', 'exception_class' => RuntimeException::class,
     ]);
     expect(Activity::where('event', 'account_invited')->count())->toBe(1);
     Queue::assertNothingPushed();
-});
+})->group('committed-account-mail');
 
 test('shop actions belong only to merchants and staff cannot bypass the hidden buttons by URL', function (): void {
     $merchant = User::factory()->create();
@@ -246,7 +251,7 @@ test('changing the email removes the old password token and requires verificatio
     expect($updated->password)->toBe($password);
     expect(DB::table('password_reset_tokens')->where('email', $target->email)->exists())->toBeFalse();
     Notification::assertSentTo(User::findOrFail($target->id), VerifyEmail::class);
-});
+})->group('committed-account-mail');
 
 test('editing an unverified account sends a fresh invitation without changing its administrative decision', function (): void {
     $target = User::factory()->unverified()->create();
@@ -261,7 +266,7 @@ test('editing an unverified account sends a fresh invitation without changing it
     expect($updated->legal_profile_version)->toBe(2);
     expect(DB::table('password_reset_tokens')->where('email', $target->email)->exists())->toBeFalse();
     Notification::assertSentTo(User::findOrFail($target->id), AccountInvitation::class);
-});
+})->group('committed-account-mail');
 
 test('optional professional fields can all be cleared without another administrative approval', function (): void {
     $target = User::factory()->create([
@@ -335,7 +340,7 @@ test('an authorized invitation retry renews the token and verified accounts cann
     expect(Activity::where('event', 'account_invitation_requested')->count())->toBe(1);
     $verified = User::factory()->create();
     $this->post(route('central.users.invitation', $verified))->assertSessionHasErrors('invitation');
-});
+})->group('committed-account-mail');
 
 test('editing profile and professional details preserves the existing administrative decision', function (StatusEnum $status): void {
     $this->seed(CountrySeeder::class);

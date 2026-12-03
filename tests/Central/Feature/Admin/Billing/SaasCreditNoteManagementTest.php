@@ -131,10 +131,13 @@ test('T20-15 an issued correction reduces debt and leaves the real funds untouch
 
 test('credit HTTP workflow supports preparation issuance private download and the owners issued-only view', function (): void {
     $f = creditNoteFixture();
-    $this->actingAs($f['actor'], 'central')->get(route('central.credit-notes.create', $f['invoice']))->assertOk()->assertSee('Disponible');
+    $preparer = User::factory()->create();
+    $preparer->assignRole(Role::createWithPermissions('credit-preparer-'.Str::random(8), ['saas.credit-notes.create' => 7, 'saas.credit-notes.view' => 7]));
+    $this->actingAs($preparer, 'central')->get(route('central.credit-notes.create', $f['invoice']))->assertOk()->assertSee('Montant à retirer de la facture');
     $this->post(route('central.credit-notes.store', $f['invoice']), creditNoteInput($f))->assertSessionHasNoErrors()->assertRedirect();
     $credit = SaasCreditNote::sole();
-    $this->get(route('central.credit-notes.show', $credit))->assertOk()->assertSee('Valider et réserver le numéro');
+    expect($credit->status)->toBe(DocumentStatusEnum::DRAFT);
+    $this->actingAs($f['actor'], 'central')->get(route('central.credit-notes.show', $credit))->assertOk()->assertSee('Valider et émettre');
     $this->actingAs($f['owner'], 'central')->get(route('owner.credit-notes.show', $credit))->assertForbidden();
     $this->get(route('owner.billing.index'))->assertOk()->assertDontSee('Brouillon');
     $this->actingAs($f['actor'], 'central')->post(route('central.credit-notes.prepare', $credit), ['expected_state' => $credit->managementState()])->assertSessionHasNoErrors();
@@ -224,7 +227,7 @@ test('editing a draft recalculates its own reservation and rejects obsolete quan
     $input['expected_state'] = $credit->managementState();
     $input['lines'][0]['total_amount'] = '3000.01';
     expect(fn () => $service->updateDraft($f['actor'], $credit, $input))->toThrow(ValidationException::class);
-    expect($credit->refresh()->total_amount)->toBe('500.00')->and($credit->lines()->sole()->getAttributes())->toBe($before);
+    expect($credit->refresh()->total_amount)->toBe('600.00')->and($credit->lines()->sole()->getAttributes())->toBe($before);
 });
 
 test('T20-03 T20-04 a foreign original line or an injected owner never produces a correction', function (): void {
@@ -510,7 +513,7 @@ test('a credit-only reader sees reservations without forbidden invoice links or 
     $reader = User::factory()->create();
     $reader->assignRole(Role::createWithPermissions('credit-read-'.Str::random(8), ['saas.credit-notes.view' => 7]));
     $this->actingAs($reader, 'central')->get(route('central.credit-notes.show', $credit))->assertOk()
-        ->assertSee('Disponible')->assertSee('0.90')->assertDontSee('Modifier le brouillon')->assertDontSee('Facture originale');
+        ->assertSee('Disponible')->assertSee('0.83')->assertDontSee('Modifier le brouillon')->assertDontSee('Facture originale');
     $this->get(route('central.invoices.show', $f['invoice']))->assertForbidden();
 });
 

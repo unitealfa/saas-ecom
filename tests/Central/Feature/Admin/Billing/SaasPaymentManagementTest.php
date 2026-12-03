@@ -104,8 +104,10 @@ test('T21-05 proof alone and false confirmation never activate rights', function
     $f = manualPaymentFixture();
     $payment = app(SaasPaymentService::class)->declareExternalPayment($f['owner'], $f['invoice'], manualExternalPayload(),
         UploadedFile::fake()->createWithContent('preuve.pdf', MediaFactory::PDF_CONTENT));
-    expect(fn () => app(SaasPaymentService::class)->verifyPayment($f['actor'], $payment, [...manualVerification($payment), 'received' => false]))
-        ->toThrow(ValidationException::class);
+    $confirmation = manualVerification($payment);
+    unset($confirmation['proof_reviewed']);
+    expect(fn () => app(SaasPaymentService::class)->verifyPayment($f['actor'], $payment, $confirmation))->toThrow(ValidationException::class);
+    expect(fn () => app(SaasPaymentService::class)->verifyPayment($f['actor'], $payment, [...$confirmation, 'proof_reviewed' => false]))->toThrow(ValidationException::class);
     expect($payment->refresh()->getAttribute('transfer_status'))->toBe(TransferStatusEnum::DECLARED)
         ->and($f['subscription']->refresh()->status)->toBe(StatusEnum::SCHEDULED)
         ->and($payment->documents()->where('collection_name', PaymentDocumentService::RECEIPT)->exists())->toBeFalse();
@@ -232,8 +234,9 @@ test('malformed form values return validation errors without breaking the paymen
         'amount' => [], 'occurred_at' => [], 'operation_id' => [], 'currency' => 'DZD', 'received' => true,
     ])->assertSessionHasErrors(['amount', 'occurred_at', 'operation_id']);
     $this->get(route('central.invoices.show', $f['invoice']))->assertOk();
-    $this->post(route('central.payments.verify', $payment), [...manualVerification($payment), 'account' => [], 'reference' => []])
-        ->assertSessionHasErrors(['account', 'reference']);
+    $this->post(route('central.payments.verify', $payment), [...manualVerification($payment), 'proof_reviewed' => []])
+        ->assertSessionHasErrors('proof_reviewed');
+    expect($payment->refresh()->getAttribute('transfer_status'))->toBe(TransferStatusEnum::DECLARED);
     $this->get(route('central.invoices.show', $payment->invoice))->assertOk();
     $this->actingAs($f['owner'], 'central')->post(route('owner.subscriptions.store'), [
         'plan_uuid' => $f['subscription']->plan->uuid, 'operation_id' => [], 'period' => [], 'expected_amount' => [],
@@ -309,13 +312,15 @@ test('invalid uploads create no payment declaration', function (string $kind): v
     expect(SaasPayment::count())->toBe(0);
 })->with(['size', 'image', 'truncated', 'svg', 'pdf']);
 
-test('reconciliation encrypts the real account and never verifies money or activates rights', function (): void {
+test('reconciliation encrypts the review note and never verifies money or activates rights', function (): void {
     $f = manualPaymentFixture();
     $payment = app(SaasPaymentService::class)->declareExternalPayment($f['owner'], $f['invoice'], manualExternalPayload(),
         UploadedFile::fake()->createWithContent('preuve.pdf', MediaFactory::PDF_CONTENT));
-    $payment = app(SaasPaymentService::class)->reconcilePayment($f['actor'], $payment, manualVerification($payment));
+    $payment = app(SaasPaymentService::class)->reconcilePayment($f['actor'], $payment, [
+        'expected_state' => $payment->managementState(), 'review_note' => 'TESTCCP001',
+    ]);
     expect($payment->getAttribute('transfer_status'))->toBe(TransferStatusEnum::DECLARED)
-        ->and($payment->getAttribute('financial_account_key'))->not->toBe('TESTCCP001')
+        ->and($payment->getAttribute('encrypted_transfer_details')['reconciliation_note'])->toBe('TESTCCP001')
         ->and($payment->getRawOriginal('encrypted_transfer_details'))->not->toContain('TESTCCP001')
         ->and($f['subscription']->refresh()->status)->toBe(StatusEnum::SCHEDULED);
     $audit = Activity::forSubject($payment)->where('event', 'saas_payment_reconciled')->sole();
@@ -345,7 +350,7 @@ test('T21-12 two real processes cannot settle the same obligation twice', functi
         $payments[] = app(SaasPaymentService::class)->declareExternalPayment($f['owner'], $f['invoice'], manualExternalPayload(),
             UploadedFile::fake()->createWithContent('a.pdf', MediaFactory::PDF_CONTENT));
         $payments[] = $scenario === 'same' ? $payments[0] : app(SaasPaymentService::class)->declareExternalPayment($f['owner'], $f['invoice'],
-            [...manualExternalPayload(), 'reference' => 'OTHER'], UploadedFile::fake()->createWithContent('b.pdf', MediaFactory::PDF_CONTENT));
+            [...manualExternalPayload(), 'method' => 2], UploadedFile::fake()->createWithContent('b.pdf', MediaFactory::PDF_CONTENT));
     }
     $database = DB::connection()->getDatabaseName();
     expect($database)->toStartWith('aydra_test_');
@@ -376,8 +381,7 @@ test('T21-12 two real processes cannot settle the same obligation twice', functi
         foreach ([$f['actor'], $other] as $index => $actor) {
             $process = new Process([PHP_BINARY, '-r', $script], base_path(), [...$environment, 'PAYMENT_ACTOR' => $actor->uuid,
                 'PAYMENT_SCENARIO' => $scenario, 'PAYMENT_SUBJECT' => ($payments[$index] ?? null)?->uuid ?? '',
-                'PAYMENT_DATA' => json_encode($scenario === 'cash' ? $cash : [...manualVerification($payments[$index]),
-                    'reference' => $scenario === 'different' ? 'DISTINCT-RECEPTION-'.$index : 'TEST-REFERENCE-001'], JSON_THROW_ON_ERROR)]);
+                'PAYMENT_DATA' => json_encode($scenario === 'cash' ? $cash : manualVerification($payments[$index]), JSON_THROW_ON_ERROR)]);
             $process->setTimeout(90)->start();
             $processes[] = $process;
         }
@@ -630,6 +634,9 @@ test('T21-23 payment services refuse a real initialized tenant and preserve its 
 });
 
 test('public offer presentation is cached after commit and invalidated without caching payment decisions', function (): void {
+    config(['central.reference_cache.deployment' => 'test-'.bin2hex(random_bytes(12)),
+        'central.reference_cache.backend' => 'file', 'central.reference_cache.validated' => true,
+        'central.reference_cache.direct_reads' => false]);
     $plan = Plan::factory()->create(['is_active' => true, 'name' => 'Before commit']);
     DB::commit();
     try {

@@ -10,6 +10,7 @@ use App\Http\Requests\Central\Subscriptions\CloseSubscriptionRequest;
 use App\Http\Requests\Central\Subscriptions\DeactivateSubscriptionRequest;
 use App\Http\Requests\Central\Subscriptions\SearchSubscriptionOwnersRequest;
 use App\Http\Requests\Central\Subscriptions\SearchSubscriptionsRequest;
+use App\Http\Requests\Central\Subscriptions\StartScheduledSubscriptionRequest;
 use App\Models\Central\Plans\Plan;
 use App\Models\Central\Subscriptions\Subscription;
 use App\Services\Central\Subscriptions\SubscriptionAssignmentService;
@@ -42,7 +43,16 @@ class SubscriptionController extends Controller
     {
         return view('central.pages.admin.subscriptions.show', [
             'subscription' => $this->subscriptions->details($this->centralActor(), $subscription),
+            'currentSubscription' => Subscription::where('user_id', $subscription->user_id)->whereKeyNot($subscription->id)
+                ->whereIn('status', [StatusEnum::ACTIVE, StatusEnum::TRIAL])->currentlyEffective()->with('plan')->orderByDesc('id')->first(),
         ]);
+    }
+
+    public function startNow(StartScheduledSubscriptionRequest $request, Subscription $subscription): RedirectResponse
+    {
+        $this->transitions->startNow($this->centralActor(), $subscription, $request->validated());
+
+        return $this->redirectAfterTransition($subscription, 'Abonnement prévu activé immédiatement.');
     }
 
     public function history(Subscription $subscription): View

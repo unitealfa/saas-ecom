@@ -13,7 +13,11 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
+use Spatie\Permission\Exceptions\PermissionDoesNotExist;
+use Spatie\Permission\PermissionRegistrar;
 use Spatie\Permission\Traits\HasRoles;
+
+use function Illuminate\Support\enum_value;
 
 /**
  * @template TRole of Role
@@ -29,9 +33,33 @@ trait HasTimedPermissions
         givePermissionTo as private givePackagePermissionTo;
         getPermissionsViaRoles as private getPackagePermissionsViaRoles;
         hasPermissionViaRole as private hasPackagePermissionViaRole;
+        filterPermission as private filterPackagePermission;
     }
 
     public const string AUTHORIZATION_READ_USER = 'aydra.authorization.read_user';
+
+    public function filterPermission($permission, ?string $guardName = null): Permission
+    {
+        if (config('permission.cache.store') !== 'redis-permissions') {
+            return $this->filterPackagePermission($permission, $guardName);
+        }
+
+        $permission = enum_value($permission);
+        $guard = $guardName ?? $this->getDefaultGuardName();
+        $class = $this->getPermissionClass();
+        $query = $class::query()->where('guard_name', $guard);
+        if ($permission instanceof Permission) {
+            $result = $query->whereKey($permission->getKey())->where('name', $permission->name)->first();
+        } elseif (is_int($permission) || (is_string($permission) && PermissionRegistrar::isUid($permission))) {
+            $result = $query->whereKey($permission)->first();
+        } elseif (is_string($permission)) {
+            $result = $query->where('name', $permission)->first();
+        } else {
+            throw new PermissionDoesNotExist;
+        }
+
+        return $result ?? throw PermissionDoesNotExist::create((string) ($permission instanceof Permission ? $permission->name : $permission), $guard);
+    }
 
     public function canReuseAuthorizationRelations(): bool
     {
@@ -201,7 +229,8 @@ trait HasTimedPermissions
         if ($this->getMorphClass() === 'shop_user' && $this->getAttribute('membership_status') !== MembershipStatusEnum::ACTIVE) {
             return false;
         }
-        $reuseRelations = $this->canReuseAuthorizationRelations();
+        $reuseRelations = config('permission.cache.store') !== 'redis-permissions'
+            && $this->canReuseAuthorizationRelations();
         if ($reuseRelations) {
             $this->loadMissing(['roles', 'permissions']);
         }

@@ -7,7 +7,7 @@
 
         @if (session('registration_created'))
             <flux:callout variant="success" icon="check-circle" role="status">Votre compte a bien été créé. Connectez-vous pour vérifier votre adresse e-mail.</flux:callout>
-            @if (session('registration_email_sent') && config('queue.account_mail_connection', 'sync') === 'database')
+            @if (session('registration_email_sent') && in_array(config('queue.account_mail_connection'), ['database', 'redis'], true))
                 <flux:callout>La demande d’envoi de l’e-mail de vérification a été enregistrée.</flux:callout>
             @endif
             @unless (session('registration_email_sent'))

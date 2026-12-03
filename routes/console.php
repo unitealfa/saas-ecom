@@ -8,6 +8,76 @@ use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
 
+Schedule::useCache(config('cache.scheduler_store'));
+
+Artisan::command('aydra:horizon-health', function (): int {
+    $basename = \Laravel\Horizon\MasterSupervisor::basename();
+
+    $masters = collect(
+        app(\Laravel\Horizon\Contracts\MasterSupervisorRepository::class)->all()
+    )->filter(fn ($item): bool =>
+        str_starts_with($item->name, $basename.'-')
+        && $item->status === 'running'
+        && $item->environment === app()->environment()
+    );
+
+    if ($masters->count() !== 1) {
+        $this->error('Expected exactly one running local Horizon master.');
+
+        return 1;
+    }
+
+    $master = $masters->first();
+
+    $pid = (int) ($master->pid ?? 0);
+
+    if ($pid <= 1 || ! function_exists('posix_kill') || ! posix_kill($pid, 0)) {
+        $this->error('Horizon master process is not available.');
+
+        return 1;
+    }
+
+    $supervisors = app(
+        \Laravel\Horizon\Contracts\SupervisorRepository::class
+    )->all();
+
+    foreach (config('horizon.defaults') as $name => $expected) {
+        $match = collect($supervisors)->first(
+            fn ($item): bool =>
+                $item->master === $master->name
+                && $item->name === $master->name.':'.$name
+        );
+
+        if ($match === null || $match->status !== 'running') {
+            $this->error("Supervisor {$name} is not running.");
+
+            return 1;
+        }
+
+        $queue = implode(',', $expected['queue']);
+
+        if (
+            ($match->options['connection'] ?? null) !== $expected['connection']
+            || (string) ($match->options['timeout'] ?? '') !== (string) $expected['timeout']
+            || (string) ($match->options['maxTries'] ?? '') !== (string) $expected['tries']
+            || ($match->options['queue'] ?? null) !== $queue
+            || (int) ($match->processes[$expected['connection'].':'.$queue] ?? 0) < 1
+        ) {
+            $this->error("Invalid configuration or missing worker: {$name}.");
+
+            return 1;
+        }
+    }
+
+    $this->info('Horizon master and all expected supervisors are healthy.');
+
+    return 0;
+});
+
+if (config('queue.default') === 'redis') {
+    Schedule::command('horizon:snapshot')->everyFiveMinutes()->withoutOverlapping()->onOneServer();
+}
+
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');

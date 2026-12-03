@@ -81,6 +81,27 @@ function issueHistoricalRequest(array $f, SubscriptionRequest $request): Subscri
     return $request->refresh();
 }
 
+test('a submitted subscription request appears for an authorized administrator', function (string $amount): void {
+    Notification::fake();
+    $f = requestFixture();
+    $f['plan']->forceFill(['monthly_price' => $amount])->save();
+    $payload = [...subscriptionRequestInput($f), 'expected_amount' => $amount];
+    if ($amount === '0.00') {
+        unset($payload['payment_choice']);
+    }
+
+    $this->actingAs($f['owner'], 'central')->get(route('owner.subscriptions.index'))->assertOk();
+    expect(SubscriptionRequest::where('user_id', $f['owner']->id)->count())->toBe(0);
+    $this->post(route('owner.subscriptions.store'), $payload)->assertSessionHasNoErrors()->assertRedirect();
+    $request = SubscriptionRequest::where('user_id', $f['owner']->id)->sole();
+    Notification::assertSentTo(App\Models\Central\Users\User::findOrFail($f['actor']->id), SubscriptionWorkflowNotification::class,
+        fn (SubscriptionWorkflowNotification $notice): bool => $notice->event === SubscriptionRequestService::CREATED);
+    $this->actingAs($f['actor'], 'central')->get(route('central.subscription-requests.index'))
+        ->assertOk()->assertSee($request->uuid)
+        ->assertViewHas('requests', fn ($requests): bool => $requests->getCollection()->contains('id', $request->id));
+    $this->get(route('central.subscription-requests.show', $request))->assertOk()->assertSee($request->uuid);
+})->with(['free' => '0.00', 'paid' => '3000.00']);
+
 test('a zero price offer requires administrative approval and issues a zero invoice without a payment', function (): void {
     Notification::fake();
     $fixture = requestFixture();
@@ -142,6 +163,25 @@ test('the owner confirms the comparison before immediately returning to the desi
         ->and($current->period_ends_at)->toBeNull();
 });
 
+test('returning to the default plan preserves a scheduled period', function (): void {
+    $fixture = requestFixture();
+    $this->seed(FreePlanSeeder::class);
+    $default = Plan::where('code', 'free')->sole();
+    $default->forceFill(['is_default' => true])->save();
+    $source = Subscription::factory()->create(['user_id' => $fixture['owner']->id,
+        'plan_id' => $fixture['plan']->id, 'status' => StatusEnum::ACTIVE, 'agreed_amount' => '3000.00',
+        'period_starts_at' => now()->subDay(), 'period_ends_at' => now()->addMonth()]);
+    $scheduled = Subscription::factory()->create(['user_id' => $fixture['owner']->id,
+        'status' => StatusEnum::SCHEDULED, 'period_starts_at' => now()->addMonth(), 'period_ends_at' => now()->addMonths(2)]);
+    $this->actingAs($fixture['owner'], 'central')->post(route('owner.subscriptions.switch-to-default', $source), [
+        'expected_state' => $source->transitionState(), 'plan_uuid' => $default->uuid,
+        'expected_plan_state' => $default->compositionState($default->features), 'confirmed' => '1',
+    ])->assertRedirect()->assertSessionHasNoErrors();
+    expect($source->fresh()->status)->toBe(StatusEnum::CANCELLED)
+        ->and($scheduled->fresh()->status)->toBe(StatusEnum::SCHEDULED)
+        ->and(Subscription::where('user_id', $fixture['owner']->id)->where('status', StatusEnum::ACTIVE)->sole()->plan_id)->toBe($default->id);
+});
+
 test('invoice and receipt open as protected printable PDFs without changing normal downloads', function (): void {
     $f = requestFixture();
     $service = app(SubscriptionRequestService::class);
@@ -184,7 +224,7 @@ test('T01 T02 a request has only an internal draft before confirmed payment', fu
 test('missing fiscal configuration preserves the request and a retry issues only one invoice', function (): void {
     $f = requestFixture();
     $issuer = config('central.billing.issuer');
-    config(['central.billing.issuer.nif' => null]);
+    config(['central.billing.issuer.name' => []]);
     $input = subscriptionRequestInput($f);
     $service = app(SubscriptionRequestService::class);
     $request = $service->create($f['owner'], $input);
@@ -245,7 +285,7 @@ test('T36 refusal requires a reason and a stale decision cannot change the reque
     $expected = $request->managementState();
     expect(fn () => $service->reject($f['actor'], $request, $expected, ''))->toThrow(ValidationException::class);
     $request = $service->reject($f['actor'], $request, $expected, 'Demande à corriger');
-    expect(fn () => $service->accept($f['actor'], $request, $expected, []))->toThrow(ValidationException::class);
+    expect(fn () => $service->accept($f['actor'], $request, $expected, []))->toThrow(AuthorizationException::class);
     expect($request->refresh()->status)->toBe(RequestStatusEnum::REJECTED)->and(SaasPayment::count())->toBe(0);
 });
 
@@ -254,7 +294,9 @@ test('T20 T21 T22 changing the payment method or proof invalidates the previous 
     $service = app(SubscriptionRequestService::class);
     $request = $service->create($f['owner'], subscriptionRequestInput($f));
     $invoice = $request->current_invoice_id;
-    $request = $service->changePaymentChoice($f['owner'], $request, $request->managementState(), PaymentChoiceEnum::EXTERNAL);
+    $payment = ['method' => 3, 'amount' => '3000.00'];
+    $request = $service->changePaymentChoice($f['owner'], $request, $request->managementState(), PaymentChoiceEnum::EXTERNAL,
+        ['payment' => $payment], UploadedFile::fake()->image('initial.png'));
     $request = $service->submitProof($f['owner'], $request, $request->managementState(), manualExternalPayload(), UploadedFile::fake()->image('avant.png'));
     $oldPayment = $request->payment;
     $oldState = $request->managementState();
@@ -272,19 +314,22 @@ test('the owner and administrative request pages are connected and isolated', fu
     $f = requestFixture();
     $this->actingAs($f['owner'], 'central')->post(route('owner.subscriptions.store'), subscriptionRequestInput($f))->assertSessionHasNoErrors()->assertRedirect();
     $request = SubscriptionRequest::sole();
+    expect($request->invoice->status)->toBe(DocumentStatusEnum::DRAFT)->and($request->invoice->number)->toBeNull();
     $this->get(route('owner.subscription-requests.index'))->assertOk()->assertSee('Mes demandes d’abonnement');
     $this->get('http://localhost/demandes-abonnement')->assertOk()->assertSee('Mes demandes d’abonnement');
-    $this->get(route('owner.subscription-requests.show', $request))->assertOk()->assertSee($request->invoice->number)->assertSee('Modifier l’offre');
+    $this->get(route('owner.subscription-requests.show', $request))->assertOk()
+        ->assertSee('Modifier ou annuler ma demande')->assertSee('Envoyer les modifications');
     $this->get(route('central.subscription-requests.index'))->assertForbidden();
     $this->post(route('central.subscription-requests.accept', $request), [])->assertForbidden();
     $this->actingAs($f['actor'], 'central')->get(route('central.subscription-requests.index'))->assertOk()->assertSee('Demandes');
-    $this->get(route('central.subscription-requests.show', $request))->assertOk()->assertSee('Confirmer les fonds');
+    $this->get(route('central.subscription-requests.show', $request))->assertOk()
+        ->assertSee('Accepter la demande')->assertSee('montant intégral')
+        ->assertSee('name="decision_confirmed"', false);
     $this->post(route('central.subscription-requests.accept', $request), [
-        'expected_state' => $request->managementState(), 'decision_confirmed' => '1', 'amount' => '3000.00', 'currency' => 'DZD', 'received' => true,
-        'occurred_at' => now()->toDateTimeString(), 'operation_id' => (string) Str::uuid(),
+        'expected_state' => $request->managementState(), 'decision_confirmed' => '1',
     ])->assertSessionHasNoErrors()->assertRedirect(route('central.subscription-requests.show', $request));
     expect($request->refresh()->status)->toBe(RequestStatusEnum::ACCEPTED);
-    $this->actingAs($f['owner'], 'central')->get(route('owner.subscription-requests.show', $request))->assertOk()->assertDontSee('Modifier l’offre')->assertSee('Ouvrir le reçu');
+    $this->actingAs($f['owner'], 'central')->get(route('owner.subscription-requests.show', $request))->assertOk()->assertDontSee('Modifier ou annuler ma demande')->assertSee('Ouvrir le reçu');
 });
 
 test('T18 T26 an issued invoice blocks price changes or cancellation until manual correction', function (): void {
@@ -375,7 +420,7 @@ test('T37 administrative request actions require their server permissions', func
 
 test('T26 an unissued request can be cancelled without losing its reservation history', function (): void {
     $f = requestFixture();
-    config(['central.billing.issuer.nif' => null]);
+    config(['central.billing.issuer.name' => []]);
     $service = app(SubscriptionRequestService::class);
     $request = $service->create($f['owner'], subscriptionRequestInput($f));
     $request = $service->cancel($f['owner'], $request, $request->managementState());
@@ -409,7 +454,8 @@ test('T09 insufficient cash is retained and cannot be erased by a merchant corre
         ->and($request->subscription->status)->toBe(StatusEnum::SCHEDULED);
     expect(Gate::forUser($f['owner'])->allows('update', $request))->toBeFalse()
         ->and(Gate::forUser($f['actor'])->allows('reject', $request))->toBeFalse();
-    expect(fn () => $service->changePaymentChoice($f['owner'], $request, $request->managementState(), PaymentChoiceEnum::EXTERNAL))
+    expect(fn () => $service->changePaymentChoice($f['owner'], $request, $request->managementState(), PaymentChoiceEnum::EXTERNAL,
+        ['payment' => ['method' => 3, 'amount' => '3000.00']], UploadedFile::fake()->image('proof.png')))
         ->toThrow(AuthorizationException::class);
     expect($request->payment->documents()->where('collection_name', PaymentDocumentService::RECEIPT)->count())->toBe(0);
 });
@@ -480,6 +526,9 @@ test('T42 acceptance rollback preserves verified funds but never grants rights w
 });
 
 test('public plan feature presentation is cached and invalidated after committed edits', function (): void {
+    config(['central.reference_cache.deployment' => 'test-'.bin2hex(random_bytes(12)),
+        'central.reference_cache.backend' => 'file', 'central.reference_cache.validated' => true,
+        'central.reference_cache.direct_reads' => false]);
     $f = requestFixture();
     $feature = Feature::factory()->create(['name' => 'Boutiques fictives', 'is_active' => true,
         'value_type' => ValueTypeEnum::QUANTITY]);
@@ -643,7 +692,7 @@ test('demande requires an initial bank proof before creating any reservation', f
 
 test('demande retains the initial proof even when fiscal preparation is blocked', function (): void {
     $f = requestFixture();
-    config(['central.billing.issuer.nif' => null]);
+    config(['central.billing.issuer.name' => []]);
     $request = requestWithInitialProof($f);
     expect($request->status)->toBe(RequestStatusEnum::REVIEW)->and($request->invoice)->toBeNull()
         ->and($request->getAttribute('submitted_payment')['proof_uuid'])->not->toBeNull();
@@ -822,6 +871,29 @@ test('subscription self-service replaces an unpaid period through the existing p
     $this->put($url, $data)->assertSessionHasErrors('conflict');
 });
 
+test('a merchant can request an immediate replacement of their own paid subscription with confirmation', function (): void {
+    $f = requestFixture();
+    $active = Subscription::factory()->create([
+        'user_id' => $f['owner']->id, 'agreed_amount' => '1000.00', 'status' => StatusEnum::ACTIVE,
+        'period_starts_at' => now()->subDays(10), 'period_ends_at' => now()->addDays(20),
+    ]);
+    $request = app(SubscriptionRequestService::class)->create($f['owner'], subscriptionRequestInput($f));
+    $previous = $request->subscription;
+    $data = [...subscriptionRequestInput($f), 'period' => 2, 'expected_amount' => '36000.00',
+        'transition_mode' => 1, 'source_uuid' => $active->uuid,
+        'expected_source_state' => $active->transitionState(), 'expected_state' => $request->managementState()];
+    $url = route('owner.subscription-requests.revise', $request);
+
+    $this->actingAs(User::factory()->create(), 'central')->put($url, [...$data, 'confirm_replacement' => 1])->assertForbidden();
+    $this->actingAs($f['owner'], 'central')->put($url, $data)->assertSessionHasErrors('confirm_replacement');
+    expect($previous->refresh()->status)->toBe(StatusEnum::SCHEDULED);
+    $this->put($url, [...$data, 'confirm_replacement' => 1])->assertSessionHasNoErrors()
+        ->assertRedirect(route('owner.subscription-requests.show', $request));
+    expect($request->refresh()->subscription->transition_mode->value)->toBe(1)
+        ->and($active->refresh()->status)->toBe(StatusEnum::ACTIVE)
+        ->and($previous->refresh()->status)->toBe(StatusEnum::CANCELLED);
+});
+
 test('subscription self-service cannot cancel a request with confirmed funds', function (): void {
     $f = requestFixture();
     $service = app(SubscriptionRequestService::class);
@@ -850,6 +922,50 @@ function paidScheduledRequestFixture(): array
 
     return [...$f, 'active' => $active, 'request' => $request];
 }
+
+test('a paid scheduled period can follow the default plan at its date or start immediately', function (bool $early): void {
+    $f = paidScheduledRequestFixture();
+    $this->seed(FreePlanSeeder::class);
+    $default = Plan::where('code', 'free')->sole();
+    $default->forceFill(['is_default' => true])->save();
+    $next = $f['request']->subscription;
+    $invoice = $f['request']->invoice;
+    $before = $invoice->getAttributes();
+    $this->actingAs($f['owner'], 'central')->post(route('owner.subscriptions.switch-to-default', $f['active']), [
+        'expected_state' => $f['active']->transitionState(), 'plan_uuid' => $default->uuid,
+        'expected_plan_state' => $default->compositionState($default->features), 'confirmed' => '1',
+    ])->assertSessionHasNoErrors();
+    $current = Subscription::where('user_id', $f['owner']->id)->where('status', StatusEnum::ACTIVE)->sole();
+    if ($early) {
+        $this->post(route('owner.subscriptions.start-now', $next), [
+            'expected_state' => $next->transitionState(), 'confirmed' => 1,
+            'expected_active_uuid' => $current->uuid, 'expected_active_state' => $current->transitionState(),
+        ])->assertSessionHasNoErrors();
+    } else {
+        $this->travelTo($next->period_starts_at->addSecond());
+        app(DefaultSubscription::class)->ensure($f['owner']);
+    }
+    expect($next->fresh()->status)->toBe(StatusEnum::ACTIVE)
+        ->and($current->fresh()->status)->toBe(StatusEnum::CANCELLED)
+        ->and($invoice->refresh()->getAttributes())->toBe($before);
+})->with(['immediately' => true, 'at the scheduled date' => false]);
+
+test('an authorized administrator can start a paid scheduled period without changing its documents', function (): void {
+    $f = paidScheduledRequestFixture();
+    $next = $f['request']->subscription;
+    $invoice = $f['request']->invoice;
+    $before = $invoice->getAttributes();
+    $data = ['expected_state' => $next->transitionState(), 'confirmed' => 1,
+        'expected_active_uuid' => $f['active']->uuid, 'expected_active_state' => $f['active']->transitionState()];
+    $url = route('central.subscriptions.start-now', $next);
+    $this->actingAs(User::factory()->create(), 'central')->post($url, $data)->assertForbidden();
+    $this->actingAs($f['actor'], 'central')->get(route('central.subscriptions.show', $next))->assertOk()->assertSee('Activer cette offre maintenant');
+    $this->post($url, [...$data, 'expected_active_state' => str_repeat('0', 64)])->assertSessionHasErrors('expected_state');
+    $this->post($url, $data)->assertSessionHasNoErrors();
+    expect($next->fresh()->status)->toBe(StatusEnum::ACTIVE)
+        ->and($f['active']->fresh()->status)->toBe(StatusEnum::CANCELLED)
+        ->and($invoice->refresh()->getAttributes())->toBe($before);
+});
 
 test('planned activation starts a full paid period now without rewriting financial history', function (): void {
     $f = paidScheduledRequestFixture();

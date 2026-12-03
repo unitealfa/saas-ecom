@@ -21,9 +21,10 @@ final class AccountMailEvents
     {
         try {
             $connection = config('queue.account_mail_connection', 'sync');
-            if (! in_array($connection, ['sync', 'database'], true)
+            if (! in_array($connection, ['sync', 'database', 'redis'], true)
                 || config('queue.connections.'.$connection.'.central')
                 || ($connection === 'database' && config('queue.connections.database.connection') !== config('tenancy.database.central_connection'))
+                || ($connection === 'redis' && config('queue.connections.redis.connection') !== 'queues')
                 || tenancy()->initialized !== $tenant
                 || DB::connection(config('tenancy.database.central_connection'))->transactionLevel() !== 0
                 || ($tenant && DB::connection('tenant')->transactionLevel() !== 0)) {

@@ -14,6 +14,7 @@ Route::controller(TenantController::class)->group(function (): void {
         Route::post('{tenant}/suspend', 'suspend')->name('suspend');
         Route::post('{tenant}/activate', 'activate')->name('activate');
         Route::post('{tenant}/archive', 'archive')->name('archive');
+        Route::post('{tenant}/restore', 'restore')->withTrashed()->name('restore');
         Route::put('{tenant}/priorities', 'priorities')->name('priorities');
     });
 

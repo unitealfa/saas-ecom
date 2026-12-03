@@ -35,6 +35,19 @@
             <flux:callout>Cette période est réservée. La facture définitive et le reçu sont produits après contrôle des fonds ; les droits attendent la finalisation et la date de début.</flux:callout>
         @endif
         <section class="aydra-users-panel p-5 sm:p-6"><h2 class="aydra-heading mb-4 text-lg font-semibold">Actions</h2><div class="flex flex-wrap gap-3">
+            @if ($subscription->status === \App\Enums\Central\Subscriptions\StatusEnum::SCHEDULED && $subscription->request?->status === \App\Enums\Central\Subscriptions\RequestStatusEnum::ACCEPTED)
+            @can('startNow', $subscription)
+                <form method="POST" action="{{ route('central.subscriptions.start-now', $subscription) }}" x-data x-on:submit="if (! window.confirm('Activer cette offre maintenant ? Les droits de l’offre actuelle prendront fin.')) $event.preventDefault()">
+                    @csrf
+                    <input type="hidden" name="expected_state" value="{{ $subscription->transitionState() }}">
+                    <input type="hidden" name="expected_active_uuid" value="{{ $currentSubscription?->uuid }}">
+                    <input type="hidden" name="expected_active_state" value="{{ $currentSubscription?->transitionState() }}">
+                    <input type="hidden" name="confirmed" value="1">
+                    <flux:text>Offre actuelle : {{ $currentSubscription?->plan?->name ?? 'Aucune' }}. Nouvelle offre : {{ $subscription->plan->name }}.</flux:text>
+                    <flux:button type="submit" variant="primary">Activer cette offre maintenant</flux:button>
+                </form>
+            @endcan
+            @endif
             @php($invoice = $subscription->request?->invoice)
             @if ($invoice?->subscription_id === $subscription->id && $invoice->status === \App\Enums\Central\Billing\DocumentStatusEnum::ISSUED)
                 @can('viewBillingDossier', $invoice)

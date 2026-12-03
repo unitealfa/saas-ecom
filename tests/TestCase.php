@@ -18,8 +18,33 @@ abstract class TestCase extends BaseTestCase
     /** @var array<string, true> */
     private static array $testDatabases = [];
 
+    public function useIsolatedRedis(): void
+    {
+        if (! app()->environment('testing') || getenv('AYDRA_TEST_REDIS_PORT') !== '16379') {
+            $this->markTestSkipped('Requires the isolated Redis test instance on 127.0.0.1:16379.');
+        }
+        $prefix = 'aydra-test:'.bin2hex(random_bytes(12)).':';
+        config(['database.redis.client' => 'phpredis', 'database.redis.options.persistent' => false]);
+        foreach (config('aydra-workers.redis_connections') as $database => $name) {
+            config(['database.redis.'.$name => [
+                ...config('database.redis.'.$name), 'url' => null, 'host' => '127.0.0.1', 'port' => 16379,
+                'username' => null, 'password' => null, 'database' => $database, 'prefix' => $prefix.$name.':',
+            ]]);
+        }
+        config(['horizon.prefix' => $prefix.'horizon:']);
+        \Laravel\Horizon\Horizon::use('horizon_meta');
+        app()->forgetInstance('redis');
+        \Illuminate\Support\Facades\Redis::clearResolvedInstance('redis');
+    }
+
     public function createApplication(): Application
     {
+        if (getenv('AYDRA_TEST_REDIS_PORT') === '16379') {
+            putenv('REDIS_HOST=127.0.0.1');
+            putenv('REDIS_PORT=16379');
+            putenv('REDIS_URL=');
+            putenv('REDIS_PASSWORD=');
+        }
         $app = parent::createApplication();
         $connection = $app['config']->get('database.connections.mysql');
         if (! in_array($connection['host'], ['127.0.0.1', 'localhost', '::1'], true)
