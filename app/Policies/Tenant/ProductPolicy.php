@@ -1,0 +1,16 @@
+<?php
+
+namespace App\Policies\Tenant;
+
+use App\Models\Tenant\Users\User;
+use App\Services\Tenant\Authorization\TenantAccess;
+use App\Services\Tenant\Authorization\TenantAuthorizationMode;
+
+final class ProductPolicy
+{
+    public function create(User $actor): bool
+    {
+        return (TenantAccess::active($actor) && TenantAuthorizationMode::individualOnly() && TenantAccess::isOwner($actor))
+            || TenantAccess::allows($actor, 'shop.products.create');
+    }
+}

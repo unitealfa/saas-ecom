@@ -35,6 +35,7 @@ test('verified owners enter their shop once through a browser-bound signed grant
     $this->artisan('migrate', ['--no-interaction' => true])->assertSuccessful();
     $this->seed(FreePlanSeeder::class);
     $this->seed(TenantTeamQuotaFeatureSeeder::class);
+    $this->seed(\Database\Seeders\Central\ProductQuotaFeatureSeeder::class);
     $plan = Plan::factory()->create(['name' => 'roles Free', 'is_active' => true,
         'monthly_price' => '0.00', 'annual_price' => '0.00']);
     foreach ([Feature::SHOPS_CODE => 2, Feature::TEAM_CUSTOM_ROLES_CODE => 3, Feature::TEAM_MEMBERS_CODE => 2] as $code => $limit) {
@@ -42,6 +43,7 @@ test('verified owners enter their shop once through a browser-bound signed grant
             'feature_id' => Feature::where('code', $code)->sole()->id, 'limit' => $limit, 'is_active' => true]);
     }
     $plan->forceFill(['is_default' => true])->save();
+    PlanFeature::factory()->create(['plan_id' => $plan->id, 'feature_id' => Feature::where('code', Feature::PRODUCTS_CODE)->sole()->id, 'limit' => 1, 'is_active' => true]);
     $admin = User::factory()->create();
     $owner = User::factory()->create(['legal_verified_by_id' => $admin->id, 'legal_verification_status' => VerificationStatusEnum::VERIFIED,
         'legal_verified_at' => now(), 'legal_profile_version' => 1]);
@@ -81,6 +83,7 @@ test('verified owners enter their shop once through a browser-bound signed grant
     $this->get($base.'/admin/shop/profile')->assertOk();
     $this->get($base.'/admin/permissions')->assertOk();
     $this->get($base.'/admin/categories')->assertOk()->assertSee('Catégories')->assertSee('Aucune catégorie trouvée.');
+    $this->get($base.'/admin/products/create')->assertOk()->assertSee('Aucune catégorie n’est disponible dans cette boutique.')->assertSee('Créer une catégorie');
     $this->get($base.'/admin/categories/create')->assertOk()->assertSee('Catégorie parente');
     $this->get($base.'/admin/tags/create')->assertOk()->assertSee('Créer une étiquette');
     $this->post($base.'/admin/tags', ['name' => 'Été', 'slug' => 'ete'])->assertRedirect();
@@ -99,6 +102,11 @@ test('verified owners enter their shop once through a browser-bound signed grant
         ->assertRedirect();
     tenancy()->end();
     $parentUuid = $tenant->run(fn () => Category::where('slug', 'vetements')->sole()->uuid);
+    $this->get($base.'/admin/products/create')->assertOk()->assertSee('Créer un produit physique');
+    $this->post($base.'/admin/products', ['name' => 'Sac', 'slug' => 'sac', 'category_uuid' => $parentUuid,
+        'sale_unit' => 'pièce', 'sku' => 'SAC-1', 'sale_price' => '100.00', 'unit_cost' => '50.00'])->assertRedirect();
+    $this->post($base.'/admin/products', ['name' => 'Sac deux', 'slug' => 'sac-deux', 'category_uuid' => $parentUuid,
+        'sale_unit' => 'pièce', 'sku' => 'SAC-2', 'sale_price' => '100.00', 'unit_cost' => '50.00'])->assertRedirect();
     $this->post($base.'/admin/categories', ['name' => 'Chemises', 'slug' => 'chemises', 'parent_uuid' => $parentUuid])
         ->assertRedirect();
     $this->get($base.'/admin/categories?search=Chemises')->assertOk()->assertSee('Chemises')->assertSee('Vêtements');
@@ -121,6 +129,8 @@ test('verified owners enter their shop once through a browser-bound signed grant
         ->assertRedirect();
     $this->get($target)->assertForbidden();
     $tenant->run(function () use ($owner): void {
+        expect(\App\Models\Tenant\Products\Product::count())->toBe(1)
+            ->and(\App\Models\Tenant\Products\Product::sole()->variants()->sole()->physical_stock)->toBe(0);
         expect(Category::where('record_type', 2)->where('slug', 'ete')->count())->toBe(1)
             ->and(Category::where('record_type', 2)->where('slug', 'ete')->sole()->parent_id)->toBeNull()
             ->and(Category::where('record_type', 2)->where('slug', 'ete')->sole()->name)->toBe('Été 2027')
@@ -186,6 +196,7 @@ test('verified owners enter their shop once through a browser-bound signed grant
         ->assertDontSee('Gérer les rôles')
         ->assertSee('Voir les permissions')
         ->assertSee("Gérer l'équipe", false);
+    $tenant->run(fn () => \App\Models\Tenant\Products\Product::sole()->forceFill(['quota_disabled_at' => now()])->save());
     $plan->forceFill(['is_default' => null])->save();
     app(DefaultSubscription::class)->ensure($owner);
     $this->get($base.'/admin')->assertOk()
