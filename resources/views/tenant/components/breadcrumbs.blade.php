@@ -3,6 +3,7 @@
     $actor = auth('tenant')->user();
     $gate = \Illuminate\Support\Facades\Gate::forUser($actor);
     $sections = [
+        'tenant.admin.products.' => ['Produits', 'tenant.admin.products.index', $gate->allows('update', \App\Models\Tenant\Products\Product::class)],
         'tenant.admin.tags.' => ['Étiquettes', 'tenant.admin.tags.index', $gate->allows('update', \App\Models\Tenant\Catalog\Tag::class)],
         'tenant.admin.categories.' => ['Catégories', 'tenant.admin.categories.index', $gate->allows('viewAny', \App\Models\Tenant\Catalog\Category::class)],
         'tenant.admin.users.' => ['Équipe', 'tenant.admin.users.index', $gate->allows('viewAny', \App\Models\Tenant\Users\User::class)],

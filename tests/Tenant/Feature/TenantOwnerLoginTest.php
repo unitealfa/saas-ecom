@@ -107,6 +107,18 @@ test('verified owners enter their shop once through a browser-bound signed grant
         'sale_unit' => 'pièce', 'sku' => 'SAC-1', 'sale_price' => '100.00', 'unit_cost' => '50.00'])->assertRedirect();
     $this->post($base.'/admin/products', ['name' => 'Sac deux', 'slug' => 'sac-deux', 'category_uuid' => $parentUuid,
         'sale_unit' => 'pièce', 'sku' => 'SAC-2', 'sale_price' => '100.00', 'unit_cost' => '50.00'])->assertRedirect();
+    tenancy()->end();
+    [$productUuid, $productState] = $tenant->run(function () {
+        $product = \App\Models\Tenant\Products\Product::sole();
+
+        return [$product->uuid, hash('sha256', json_encode($product->getRawOriginal(), JSON_THROW_ON_ERROR))];
+    });
+    $this->get($base.'/admin/products')->assertOk()->assertSee('Sac');
+    $this->get($base.'/admin/products/'.$productUuid.'/edit')->assertOk()->assertSee('Modifier le produit');
+    $changes = ['name' => 'Sac modifié', 'slug' => 'sac', 'category_uuid' => $parentUuid,
+        'sale_unit' => 'pièce', 'description' => 'Description', 'expected_state' => $productState];
+    $this->put($base.'/admin/products/'.$productUuid, $changes)->assertRedirect();
+    $this->put($base.'/admin/products/'.$productUuid, [...$changes, 'name' => 'Ancien formulaire'])->assertRedirect();
     $this->post($base.'/admin/categories', ['name' => 'Chemises', 'slug' => 'chemises', 'parent_uuid' => $parentUuid])
         ->assertRedirect();
     $this->get($base.'/admin/categories?search=Chemises')->assertOk()->assertSee('Chemises')->assertSee('Vêtements');
@@ -130,7 +142,9 @@ test('verified owners enter their shop once through a browser-bound signed grant
     $this->get($target)->assertForbidden();
     $tenant->run(function () use ($owner): void {
         expect(\App\Models\Tenant\Products\Product::count())->toBe(1)
-            ->and(\App\Models\Tenant\Products\Product::sole()->variants()->sole()->physical_stock)->toBe(0);
+            ->and(\App\Models\Tenant\Products\Product::sole()->name)->toBe('Sac modifié')
+            ->and(\App\Models\Tenant\Products\Product::sole()->variants()->sole()->physical_stock)->toBe(0)
+            ->and(\App\Models\Tenant\Products\Product::sole()->variants()->sole()->sale_price)->toBe('100.00');
         expect(Category::where('record_type', 2)->where('slug', 'ete')->count())->toBe(1)
             ->and(Category::where('record_type', 2)->where('slug', 'ete')->sole()->parent_id)->toBeNull()
             ->and(Category::where('record_type', 2)->where('slug', 'ete')->sole()->name)->toBe('Été 2027')

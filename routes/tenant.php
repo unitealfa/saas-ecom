@@ -66,8 +66,11 @@ Route::middleware([
 
     Route::middleware(['auth:tenant', EnsureActiveTenantAccount::class])->group(function (): void {
         Route::controller(ProductController::class)->prefix('admin/products')->name('admin.products.')->group(function (): void {
+            Route::get('/', 'index')->name('index');
             Route::get('create', 'create')->name('create');
             Route::post('/', 'store')->name('store');
+            Route::get('{product}/edit', 'edit')->whereUuid('product')->name('edit');
+            Route::put('{product}', 'update')->whereUuid('product')->name('update');
         });
         Route::controller(CategoryController::class)->prefix('admin/categories')->name('admin.categories.')->group(function (): void {
             Route::get('/', 'index')->name('index');

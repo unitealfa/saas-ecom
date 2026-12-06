@@ -13,4 +13,10 @@ final class ProductPolicy
         return (TenantAccess::active($actor) && TenantAuthorizationMode::individualOnly() && TenantAccess::isOwner($actor))
             || TenantAccess::allows($actor, 'shop.products.create');
     }
+
+    public function update(User $actor): bool
+    {
+        return (TenantAccess::active($actor) && TenantAuthorizationMode::individualOnly() && TenantAccess::isOwner($actor))
+            || TenantAccess::allows($actor, 'shop.products.update');
+    }
 }

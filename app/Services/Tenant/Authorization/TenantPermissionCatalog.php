@@ -8,6 +8,7 @@ final class TenantPermissionCatalog
 {
     public const array ALL = [
         'shop.products.create' => 'Créer un produit physique',
+        'shop.products.update' => 'Modifier un produit physique',
         'shop.categories.view' => 'Consulter les catégories',
         'shop.categories.create' => 'Créer une catégorie',
         'shop.categories.update' => 'Modifier et organiser les catégories',

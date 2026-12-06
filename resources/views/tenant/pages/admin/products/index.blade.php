@@ -1,0 +1,23 @@
+@php($shopName = \App\Models\Tenant\Shop\Shop::sole()->shop_name)
+<x-tenant::layouts.app title="Produits" :shop-name="$shopName">
+    <div class="mx-auto max-w-6xl space-y-6">
+        <flux:heading size="xl">Produits</flux:heading>
+        @can('create', \App\Models\Tenant\Products\Product::class)
+            <flux:button :href="route('tenant.admin.products.create', absolute: false)" icon="plus">Créer un produit</flux:button>
+        @endcan
+        <flux:table :paginate="$products">
+            <flux:table.columns><flux:table.column>Produit</flux:table.column><flux:table.column>Statut</flux:table.column><flux:table.column>Actions</flux:table.column></flux:table.columns>
+            <flux:table.rows>
+                @forelse ($products as $product)
+                    <flux:table.row :key="$product->uuid">
+                        <flux:table.cell variant="strong">{{ $product->name }}</flux:table.cell>
+                        <flux:table.cell>{{ match($product->status) { \App\Enums\Tenant\Products\PublicationStatusEnum::DRAFT => 'Brouillon', \App\Enums\Tenant\Products\PublicationStatusEnum::PUBLISHED => 'Publié', \App\Enums\Tenant\Products\PublicationStatusEnum::ARCHIVED => 'Archivé' } }}</flux:table.cell>
+                        <flux:table.cell><flux:dropdown position="bottom" align="end"><flux:button variant="ghost" size="sm" icon="bars-3" aria-label="Actions" /><flux:menu><flux:menu.item :href="route('tenant.admin.products.edit', $product->uuid, false)">Modifier</flux:menu.item></flux:menu></flux:dropdown></flux:table.cell>
+                    </flux:table.row>
+                @empty
+                    <flux:table.row><flux:table.cell colspan="3">Aucun produit trouvé.</flux:table.cell></flux:table.row>
+                @endforelse
+            </flux:table.rows>
+        </flux:table>
+    </div>
+</x-tenant::layouts.app>
