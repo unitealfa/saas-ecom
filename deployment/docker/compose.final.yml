@@ -2,7 +2,7 @@ x-app: &app
   working_dir: /app
   init: true
   env_file:
-    - path: ${AYDRA_FINAL_ENV_FILE:?Renseigner le fichier env applicatif local}
+    - path: ${AYDRA_FINAL_ENV_FILE:-/aydra-configuration-manquante}
       format: raw
   environment: &app-environment
     DB_CONNECTION: mysql
@@ -20,7 +20,7 @@ x-app: &app
     QUEUE_CONNECTION: redis
     QUEUE_ACCOUNT_MAIL_CONNECTION: redis
     SESSION_DRIVER: database
-    SESSION_COOKIE: aydra_final_session
+    SESSION_COOKIE: ${AYDRA_FINAL_SESSION_COOKIE:-aydra_final_session}
     SESSION_DOMAIN: ''
     CACHE_STORE: redis
     CACHE_LIMITER_STORE: redis-limiter
@@ -142,7 +142,7 @@ services:
         acl=$$(mktemp /tmp/aydra-redis.XXXXXX)
         printf 'user default on #%s ~* &* +@all\n' "$${hash%% *}" > "$$acl"
         chown redis:redis "$$acl"
-        exec /usr/local/bin/docker-entrypoint.sh redis-server --aclfile "$$acl" --dir /data --appendonly yes --appendfsync everysec --maxmemory ${AYDRA_FINAL_REDIS_MAXMEMORY:-128mb} --maxmemory-policy noeviction
+        exec /usr/local/bin/docker-entrypoint.sh redis-server --aclfile "$$acl" --dir /data --appendonly yes --appendfsync everysec --aof-load-truncated no --maxmemory ${AYDRA_FINAL_REDIS_MAXMEMORY:-128mb} --maxmemory-policy noeviction
     healthcheck:
       test: [CMD-SHELL, 'password=$$(cat /run/secrets/redis_password) && test "$$(REDISCLI_AUTH="$$password" redis-cli --raw ping)" = PONG']
       interval: 5s
@@ -186,11 +186,11 @@ networks:
 
 volumes:
   mysql-data:
-    name: aydra-final-mysql-data
+    name: ${AYDRA_FINAL_MYSQL_VOLUME:-aydra-final-mysql-data}
   redis-data:
-    name: aydra-final-redis-data
+    name: ${AYDRA_FINAL_REDIS_VOLUME:-aydra-final-redis-data}
   storage:
-    name: aydra-final-laravel-storage
+    name: ${AYDRA_FINAL_STORAGE_VOLUME:-aydra-final-laravel-storage}
 
 secrets:
   mysql_app_password:

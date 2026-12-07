@@ -456,6 +456,14 @@ test('DNS transport errors stay indeterminate instead of becoming negative owner
     expect($inspector->inspect($domain))->toBe(['verified' => null, 'certificate' => null]);
 })->with([true, false]);
 
+test('local tenant URLs retain the configured development port', function (): void {
+    config(['app.url' => 'http://aydra-dev.localhost:8080']);
+    $domain = new Domain;
+    $domain->forceFill(['domain' => 'ma-boutique.aydra-dev.localhost', 'type' => TypeEnum::SUBDOMAIN]);
+
+    expect($domain->publicUrl())->toBe('http://ma-boutique.aydra-dev.localhost:8080/');
+});
+
 test('review accepts available platform addresses without accepting central aliases', function (): void {
     $admin = domainAdmin();
     $shop = domainShop();

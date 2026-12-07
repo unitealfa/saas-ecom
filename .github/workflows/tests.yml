@@ -17,7 +17,7 @@ jobs:
 
     services:
       mysql:
-        image: mysql:8.4
+        image: mysql:8.0.46
         env:
           MYSQL_DATABASE: aydra
           MYSQL_ROOT_PASSWORD: ci_test_password
@@ -65,3 +65,69 @@ jobs:
 
       - name: Run CI Checks
         run: composer ci:check
+  publish-stable:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    concurrency:
+      group: aydra-dev-publish
+      cancel-in-progress: true
+    steps:
+      - name: Checkout validated commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build and publish coherent release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_ACTOR: ${{ github.actor }}
+          SHA: ${{ github.sha }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GH_REPO" = unitealfa/saas-ecom
+          test "$(git rev-parse HEAD)" = "$SHA"
+          current_head() { gh api "repos/$GH_REPO/git/ref/heads/dev" --jq .object.sha; }
+          test "$(current_head)" = "$SHA" || { echo 'Newer dev commit, no promotion.'; exit 0; }
+          tag="aydra-stable-$SHA"
+          if gh release view "$tag" --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo 'Immutable release already exists.'; exit 0
+          fi
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GH_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          for kind in web worker nginx; do
+            image="ghcr.io/unitealfa/aydra-$kind:$SHA"
+            docker build --file deployment/docker/Dockerfile.alpine --target "$kind" \
+              --label "org.opencontainers.image.revision=$SHA" \
+              --label "org.opencontainers.image.source=https://github.com/$GH_REPO" \
+              --tag "$image" .
+            test "$(docker image inspect "$image" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$SHA"
+          done
+          # No stable manifest exists until all three images have been uploaded.
+          mkdir -p "$RUNNER_TEMP/aydra-release"
+          export RELEASE_DIR="$RUNNER_TEMP/aydra-release"
+          for kind in web worker nginx; do
+            image="ghcr.io/unitealfa/aydra-$kind:$SHA"
+            docker push "$image" | tee "$RELEASE_DIR/$kind.push"
+            digest=$(sed -nE 's/.*digest: (sha256:[a-f0-9]{64}).*/\1/p' "$RELEASE_DIR/$kind.push" | tail -1)
+            [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+            printf 'ghcr.io/unitealfa/aydra-%s@%s' "$kind" "$digest" > "$RELEASE_DIR/$kind.ref"
+          done
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, subprocess
+          root = pathlib.Path(os.environ['RELEASE_DIR'])
+          files = subprocess.check_output(['git','ls-files','-z','database/migrations','database/seeders','config/tenancy.php']).split(b'\0')
+          schema = hashlib.sha256()
+          for name in sorted(x for x in files if x):
+              schema.update(name+b'\0'+hashlib.sha256(pathlib.Path(os.fsdecode(name)).read_bytes()).digest())
+          compose = {name: hashlib.sha256((pathlib.Path('deployment/docker')/name).read_bytes()).hexdigest() for name in ('compose.final.yml','compose.stable-isolation.yml','compose.stable.yml')}
+          result = {'schema':1,'sha':os.environ['SHA'],'database_fingerprint':schema.hexdigest(),'compose':compose,'images':{kind:(root/f'{kind}.ref').read_text() for kind in ('web','worker','nginx')}}
+          (root/'aydra-release.json').write_text(json.dumps(result, indent=2)+'\n')
+          PY
+          test "$(current_head)" = "$SHA" || { echo 'Newer dev commit; images not promoted.'; exit 0; }
+          gh release create "$tag" "$RELEASE_DIR/aydra-release.json" --repo "$GH_REPO" --target "$SHA" \
+            --title "Aydra stable $SHA" --notes "Validated CI and three digest-pinned images from dev commit $SHA." --latest=false

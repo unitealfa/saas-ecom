@@ -6,9 +6,9 @@ services:
       MAIL_SCHEME: smtp
       MAIL_HOST: smtp.gmail.com
       MAIL_PORT: '587'
-      MAIL_USERNAME: automatiquexmail@gmail.com
-      MAIL_FROM_ADDRESS: automatiquexmail@gmail.com
-      MAIL_FROM_NAME: Aydra
+      MAIL_USERNAME: ${AYDRA_SMTP_USERNAME:?Renseigner le compte SMTP externe}
+      MAIL_FROM_ADDRESS: ${AYDRA_SMTP_FROM_ADDRESS:?Renseigner l'adresse SMTP externe}
+      MAIL_FROM_NAME: ${AYDRA_SMTP_FROM_NAME:-Aydra}
       MAIL_SMTP_TIMEOUT: '20'
       MAIL_REQUIRE_TLS: 'true'
       MAIL_VERIFY_PEER: 'true'

@@ -1,0 +1,61 @@
+name: aydra-stable
+
+x-stable-environment: &stable-environment
+  AYDRA_ISOLATION_MODE: stable
+  APP_URL: ${AYDRA_STABLE_APP_URL:-http://aydra.localhost}
+  SAAS_BASE_DOMAIN: aydra.localhost
+  DB_USERNAME: aydra_stable_app
+  SESSION_COOKIE: aydra_stable_session
+  REDIS_PREFIX: 'aydra:stable:'
+  REDIS_PERMISSIONS_PREFIX: 'aydra:stable:permissions:'
+  HORIZON_PREFIX: 'aydra:stable:horizon:'
+  AYDRA_REFERENCE_CACHE_DEPLOYMENT: aydra-stable
+  AYDRA_REFERENCE_CACHE_VALIDATED: 'false'
+  AYDRA_REFERENCE_CACHE_DIRECT_READS: 'true'
+  MAIL_MAILER: array
+
+services:
+  nginx:
+    ports: !override
+      - '127.0.0.1:${AYDRA_STABLE_HTTP_PORT:-80}:80'
+  php-fpm:
+    env_file: !override
+      - path: ${AYDRA_STABLE_ENV_FILE:?Renseigner la configuration stable}
+        format: raw
+    environment: *stable-environment
+  horizon:
+    env_file: !override
+      - path: ${AYDRA_STABLE_ENV_FILE:?Renseigner la configuration stable}
+        format: raw
+    environment: *stable-environment
+  provisioning:
+    env_file: !override
+      - path: ${AYDRA_STABLE_ENV_FILE:?Renseigner la configuration stable}
+        format: raw
+    environment:
+      <<: *stable-environment
+      DB_USERNAME: aydra_stable_provisioning
+      AYDRA_FINAL_APP_DB_USER: aydra_stable_app
+  scheduler:
+    env_file: !override
+      - path: ${AYDRA_STABLE_ENV_FILE:?Renseigner la configuration stable}
+        format: raw
+    environment: *stable-environment
+
+volumes:
+  mysql-data:
+    name: ${AYDRA_STABLE_MYSQL_VOLUME:-aydra-stable-mysql-data}
+  redis-data:
+    name: ${AYDRA_STABLE_REDIS_VOLUME:-aydra-stable-redis-data}
+  storage:
+    name: ${AYDRA_STABLE_STORAGE_VOLUME:-aydra-stable-laravel-storage}
+
+secrets:
+  mysql_app_password:
+    file: ${AYDRA_STABLE_MYSQL_APP_SECRET_FILE:?Renseigner le secret MySQL stable}
+  mysql_root_password:
+    file: ${AYDRA_STABLE_MYSQL_ROOT_SECRET_FILE:?Renseigner le secret root stable}
+  mysql_provisioning_password:
+    file: ${AYDRA_STABLE_MYSQL_PROVISIONING_SECRET_FILE:?Renseigner le secret provisioning stable}
+  redis_password:
+    file: ${AYDRA_STABLE_REDIS_SECRET_FILE:?Renseigner le secret Redis stable}

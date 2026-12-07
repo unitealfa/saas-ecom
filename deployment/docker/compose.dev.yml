@@ -1,0 +1,52 @@
+# Apply after compose.final.yml and compose.dev-isolation.yml.
+# Compose >= 2.39.0 (initial_sync). No source bind mounts.
+services:
+  php-fpm:
+    build:
+      target: dev-web
+    volumes:
+      - vite-state:/app/vite-state:ro
+    depends_on:
+      vite:
+        condition: service_healthy
+  horizon:
+    build:
+      target: dev-worker
+  provisioning:
+    build:
+      target: dev-worker
+  scheduler:
+    build:
+      target: dev-worker
+  nginx:
+    build:
+      target: dev-nginx
+  vite:
+    image: aydra-dev-vite:local
+    build:
+      context: ../..
+      dockerfile: deployment/docker/Dockerfile.alpine
+      target: dev-vite
+    working_dir: /app
+    user: '82:82'
+    init: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      AYDRA_VITE_DEV: '1'
+      APP_URL: http://aydra-dev.localhost:8080
+    ports:
+      - '127.0.0.1:5173:5173'
+    volumes:
+      - vite-state:/app/vite-state
+    networks: [frontend]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, node, -e, "if(!require('fs').existsSync('/app/vite-state/hot'))process.exit(1);fetch('http://127.0.0.1:5173/@vite/client').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 15s
+volumes:
+  vite-state:
+    name: aydra-dev-vite-state

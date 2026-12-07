@@ -42,3 +42,5 @@ yarn-error.log
 /.codex
 /instructions
 /graphify-out   
+__pycache__/
+*.pyc

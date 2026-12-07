@@ -32,3 +32,7 @@ RUN mkdir -p bootstrap/cache storage/framework/cache/data storage/framework/sess
     && touch /app/.env.testing \
     && php artisan package:discover --no-interaction
 CMD ["php", "artisan", "test", "--compact"]
+
+# Dedicated PHP memory budget for the isolated test suite.
+RUN printf '%s\n' 'memory_limit=1024M' > /usr/local/etc/php/conf.d/zz-aydra-tests-memory.ini \
+    && php -r 'exit(ini_get("memory_limit") === "1024M" ? 0 : 1);'

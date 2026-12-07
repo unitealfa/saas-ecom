@@ -9,6 +9,11 @@ fi
 : "${AYDRA_DB_SECRET_FILE:?Chemin du secret MySQL requis}"
 DB_PASSWORD=$(cat "$AYDRA_DB_SECRET_FILE")
 REDIS_PASSWORD=$(cat /run/secrets/redis_password)
+if [ "${AYDRA_ISOLATION_MODE:-}" = dev ]; then
+    test "${MAIL_MAILER:-}" = array
+    test "${AYDRA_GMAIL_SMTP:-0}" = 0
+    test -z "${MAIL_URL:-}"
+fi
 if [ "${AYDRA_GMAIL_SMTP:-0}" = '1' ]; then
     test "${MAIL_MAILER:-}" = smtp
     test "${MAIL_SCHEME:-}" = smtp

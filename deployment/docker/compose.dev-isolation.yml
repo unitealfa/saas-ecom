@@ -1,0 +1,61 @@
+name: aydra-dev
+
+x-dev-environment: &dev-environment
+  AYDRA_ISOLATION_MODE: dev
+  APP_URL: http://aydra-dev.localhost:8080
+  SAAS_BASE_DOMAIN: aydra-dev.localhost
+  DB_USERNAME: aydra_dev_app
+  SESSION_COOKIE: aydra_dev_session
+  REDIS_PREFIX: 'aydra:dev:'
+  REDIS_PERMISSIONS_PREFIX: 'aydra:dev:permissions:'
+  HORIZON_PREFIX: 'aydra:dev:horizon:'
+  AYDRA_REFERENCE_CACHE_DEPLOYMENT: aydra-dev
+  AYDRA_REFERENCE_CACHE_VALIDATED: 'false'
+  AYDRA_REFERENCE_CACHE_DIRECT_READS: 'true'
+  MAIL_MAILER: array
+
+services:
+  nginx:
+    ports: !override
+      - '127.0.0.1:8080:80'
+  php-fpm:
+    env_file: !override
+      - path: ${AYDRA_DEV_ENV_FILE:?Renseigner la configuration developpement}
+        format: raw
+    environment: *dev-environment
+  horizon:
+    env_file: !override
+      - path: ${AYDRA_DEV_ENV_FILE:?Renseigner la configuration developpement}
+        format: raw
+    environment: *dev-environment
+  provisioning:
+    env_file: !override
+      - path: ${AYDRA_DEV_ENV_FILE:?Renseigner la configuration developpement}
+        format: raw
+    environment:
+      <<: *dev-environment
+      DB_USERNAME: aydra_dev_provisioning
+      AYDRA_FINAL_APP_DB_USER: aydra_dev_app
+  scheduler:
+    env_file: !override
+      - path: ${AYDRA_DEV_ENV_FILE:?Renseigner la configuration developpement}
+        format: raw
+    environment: *dev-environment
+
+volumes:
+  mysql-data:
+    name: aydra-dev-mysql-data
+  redis-data:
+    name: aydra-dev-redis-data
+  storage:
+    name: aydra-dev-laravel-storage
+
+secrets:
+  mysql_app_password:
+    file: ${AYDRA_DEV_MYSQL_APP_SECRET_FILE:?Renseigner le secret MySQL du developpement}
+  mysql_root_password:
+    file: ${AYDRA_DEV_MYSQL_ROOT_SECRET_FILE:?Renseigner le secret root du developpement}
+  mysql_provisioning_password:
+    file: ${AYDRA_DEV_MYSQL_PROVISIONING_SECRET_FILE:?Renseigner le secret provisioning du developpement}
+  redis_password:
+    file: ${AYDRA_DEV_REDIS_SECRET_FILE:?Renseigner le secret Redis du developpement}

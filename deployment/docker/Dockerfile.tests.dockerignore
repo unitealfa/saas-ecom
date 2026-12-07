@@ -18,6 +18,8 @@
 !deployment/
 !deployment/docker/
 !deployment/docker/compose.final.yml
+!deployment/docker/compose.dev-isolation.yml
+!deployment/docker/compose.stable-isolation.yml
 !deployment/docker/compose.smtp.yml
 !deployment/docker/compose.tests.yml
 !deployment/docker/Dockerfile.alpine.dockerignore

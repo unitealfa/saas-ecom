@@ -23,16 +23,15 @@ if (! is_string($centralDomain) || $centralDomain === '') {
 }
 
 $centralDomain = strtolower($centralDomain);
+$isolationMode = env('AYDRA_ISOLATION_MODE');
 
 return [
     'tenant_model' => Tenant::class,
     'domain_model' => Domain::class,
     'id_generator' => null,
-    'central_domains' => [
-        '127.0.0.1',
-        'localhost',
-        'aydra.localhost',
-    ],
+    'central_domains' => $isolationMode === 'dev'
+        ? [$centralDomain]
+        : ['127.0.0.1', 'localhost', 'aydra.localhost'],
     'saas_base_domain' => getenv('SAAS_BASE_DOMAIN') ?: $centralDomain,
     'bootstrappers' => [
         DatabaseTenancyBootstrapper::class,
