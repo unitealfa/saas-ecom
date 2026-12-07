@@ -11,6 +11,7 @@ final class TenantPermissionCatalog
         'shop.products.update' => 'Modifier un produit physique',
         'shop.products.options.update' => 'Définir les options et leurs valeurs',
         'shop.products.variants.update' => 'Gérer les variantes, leurs prix et leurs coûts',
+        'shop.products.images.update' => 'Associer les images aux produits et variantes',
         'shop.categories.view' => 'Consulter les catégories',
         'shop.categories.create' => 'Créer une catégorie',
         'shop.categories.update' => 'Modifier et organiser les catégories',

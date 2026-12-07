@@ -6,6 +6,7 @@ use App\Http\Controllers\Tenant\Admin\Catalog\TagController;
 use App\Http\Controllers\Tenant\Admin\Products\ProductController;
 use App\Http\Controllers\Tenant\Admin\Products\ProductOptionController;
 use App\Http\Controllers\Tenant\Admin\Products\ProductVariantController;
+use App\Http\Controllers\Tenant\Admin\Products\ProductImageController;
 use App\Http\Controllers\Tenant\Admin\Dashboard\DashboardController;
 use App\Http\Controllers\Tenant\Auth\AcceptTeamInvitationController;
 use App\Http\Controllers\Tenant\Auth\LoginController;
@@ -67,6 +68,9 @@ Route::middleware([
     require __DIR__.'/tenant/admin/shop-profile.php';
 
     Route::middleware(['auth:tenant', EnsureActiveTenantAccount::class])->group(function (): void {
+        Route::get('admin/products/{product}/images', [ProductImageController::class, 'index'])->whereUuid('product')->name('admin.products.images');
+        Route::post('admin/products/{product}/images', [ProductImageController::class, 'store'])->whereUuid('product')->name('admin.products.images.store');
+        Route::get('admin/products/{product}/images/{media}', [ProductImageController::class, 'show'])->whereUuid(['product', 'media'])->name('admin.products.images.show');
         Route::get('admin/products/{product}/variants', [ProductVariantController::class, 'edit'])->whereUuid('product')->name('admin.products.variants');
         Route::put('admin/products/{product}/variants/{variant}', [ProductVariantController::class, 'update'])->whereUuid(['product', 'variant'])->name('admin.products.variants.update');
         Route::get('admin/products/{product}/options', [ProductOptionController::class, 'edit'])->whereUuid('product')->name('admin.products.options');

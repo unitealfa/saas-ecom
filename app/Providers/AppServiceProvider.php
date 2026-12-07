@@ -186,6 +186,7 @@ class AppServiceProvider extends ServiceProvider
             'shop_user' => ShopUser::class,
             'shop_category' => \App\Models\Tenant\Catalog\Category::class,
             'shop_product' => \App\Models\Tenant\Products\Product::class,
+            'shop_product_variant' => \App\Models\Tenant\Products\ProductVariant::class,
             'shop_tag' => \App\Models\Tenant\Catalog\Tag::class,
             'shop' => Shop::class,
             'shop_address' => ShopAddress::class,
