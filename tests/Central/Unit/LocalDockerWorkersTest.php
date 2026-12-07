@@ -2,6 +2,8 @@
 
 use App\Console\Commands\Central\LocalDockerWorkers;
 use App\Console\Commands\Central\LocalProvisioningWorker;
+use Illuminate\Container\Container;
+use Illuminate\Foundation\Application;
 use Symfony\Component\Yaml\Yaml;
 
 function finalDockerSection(string $name): string
@@ -64,6 +66,94 @@ test('the test environment uses isolated loopback services without published por
         ->not->toContain('ports:', 'aydra-final-mysql-data', 'aydra-final-redis-data', 'aydra-final-laravel-storage');
 });
 
+test('development and stable isolation files select distinct resources and keep the cache unvalidated', function (): void {
+    $root = dirname(__DIR__, 3).'/deployment/docker/';
+    $dev = Yaml::parseFile($root.'compose.dev-isolation.yml', Yaml::PARSE_CUSTOM_TAGS);
+    $stable = Yaml::parseFile($root.'compose.stable-isolation.yml', Yaml::PARSE_CUSTOM_TAGS);
+    $names = ['mysql-data', 'redis-data', 'storage'];
+    foreach ($names as $name) {
+        expect($dev['volumes'][$name]['name'])->not->toBe($stable['volumes'][$name]['name'])
+            ->not->toStartWith('aydra-final-');
+    }
+    expect($dev['name'])->toBe('aydra-dev')->and($stable['name'])->toBe('aydra-stable');
+    foreach (['php-fpm', 'horizon', 'provisioning', 'scheduler'] as $service) {
+        $d = $dev['services'][$service]['environment'];
+        $s = $stable['services'][$service]['environment'];
+        expect($d['SESSION_COOKIE'])->toBe('aydra_dev_session')->and($s['SESSION_COOKIE'])->toBe('aydra_stable_session')
+            ->and($d['REDIS_PREFIX'])->not->toBe($s['REDIS_PREFIX'])
+            ->and($d['APP_URL'])->toBe('http://aydra-dev.localhost:8080')
+            ->and($d['SAAS_BASE_DOMAIN'])->toBe('aydra-dev.localhost')
+            ->and($s['SAAS_BASE_DOMAIN'])->toBe('aydra.localhost')
+            ->and($d['AYDRA_REFERENCE_CACHE_DEPLOYMENT'])->not->toBe($s['AYDRA_REFERENCE_CACHE_DEPLOYMENT'])
+            ->and($d['AYDRA_REFERENCE_CACHE_VALIDATED'])->toBe('false')
+            ->and($s['AYDRA_REFERENCE_CACHE_VALIDATED'])->toBe('false')
+            ->and($d['AYDRA_REFERENCE_CACHE_DIRECT_READS'])->toBe('true')
+            ->and($s['AYDRA_REFERENCE_CACHE_DIRECT_READS'])->toBe('true')
+            ->and($d['MAIL_MAILER'])->toBe('array');
+    }
+    foreach (['mysql_app_password', 'mysql_root_password', 'mysql_provisioning_password', 'redis_password'] as $secret) {
+        expect($dev['secrets'][$secret]['file'])->not->toBe($stable['secrets'][$secret]['file']);
+    }
+});
+
+test('configured central host is registered without exposing the stable alias in development', function (): void {
+    $previousContainer = Container::getInstance();
+    new Application(dirname(__DIR__, 3));
+    $previousEnv = $_ENV['APP_URL'] ?? null;
+    $previousServer = $_SERVER['APP_URL'] ?? null;
+    $previousProcess = getenv('APP_URL');
+    $previousModeEnv = $_ENV['AYDRA_ISOLATION_MODE'] ?? null;
+    $previousModeServer = $_SERVER['AYDRA_ISOLATION_MODE'] ?? null;
+    $previousModeProcess = getenv('AYDRA_ISOLATION_MODE');
+    try {
+        $_ENV['AYDRA_ISOLATION_MODE'] = $_SERVER['AYDRA_ISOLATION_MODE'] = 'dev';
+        putenv('AYDRA_ISOLATION_MODE=dev');
+        $_ENV['APP_URL'] = $_SERVER['APP_URL'] = 'http://aydra-dev.localhost:8080';
+        putenv('APP_URL=http://aydra-dev.localhost:8080');
+        $dev = require dirname(__DIR__, 3).'/config/tenancy.php';
+        expect($dev['central_domains'])->toContain('aydra-dev.localhost')->not->toContain('aydra.localhost');
+
+        $_ENV['AYDRA_ISOLATION_MODE'] = $_SERVER['AYDRA_ISOLATION_MODE'] = 'stable';
+        putenv('AYDRA_ISOLATION_MODE=stable');
+        $_ENV['APP_URL'] = $_SERVER['APP_URL'] = 'http://aydra.localhost';
+        putenv('APP_URL=http://aydra.localhost');
+        $stable = require dirname(__DIR__, 3).'/config/tenancy.php';
+        expect($stable['central_domains'])->toBe(['127.0.0.1', 'localhost', 'aydra.localhost']);
+    } finally {
+        Container::setInstance($previousContainer);
+        if ($previousEnv === null) {
+            unset($_ENV['APP_URL']);
+        } else {
+            $_ENV['APP_URL'] = $previousEnv;
+        }
+        if ($previousServer === null) {
+            unset($_SERVER['APP_URL']);
+        } else {
+            $_SERVER['APP_URL'] = $previousServer;
+        }
+        if ($previousProcess === false) {
+            putenv('APP_URL');
+        } else {
+            putenv('APP_URL='.$previousProcess);
+        }
+        if ($previousModeEnv === null) {
+            unset($_ENV['AYDRA_ISOLATION_MODE']);
+        } else {
+            $_ENV['AYDRA_ISOLATION_MODE'] = $previousModeEnv;
+        }
+        if ($previousModeServer === null) {
+            unset($_SERVER['AYDRA_ISOLATION_MODE']);
+        } else {
+            $_SERVER['AYDRA_ISOLATION_MODE'] = $previousModeServer;
+        }
+        if ($previousModeProcess === false) {
+            putenv('AYDRA_ISOLATION_MODE');
+        } else {
+            putenv('AYDRA_ISOLATION_MODE='.$previousModeProcess);
+        }
+    }
+});
+
 test('the final Compose files enforce actual security configuration', function (): void {
     $root = dirname(__DIR__, 3).'/deployment/docker/';
     $compose = Yaml::parseFile($root.'compose.final.yml');
@@ -84,13 +174,15 @@ test('the final Compose files enforce actual security configuration', function (
         ->and($compose['services']['horizon']['user'])->toBe('82:82')
         ->and($compose['services']['provisioning']['user'])->toBe('82:82')
         ->and($compose['services']['php-fpm']['environment']['MAIL_MAILER'])->toBe('log')
-        ->and($compose['volumes']['mysql-data']['name'])->toBe('aydra-final-mysql-data')
-        ->and($compose['volumes']['redis-data']['name'])->toBe('aydra-final-redis-data')
-        ->and($compose['volumes']['storage']['name'])->toBe('aydra-final-laravel-storage');
+        ->and($compose['volumes']['mysql-data']['name'])->toBe('${AYDRA_FINAL_MYSQL_VOLUME:-aydra-final-mysql-data}')
+        ->and($compose['volumes']['redis-data']['name'])->toBe('${AYDRA_FINAL_REDIS_VOLUME:-aydra-final-redis-data}')
+        ->and($compose['volumes']['storage']['name'])->toBe('${AYDRA_FINAL_STORAGE_VOLUME:-aydra-final-laravel-storage}');
     foreach (['php-fpm', 'horizon'] as $service) {
         expect($smtp['services'][$service]['environment'])->toMatchArray([
             'MAIL_MAILER' => 'smtp', 'MAIL_SCHEME' => 'smtp', 'MAIL_HOST' => 'smtp.gmail.com',
             'MAIL_PORT' => '587', 'MAIL_REQUIRE_TLS' => 'true', 'MAIL_VERIFY_PEER' => 'true', 'MAIL_URL' => null,
+            'MAIL_USERNAME' => '${AYDRA_SMTP_USERNAME:?Renseigner le compte SMTP externe}',
+            'MAIL_FROM_ADDRESS' => '${AYDRA_SMTP_FROM_ADDRESS:?Renseigner l\'adresse SMTP externe}',
         ])->and($smtp['services'][$service]['secrets'])->toContain('gmail_password')
             ->and($smtp['services'][$service]['networks'])->toContain('backend', 'smtp-egress');
     }

@@ -1,0 +1,153 @@
+#Requires -Version 5.1
+# All engine calls use the local Docker Desktop Linux engine. No ambient Compose inputs.
+function ConvertTo-AydraArgument([string]$Value) {
+    if ($Value -match '[\r\n\x00]') { throw 'Invalid command argument.' }
+    '"' + (($Value -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"'
+}
+function Invoke-AydraDocker {
+    param([Parameter(Mandatory=$true)][string[]]$Arguments,[int]$Timeout=120,[string]$InputText,[switch]$Interactive)
+    $start = New-Object Diagnostics.ProcessStartInfo
+    $start.FileName = (Get-Command docker.exe -CommandType Application -ErrorAction Stop).Source
+    $start.Arguments = (@('--context','desktop-linux') + $Arguments | ForEach-Object { ConvertTo-AydraArgument $_ }) -join ' '
+    $start.UseShellExecute = $false
+    foreach ($key in @($start.EnvironmentVariables.Keys)) {
+        if ($key -match '^(?i:COMPOSE_|AYDRA_|DOCKER_HOST$|DOCKER_CONTEXT$|DOCKER_TLS_VERIFY$|DOCKER_CERT_PATH$)') { $start.EnvironmentVariables.Remove($key) }
+    }
+    $start.EnvironmentVariables['COMPOSE_DISABLE_ENV_FILE'] = '1'
+    $start.RedirectStandardOutput = -not $Interactive
+    $start.RedirectStandardError = -not $Interactive
+    $start.RedirectStandardInput = $PSBoundParameters.ContainsKey('InputText')
+    $start.CreateNoWindow = -not $Interactive
+    $process = New-Object Diagnostics.Process
+    $process.StartInfo = $start
+    $started=$false
+    try {
+        if (-not $process.Start()) { throw 'Docker process not started.' }
+        $started=$true
+        if (-not $Interactive) { $out = $process.StandardOutput.ReadToEndAsync(); $err = $process.StandardError.ReadToEndAsync() }
+        if ($start.RedirectStandardInput) { $process.StandardInput.Write($InputText); $process.StandardInput.Close() }
+        if ($Interactive -and $Timeout -eq 0) { $process.WaitForExit() }
+        elseif (-not $process.WaitForExit($Timeout * 1000)) { $process.Kill(); throw 'Docker command timed out.' }
+        if ($process.ExitCode -ne 0) { throw ('Docker command failed (exit {0}). Details withheld to protect credentials.' -f $process.ExitCode) }
+        if (-not $Interactive) { return $out.Result }
+    } finally {
+        if ($started -and $Interactive -and -not $process.HasExited) { try { $process.Kill() } catch {} }
+        $process.Dispose()
+    }
+}
+function Assert-AydraEngine {
+    $endpoint = (Invoke-AydraDocker @('context','inspect','desktop-linux','--format','{{.Endpoints.docker.Host}}')).Trim()
+    if ($endpoint -notmatch '^npipe:/+\./pipe/dockerDesktopLinuxEngine$') { throw 'Local Docker Desktop Linux context required.' }
+    if ((Invoke-AydraDocker @('info','--format','{{.OSType}}')).Trim() -ne 'linux') { throw 'Linux engine required.' }
+    $version = (Invoke-AydraDocker @('compose','version','--short')).Trim()
+    if ($version -notmatch '^v?(\d+\.\d+\.\d+)') { throw 'Unrecognized Compose version.' }
+    if ([version]$Matches[1] -lt [version]'2.39.0') { throw 'Docker Compose 2.39.0 or newer required.' }
+}
+function Get-AydraComposeArgs($Profile) {
+    $mode = $Profile.Mode
+    if ($mode -cnotin @('dev','stable')) { throw 'Unknown mode.' }
+    if ($env:COMPOSE_PROJECT_NAME -and $env:COMPOSE_PROJECT_NAME -cne "aydra-$mode") { throw 'Incompatible COMPOSE_PROJECT_NAME.' }
+    $directory = [IO.Path]::GetFullPath($Profile.ComposeDirectory)
+    $vars = (Get-AydraPrivateFile $Profile.InterpolationFile).Path
+    $argsList = @('compose','--project-name',"aydra-$mode",'--project-directory',$directory,'--env-file',$vars)
+    foreach ($file in @('compose.final.yml',"compose.$mode-isolation.yml","compose.$mode.yml")) {
+        $path = Join-Path $directory $file
+        if (-not [IO.File]::Exists($path)) { throw 'Required Compose file missing.' }
+        $argsList += @('-f',$path)
+    }
+    return $argsList
+}
+function Invoke-AydraCompose {
+    param($Profile,[string[]]$Arguments,[int]$Timeout=120,[string]$InputText,[switch]$Interactive)
+    $call = @{ Arguments = @((Get-AydraComposeArgs $Profile) + $Arguments); Timeout=$Timeout; Interactive=$Interactive }
+    if ($PSBoundParameters.ContainsKey('InputText')) { $call.InputText = $InputText }
+    Invoke-AydraDocker @call
+}
+function Get-AydraInventory {
+    $volumes = @((Invoke-AydraDocker @('volume','ls','--format','{{.Name}}')) -split '\r?\n' | Where-Object { $_ })
+    $containers = @((Invoke-AydraDocker @('ps','-a','--format','{{.Names}}|{{.Label "com.docker.compose.project"}}')) -split '\r?\n' | Where-Object { $_ })
+    $networks = @((Invoke-AydraDocker @('network','ls','--format','{{.Name}}')) -split '\r?\n' | Where-Object { $_ })
+    [pscustomobject]@{ Volumes=$volumes; Containers=$containers; Networks=$networks }
+}
+function Test-AydraProjectExists($Inventory,[string]$Project) {
+    @($Inventory.Volumes | Where-Object { $_ -like "$Project-*" }).Count -gt 0 -or
+    @($Inventory.Containers | Where-Object { $_ -like "$Project-*" -or $_ -like "*|$Project" }).Count -gt 0 -or
+    @($Inventory.Networks | Where-Object { $_ -like "${Project}_*" }).Count -gt 0
+}
+function Assert-AydraVolumeOwners($Inventory,[string]$Project) {
+    foreach ($name in @($Inventory.Volumes | Where-Object { $_ -like "$Project-*" })) {
+        if ($Project -eq 'aydra-stable') {
+            if ($name -cnotmatch '^aydra-stable-(?:g-[0-9a-f]{8}-)?(?:mysql-data|redis-data|laravel-storage)$') {
+                throw 'Unexpected STABLE volume name.'
+            }
+        }
+
+        $volumeInfo = @(
+            (Invoke-AydraDocker @('volume','inspect',$name)) |
+                ConvertFrom-Json
+        )[0]
+
+        if ($volumeInfo.Driver -cne 'local' -or $volumeInfo.Options) {
+            throw 'Unexpected persistent volume driver or options.'
+        }
+
+        $owner = $volumeInfo.Labels.'com.docker.compose.project'
+
+        if ($Project -eq 'aydra-stable') {
+
+            $expectedRole = if ($name.EndsWith('-mysql-data')) {
+                'mysql-data'
+            } elseif ($name.EndsWith('-redis-data')) {
+                'redis-data'
+            } else {
+                'storage'
+            }
+
+            if ($volumeInfo.Labels.'com.docker.compose.volume' -cne $expectedRole) {
+                throw 'STABLE volume role mismatch.'
+            }
+        }
+        if ($owner -cne $Project) { throw 'Existing volume ownership is not verified.' }
+        $consumers = @((Invoke-AydraDocker @('ps','-a','--filter',"volume=$name",'--format','{{.Label "com.docker.compose.project"}}|{{.Names}}')) -split '\r?\n' | Where-Object { $_ })
+        foreach ($consumer in $consumers) {
+            if (-not $consumer.StartsWith($Project+'|',[StringComparison]::Ordinal)) { throw 'Volume attached to another project.' }
+        }
+    }
+}
+
+function Assert-AydraHistoricalFiles($Inventory,[string]$Directory,$Paths) {
+    # The declared historical file set must match the containers that actually exist.
+    # A volume-only archive has no container environment to attest; fail closed.
+    $containers=@($Inventory.Containers | Where-Object { $_ -like '*|aydra-final' })
+    if($containers.Count -eq 0){throw 'Historical volumes without containers: configuration cannot be attested automatically.'}
+    $appFile=(Get-AydraPrivateFile (Join-Path $Directory 'application.env')).Path
+    $keyLines=@([IO.File]::ReadAllLines($appFile) | Where-Object { $_ -cmatch '^APP_KEY=' })
+    if($keyLines.Count -ne 1){throw 'Historical application key invalid.'}
+    $roles=@{
+        'php-fpm'=@('mysql_app_password','redis_password');horizon=@('mysql_app_password','redis_password');
+        scheduler=@('mysql_app_password','redis_password');provisioning=@('mysql_provisioning_password','redis_password');
+        mysql=@('mysql_root_password');redis=@('redis_password')
+    }
+    foreach($service in $roles.Keys){
+        $name="aydra-final-$service-1"
+        if("$name|aydra-final" -notin $containers){throw 'Historical container inventory incomplete.'}
+        if($service -notin @('mysql','redis')){
+            $envJson=Invoke-AydraDocker @('inspect',$name,'--format','{{json .Config.Env}}')
+            $parsedEnv=$envJson|ConvertFrom-Json
+            $entries=@($parsedEnv)
+            $actualKeys=@($entries|Where-Object{$_ -cmatch '^APP_KEY='})
+            if($actualKeys.Count -ne 1 -or $actualKeys[0] -cne $keyLines[0]){throw 'Historical application file does not match container key.'}
+        }
+        $parsedMounts=(Invoke-AydraDocker @('inspect',$name,'--format','{{json .Mounts}}'))|ConvertFrom-Json
+        $mounts=@($parsedMounts)
+        foreach($secret in $roles[$service]){
+            $match=@($mounts|Where-Object{$_.Destination -ceq "/run/secrets/$secret"})
+            if($match.Count -ne 1 -or $match[0].Type -ne 'bind' -or $match[0].RW -ne $false){throw 'Historical secret mount cannot be attested.'}
+            $source=[string]$match[0].Source
+            if($source -match '^/(?:run/desktop/mnt/host|host_mnt|mnt)/([a-zA-Z])/(.+)$'){$source=$Matches[1]+':/'+$Matches[2]}
+            if($source -notmatch '^[a-zA-Z]:[/\\]'){throw 'Historical Docker mount path is not a recognized Windows path.'}
+            $actual=Get-AydraPrivateFile $source;$expected=Get-AydraPrivateFile $Paths[$secret]
+            if($actual.Identity -cne $expected.Identity){throw 'Historical secret file does not match container mount.'}
+        }
+    }
+}

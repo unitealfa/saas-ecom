@@ -49,3 +49,22 @@ FROM nginx:1.28.0-alpine AS nginx
 COPY --from=assets /app/public/ /app/public/
 COPY deployment/docker/nginx-local.conf /etc/nginx/conf.d/default.conf
 RUN ln -s /app/storage/app/public /app/public/storage
+
+# Development targets only. Watch writes Linux files, never Windows vendor/storage.
+FROM runtime AS dev-runtime
+RUN mkdir -p /app/vite-state && touch /app/vite-state/.keep && chown -R 82:82 /app/vite-state \
+    && chown -R 82:82 /app/app /app/routes /app/config /app/resources /app/database /app/public /app/bootstrap \
+    && ln -s /app/vite-state/hot /app/public/hot
+FROM dev-runtime AS dev-web
+CMD ["php-fpm"]
+FROM dev-runtime AS dev-worker
+CMD ["php", "-v"]
+FROM nginx AS dev-nginx
+# Nginx master remains root, public storage remains read-only.
+FROM assets AS dev-vite
+COPY app/ app/
+COPY routes/ routes/
+RUN mkdir -p /app/vite-state && touch /app/vite-state/.keep && chown -R 82:82 /app
+USER 82:82
+ENV AYDRA_VITE_DEV=1 HOME=/tmp npm_config_cache=/tmp/.npm
+CMD ["npm", "run", "dev"]

@@ -1,0 +1,18 @@
+# Apply after compose.final.yml and compose.stable-isolation.yml.
+# The three image variables must be immutable GHCR digest references.
+services:
+  nginx:
+    build: !reset null
+    pull_policy: never
+  php-fpm:
+    build: !reset null
+    pull_policy: never
+  horizon:
+    build: !reset null
+    pull_policy: never
+  provisioning:
+    build: !reset null
+    pull_policy: never
+  scheduler:
+    build: !reset null
+    pull_policy: never
