@@ -1,21 +1,22 @@
 <?php
 
-use App\Models\Central\Roles\Role;
-use App\Models\Central\Plans\Plan;
-use App\Models\Central\Features\Feature;
-use App\Models\Central\Plans\PlanFeature;
-use App\Enums\VerificationStatusEnum;
+use App\Enums\Central\Subscriptions\StatusEnum;
 use App\Enums\Central\Tenants\StatusEnum as TenantStatus;
-use App\Services\Central\Subscriptions\QuotaService;
-use App\Services\Central\Tenants\TenantProfileProjection;
+use App\Enums\VerificationStatusEnum;
+use App\Models\Central\Features\Feature;
+use App\Models\Central\Plans\Plan;
+use App\Models\Central\Plans\PlanFeature;
+use App\Models\Central\Roles\Role;
 use App\Models\Central\Subscriptions\Subscription;
 use App\Models\Central\Tenants\Tenant;
 use App\Models\User;
+use App\Services\Central\Subscriptions\QuotaService;
+use App\Services\Central\Tenants\TenantProfileProjection;
 use Database\Seeders\Central\AuthorizationSeeder;
 use Database\Seeders\Central\FreePlanSeeder;
-use Illuminate\Support\Str;
-use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Str;
 use Stancl\Tenancy\Events\TenantCreated;
 
 function quotaActor(string $permission): User
@@ -85,6 +86,6 @@ test('reconciliation resolves an expired subscription and applies the free quota
     $this->mock(TenantProfileProjection::class)->shouldReceive('assertPrepared')->once();
     $state = app(QuotaService::class)->snapshot($actor, $owner)['state'];
     $this->actingAs($actor, 'central')->post(route('central.quotas.reconcile', $owner), ['expected_state' => $state])->assertSessionHasNoErrors();
-    expect($expired->fresh()->status)->toBe(\App\Enums\Central\Subscriptions\StatusEnum::EXPIRED)
+    expect($expired->fresh()->status)->toBe(StatusEnum::EXPIRED)
         ->and(Subscription::where('user_id', $owner->id)->where('status', 3)->firstOrFail()->plan->code)->toBe('free');
 });

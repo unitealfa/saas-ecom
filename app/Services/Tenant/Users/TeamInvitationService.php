@@ -4,13 +4,13 @@ namespace App\Services\Tenant\Users;
 
 use App\Enums\Tenant\Users\MembershipStatusEnum;
 use App\Enums\Tenant\Users\StatusEnum;
+use App\Events\Tenant\Users\TeamInvitationMailRequested;
+use App\Events\Tenant\Users\TeamInvitationMailResent;
+use App\Events\Tenant\Users\WelcomeEmployeeMailRequested;
 use App\Models\Tenant\Roles\Role;
 use App\Models\Tenant\Shop\Shop;
 use App\Models\Tenant\Users\TeamInvitation;
 use App\Models\Tenant\Users\User;
-use App\Events\Tenant\Users\TeamInvitationMailRequested;
-use App\Events\Tenant\Users\TeamInvitationMailResent;
-use App\Events\Tenant\Users\WelcomeEmployeeMailRequested;
 use App\Services\AccountMailEvents;
 use App\Services\Tenant\Authorization\TenantAccess;
 use App\Services\Tenant\Authorization\TenantQuotaService;

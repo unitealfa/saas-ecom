@@ -8,7 +8,11 @@ use Illuminate\Support\Facades\Gate;
 
 final class StoreTeamInvitationRequest extends FormRequest
 {
-    public function authorize(): bool { return Gate::forUser($this->user('tenant'))->allows('create', TeamInvitation::class); }
+    public function authorize(): bool
+    {
+        return Gate::forUser($this->user('tenant'))->allows('create', TeamInvitation::class);
+    }
+
     public function rules(): array
     {
         return ['email' => ['required', 'email:rfc', 'max:255'], 'role' => ['required', 'uuid']];

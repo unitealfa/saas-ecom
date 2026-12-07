@@ -4,6 +4,7 @@ use App\Models\Central\Tenants\Tenant;
 use App\Models\Tenant\Shop\Shop;
 use App\Services\ReferenceCacheGeneration;
 use App\Services\Tenant\Shop\ShopProfileCatalog;
+use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
 beforeEach(function (): void {
@@ -51,7 +52,7 @@ test('MySQL sessions and Redis Spatie caches stay isolated across consecutive te
         'permission.cache.store' => 'redis-permissions',
     ]);
     app('session')->forgetDrivers();
-    $registrar = app(\Spatie\Permission\PermissionRegistrar::class);
+    $registrar = app(PermissionRegistrar::class);
     $registrar->initializeCache();
     $write = function (string $label) use ($registrar): void {
         $handler = app('session')->driver()->getHandler();

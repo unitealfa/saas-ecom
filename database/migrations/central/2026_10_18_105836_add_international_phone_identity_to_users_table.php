@@ -1,5 +1,7 @@
 <?php
 
+use App\Services\Central\Users\ContactMigrationAudit;
+use App\Services\Central\Users\PhoneNumberNormalizer;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -11,7 +13,7 @@ return new class extends Migration
      */
     public function up(): void
     {
-        $report = app(\App\Services\Central\Users\ContactMigrationAudit::class)->inspect();
+        $report = app(ContactMigrationAudit::class)->inspect();
         if ($report['invalid'] !== [] || $report['duplicates'] !== []) {
             throw new RuntimeException('Coordonnées à corriger avant migration (aucune fusion automatique) : '.json_encode($report, JSON_THROW_ON_ERROR));
         }
@@ -21,7 +23,7 @@ return new class extends Migration
             });
         }
         $connection = Schema::getConnection();
-        $phones = app(\App\Services\Central\Users\PhoneNumberNormalizer::class);
+        $phones = app(PhoneNumberNormalizer::class);
         $connection->transaction(function () use ($connection, $phones): void {
             $connection->table('users')->orderBy('id')->chunkById(200, function ($users) use ($connection, $phones): void {
                 foreach ($users as $user) {

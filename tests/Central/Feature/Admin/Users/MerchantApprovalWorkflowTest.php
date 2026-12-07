@@ -11,13 +11,14 @@ use Database\Seeders\Central\AuthorizationSeeder;
 use Database\Seeders\Central\FreePlanSeeder;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
+use Tests\Support\CommittedAccountMail;
 
 function merchantDecisionSnapshot(User $user): array
 {
     return ['expected_status' => $user->status->value, 'legal_profile_version' => $user->legal_profile_version ?? 0];
 }
 
-pest()->use(\Tests\Support\CommittedAccountMail::class);
+pest()->use(CommittedAccountMail::class);
 
 beforeEach(function (): void {
     $this->seed(AuthorizationSeeder::class);

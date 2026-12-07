@@ -10,8 +10,8 @@ use App\Models\Central\Audit\Activity;
 use App\Models\Central\Domains\Domain;
 use App\Models\Central\Features\Feature;
 use App\Models\Central\Permissions\Permission;
-use App\Models\Central\Plans\PlanFeature;
 use App\Models\Central\Plans\Plan;
+use App\Models\Central\Plans\PlanFeature;
 use App\Models\Central\Roles\Role;
 use App\Models\Central\Subscriptions\Subscription;
 use App\Models\Central\Tenants\Tenant;
@@ -29,6 +29,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Stancl\Tenancy\Events\TenantCreated;
 use Stancl\Tenancy\Exceptions\TenantCouldNotBeIdentifiedOnDomainException;
 use Stancl\Tenancy\Resolvers\DomainTenantResolver;
@@ -477,7 +478,7 @@ test('review accepts available platform addresses without accepting central alia
     }
     foreach (['aydra.localhost', 'localhost', 'child.localhost'] as $reserved) {
         expect(fn () => app(DomainService::class)->normalize($reserved))
-            ->toThrow(\Illuminate\Validation\ValidationException::class);
+            ->toThrow(ValidationException::class);
     }
 });
 

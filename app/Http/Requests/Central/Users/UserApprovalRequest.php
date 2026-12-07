@@ -2,10 +2,10 @@
 
 namespace App\Http\Requests\Central\Users;
 
+use App\Enums\Central\Users\StatusEnum;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Gate;
-use App\Enums\Central\Users\StatusEnum;
 use Illuminate\Validation\Rule;
 
 class UserApprovalRequest extends FormRequest

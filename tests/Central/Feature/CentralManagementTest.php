@@ -18,12 +18,14 @@ use App\Services\Central\Plans\FreePlanCatalog;
 use App\Services\Central\Subscriptions\DefaultSubscription;
 use Database\Seeders\Central\AuthorizationSeeder;
 use Database\Seeders\Central\FreePlanSeeder;
+use Illuminate\Events\CallQueuedListener;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use Tests\Support\CommittedAccountMail;
 
-pest()->use(\Tests\Support\CommittedAccountMail::class);
+pest()->use(CommittedAccountMail::class);
 
 beforeEach(function (): void {
     $this->seed(AuthorizationSeeder::class);
@@ -32,7 +34,7 @@ beforeEach(function (): void {
     Notification::fake();
     $queue = Queue::fake();
     if ($this->requiresCommittedAccountMail()) {
-        $queue->except([\Illuminate\Events\CallQueuedListener::class]);
+        $queue->except([CallQueuedListener::class]);
     }
 });
 

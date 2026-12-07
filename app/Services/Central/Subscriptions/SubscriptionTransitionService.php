@@ -17,6 +17,7 @@ use App\Models\Central\Tenants\Tenant;
 use App\Models\Central\Users\User;
 use App\Services\Central\Authorization\AuthorizationMutation;
 use App\Services\Central\Billing\InvoicePaymentService;
+use App\Services\Central\Plans\FreePlanCatalog;
 use Brick\Math\BigDecimal;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Gate;
@@ -150,7 +151,7 @@ class SubscriptionTransitionService
                     throw ValidationException::withMessages(['subscription' => 'Cet abonnement ne peut pas être désactivé.']);
                 }
                 $this->assertNoScheduled($current);
-                $plan = app(\App\Services\Central\Plans\FreePlanCatalog::class)->current();
+                $plan = app(FreePlanCatalog::class)->current();
                 if (app(QuotaChoices::class)->defer($current->owner, $current, $plan->id)) {
                     return;
                 }

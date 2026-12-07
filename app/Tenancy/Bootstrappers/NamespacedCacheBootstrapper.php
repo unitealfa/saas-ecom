@@ -3,6 +3,7 @@
 namespace App\Tenancy\Bootstrappers;
 
 use Illuminate\Cache\CacheManager;
+use Illuminate\Cache\RateLimiter;
 use Illuminate\Contracts\Config\Repository;
 use Stancl\Tenancy\Contracts\TenancyBootstrapper;
 use Stancl\Tenancy\Contracts\Tenant;
@@ -41,6 +42,6 @@ class NamespacedCacheBootstrapper implements TenancyBootstrapper
     {
         $this->cache->forgetDriver([$this->cache->getDefaultDriver(), 'redis-permissions', 'redis-locks']);
         app()->forgetInstance('cache.store');
-        app()->forgetInstance(\Illuminate\Cache\RateLimiter::class);
+        app()->forgetInstance(RateLimiter::class);
     }
 }

@@ -4,8 +4,8 @@ use App\Enums\Central\Features\PeriodEnum;
 use App\Enums\Central\Features\QuotaScopeEnum;
 use App\Enums\Central\Features\ValueTypeEnum;
 use App\Models\Central\Features\Feature;
-use App\Models\Central\Plans\PlanFeature;
 use App\Models\Central\Permissions\Permission;
+use App\Models\Central\Plans\PlanFeature;
 use Database\Seeders\Central\TenantTeamQuotaFeatureSeeder;
 
 // Tests proposés. Ne pas exécuter sans accord explicite : les tests de ce projet créent des BDD MySQL isolées.

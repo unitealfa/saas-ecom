@@ -24,6 +24,7 @@ final class TenantInvitationUrl
         if (! str_starts_with($path, '/') || str_starts_with($path, '//')) {
             throw new LogicException('Route relative invalide.');
         }
+
         return rtrim($domain->publicUrl(), '/').$path;
     }
 }

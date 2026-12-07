@@ -11,7 +11,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use RuntimeException;
 use Throwable;
 
-final class SendEmployeePasswordReset implements ShouldQueue, ShouldBeEncrypted
+final class SendEmployeePasswordReset implements ShouldBeEncrypted, ShouldQueue
 {
     public int $tries = 3;
 

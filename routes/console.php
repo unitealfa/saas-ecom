@@ -7,16 +7,18 @@ use App\Services\ReferenceCacheGeneration;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
+use Laravel\Horizon\Contracts\MasterSupervisorRepository;
+use Laravel\Horizon\Contracts\SupervisorRepository;
+use Laravel\Horizon\MasterSupervisor;
 
 Schedule::useCache(config('cache.scheduler_store'));
 
 Artisan::command('aydra:horizon-health', function (): int {
-    $basename = \Laravel\Horizon\MasterSupervisor::basename();
+    $basename = MasterSupervisor::basename();
 
     $masters = collect(
-        app(\Laravel\Horizon\Contracts\MasterSupervisorRepository::class)->all()
-    )->filter(fn ($item): bool =>
-        str_starts_with($item->name, $basename.'-')
+        app(MasterSupervisorRepository::class)->all()
+    )->filter(fn ($item): bool => str_starts_with($item->name, $basename.'-')
         && $item->status === 'running'
         && $item->environment === app()->environment()
     );
@@ -38,13 +40,12 @@ Artisan::command('aydra:horizon-health', function (): int {
     }
 
     $supervisors = app(
-        \Laravel\Horizon\Contracts\SupervisorRepository::class
+        SupervisorRepository::class
     )->all();
 
     foreach (config('horizon.defaults') as $name => $expected) {
         $match = collect($supervisors)->first(
-            fn ($item): bool =>
-                $item->master === $master->name
+            fn ($item): bool => $item->master === $master->name
                 && $item->name === $master->name.':'.$name
         );
 

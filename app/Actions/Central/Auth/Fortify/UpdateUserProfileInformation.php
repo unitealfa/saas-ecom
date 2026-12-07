@@ -2,8 +2,8 @@
 
 namespace App\Actions\Central\Auth\Fortify;
 
-use App\Models\User;
 use App\DTOs\Central\Users\UserProfileData;
+use App\Models\User;
 use App\Services\Central\Users\UserManagementService;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;

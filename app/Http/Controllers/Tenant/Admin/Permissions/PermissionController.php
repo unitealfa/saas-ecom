@@ -18,6 +18,7 @@ final class PermissionController extends Controller
             $search = substr((string) $request->query('search'), 0, 100);
             $permissions->where('name', 'like', '%'.addcslashes($search, '\\%_').'%');
         }
+
         return view('tenant.pages.admin.permissions.index', ['permissions' => $permissions->paginate(20)->withQueryString()]);
     }
 }

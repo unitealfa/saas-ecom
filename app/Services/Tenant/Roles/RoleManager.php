@@ -4,10 +4,10 @@ namespace App\Services\Tenant\Roles;
 
 use App\Models\Tenant\Permissions\Permission;
 use App\Models\Tenant\Roles\Role;
+use App\Models\Tenant\Shop\Shop;
 use App\Models\Tenant\Users\User;
 use App\Services\Tenant\Authorization\TenantAuthorizationMode;
 use App\Services\Tenant\Authorization\TenantQuotaService;
-use App\Models\Tenant\Shop\Shop;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -17,6 +17,7 @@ use Spatie\Permission\PermissionRegistrar;
 final class RoleManager
 {
     public function __construct(private readonly TenantQuotaService $quotas) {}
+
     public function state(Role $role): string
     {
         return hash('sha256', json_encode([$role->name, $role->label, $role->permission_signature,
@@ -33,7 +34,9 @@ final class RoleManager
                 $actor = User::whereKey($actor->id)->where('uuid', $actor->uuid)->lockForUpdate()->firstOrFail();
                 $current = $role === null ? null : Role::whereKey($role->id)->lockForUpdate()->firstOrFail();
                 Gate::forUser($actor)->authorize($current ? 'update' : 'create', $current ?? Role::class);
-                if ($current === null) { $this->quotas->assertCanCreateCustomRole(); }
+                if ($current === null) {
+                    $this->quotas->assertCanCreateCustomRole();
+                }
                 if ($current !== null && ! hash_equals($this->state($current), $data['expected_state'] ?? '')) {
                     throw ValidationException::withMessages(['expected_state' => 'Profil modifié. Rechargez la page.']);
                 }
@@ -48,7 +51,9 @@ final class RoleManager
                 }
                 ksort($ids);
                 $parts = [];
-                foreach ($ids as $id => $days) { $parts[] = [$id, $days]; }
+                foreach ($ids as $id => $days) {
+                    $parts[] = [$id, $days];
+                }
                 $signature = hash('sha256', json_encode($parts, JSON_THROW_ON_ERROR));
                 $conflict = Role::where('guard_name', Role::GUARD)->where('permission_signature', $signature)
                     ->when($current !== null, fn ($query) => $query->where('id', '<>', $current->id))->exists();
@@ -73,6 +78,7 @@ final class RoleManager
                     ->withProperties(['permission_codes_count' => count($ids)])
                     ->log('Profil local enregistré');
                 DB::connection('tenant')->afterCommit(fn () => app(PermissionRegistrar::class)->forgetCachedPermissions());
+
                 return $current;
             }, 3);
         } catch (UniqueConstraintViolationException) {

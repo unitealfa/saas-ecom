@@ -3,12 +3,13 @@
 namespace App\Services\Central\Operations;
 
 use App\Models\Central\Users\User;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
 class OperationsReader
 {
-    /** @return array{deployments: \Illuminate\Contracts\Pagination\LengthAwarePaginator, deliveries: \Illuminate\Contracts\Pagination\LengthAwarePaginator} */
+    /** @return array{deployments: LengthAwarePaginator, deliveries: LengthAwarePaginator} */
     public function overview(User $actor): array
     {
         Gate::forUser($actor)->authorize('viewOperations', User::class);

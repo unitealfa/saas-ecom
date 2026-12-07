@@ -36,6 +36,7 @@ final class QuotaChoiceController extends Controller
             $this->choices->save($this->centralActor(), $request->integer('version'), $request->validated('choices', []));
         } catch (RuntimeException $error) {
             $this->reportUnavailable($error);
+
             return to_route('owner.quota-choices.show')->withInput()->with('quota_retry', self::UNAVAILABLE);
         }
 
@@ -62,6 +63,7 @@ final class QuotaChoiceController extends Controller
             $this->choices->finish($this->centralActor(), $request->integer('version'));
         } catch (RuntimeException $error) {
             $this->reportUnavailable($error);
+
             return to_route('owner.quota-choices.show')->with('quota_retry', self::UNAVAILABLE);
         }
 

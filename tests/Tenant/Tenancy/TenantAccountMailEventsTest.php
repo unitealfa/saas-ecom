@@ -7,20 +7,17 @@ use App\Models\Central\Users\User as CentralUser;
 use App\Models\Tenant;
 use App\Models\Tenant\Users\User as ShopUser;
 use App\Notifications\Central\Auth\AccountMailFailureNotification;
-use App\Notifications\Tenant\TeamInvitationNotification;
 use App\Notifications\Tenant\WelcomeEmployeeNotification;
 use App\Services\AccountMailEvents;
 use App\Services\Tenant\Users\TenantInvitationUrl;
 use Database\Seeders\DatabaseSeeder;
-use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
+use Tests\Support\WorkerDiagnostics;
 use Tests\Tenant\Tenancy\TenantTestSeeder;
 use Tests\TestCase;
-use Tests\Support\WorkerDiagnostics;
-
 
 beforeEach(function (): void {
     config(['tenancy.saas_base_domain' => 'aydra.localhost', 'queue.account_mail_connection' => 'sync']);

@@ -7,8 +7,8 @@ use App\Http\Requests\Central\Plans\ArchivePlanRequest;
 use App\Http\Requests\Central\Plans\SearchPlansRequest;
 use App\Http\Requests\Central\Plans\StorePlanRequest;
 use App\Http\Requests\Central\Plans\StorePlanVersionRequest;
-use App\Http\Requests\Central\Plans\UpdatePlanFeaturesRequest;
 use App\Http\Requests\Central\Plans\UpdatePlanActivationRequest;
+use App\Http\Requests\Central\Plans\UpdatePlanFeaturesRequest;
 use App\Http\Requests\Central\Plans\UpdatePlanRequest;
 use App\Models\Central\Plans\Plan;
 use App\Models\Central\Plans\PlanFeature;
@@ -17,8 +17,8 @@ use App\Services\Central\Plans\PlanArchiveService;
 use App\Services\Central\Plans\PlanCatalogService;
 use App\Services\Central\Plans\PlanCompositionService;
 use App\Services\Central\Plans\PlanCreationService;
-use App\Services\Central\Plans\PlanVersionService;
 use App\Services\Central\Plans\PlanUpdateService;
+use App\Services\Central\Plans\PlanVersionService;
 use Illuminate\Http\JsonResponse;
 
 class PlanController extends Controller

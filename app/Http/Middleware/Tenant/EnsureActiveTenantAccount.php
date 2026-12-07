@@ -21,6 +21,7 @@ final class EnsureActiveTenantAccount
         }
         // Rebinding prevents a stale in-memory user from retaining revoked privileges.
         auth('tenant')->setUser($current);
+
         return $next($request);
     }
 }

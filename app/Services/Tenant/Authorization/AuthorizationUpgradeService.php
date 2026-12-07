@@ -2,6 +2,8 @@
 
 namespace App\Services\Tenant\Authorization;
 
+use App\Models\Shared\Authorization\PermissionAssignment;
+use App\Models\Tenant\Permissions\Permission;
 use App\Models\Tenant\Users\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -29,6 +31,7 @@ final class AuthorizationUpgradeService
             $distinct = array_unique(array_map(fn (array $p): string => implode('|', $p), $periods));
             if (count($distinct) > 1) {
                 $conflicts[] = 'Attributions héritées contradictoires pour '.$key;
+
                 continue;
             }
             $old = $direct->get($key);
@@ -43,6 +46,7 @@ final class AuthorizationUpgradeService
                 $new[$key] = true;
             }
         }
+
         return ['ready' => $conflicts === [], 'already_converted' => false,
             'grants' => count($new), 'conflicts' => $conflicts];
     }
@@ -50,6 +54,7 @@ final class AuthorizationUpgradeService
     public function apply(): array
     {
         abort_unless(tenancy()->initialized, 403);
+
         return DB::connection('tenant')->transaction(function (): array {
             $db = DB::connection('tenant');
             $state = $db->table('tenant_authorization_state')->where('id', 1)->lockForUpdate()->first();
@@ -86,14 +91,14 @@ final class AuthorizationUpgradeService
             }
             $localOwner = User::where('central_user_uuid', $owner->uuid)->lockForUpdate()->firstOrFail();
             TenantPermissionCatalog::seed();
-            $permissions = \App\Models\Tenant\Permissions\Permission::whereIn('name', array_keys(TenantPermissionCatalog::ALL))->get();
+            $permissions = Permission::whereIn('name', array_keys(TenantPermissionCatalog::ALL))->get();
             foreach ($permissions as $permission) {
                 if (! $db->table('model_has_permissions')->where('model_type', 'shop_user')
                     ->where('model_id', $localOwner->id)->where('permission_id', $permission->id)->exists()) {
                     $db->table('model_has_permissions')->insert([
                         'permission_id' => $permission->id, 'model_type' => 'shop_user',
                         'model_id' => $localOwner->id, 'assigned_at' => now(),
-                        'expires_at' => now()->addDays(\App\Models\Shared\Authorization\PermissionAssignment::NEVER_EXPIRES_DAYS),
+                        'expires_at' => now()->addDays(PermissionAssignment::NEVER_EXPIRES_DAYS),
                     ]);
                 }
             }
@@ -105,6 +110,7 @@ final class AuthorizationUpgradeService
                 ->withProperties(['converted_grants' => $diagnostic['grants']])
                 ->log('Conversion des autorisations Tenant');
             $db->afterCommit(fn () => app(PermissionRegistrar::class)->forgetCachedPermissions());
+
             return $diagnostic;
         }, 3);
     }
@@ -130,6 +136,7 @@ final class AuthorizationUpgradeService
             $until = $from->addDays((int) $row->duration_days);
             $out[$row->model_id.':'.$row->permission_id][] = [$from->toDateTimeString(), $until->toDateTimeString()];
         }
+
         return $out;
     }
 }

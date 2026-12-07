@@ -15,31 +15,39 @@ use Illuminate\Support\Facades\Gate;
 final class TeamInvitationController extends Controller
 {
     public function __construct(private readonly TeamInvitationService $invitations) {}
+
     public function index(Request $request): View
     {
         Gate::forUser($request->user('tenant'))->authorize('viewAny', TeamInvitation::class);
+
         return view('tenant.pages.admin.users.invitations', [
             'invitations' => TeamInvitation::with('initialRole')->latest()->paginate(20),
             'roles' => Role::whereNull('quota_disabled_at')->orderBy('name')->get(), 'service' => $this->invitations,
         ]);
     }
+
     public function store(StoreTeamInvitationRequest $request): RedirectResponse
     {
         $data = $request->validated();
         $role = Role::where('uuid', $data['role'])->firstOrFail();
         $this->invitations->send($request->user('tenant'), $data['email'], $role);
+
         return back()->with('status', 'Invitation enregistrée.');
     }
+
     public function revoke(Request $request, TeamInvitation $invitation): RedirectResponse
     {
         $request->validate(['expected_state' => ['required', 'string', 'size:64']]);
         $this->invitations->revoke($request->user('tenant'), $invitation, $request->input('expected_state'));
+
         return back()->with('status', 'Invitation révoquée.');
     }
+
     public function resend(Request $request, TeamInvitation $invitation): RedirectResponse
     {
         $request->validate(['expected_state' => ['required', 'string', 'size:64']]);
         $this->invitations->resend($request->user('tenant'), $invitation, $request->input('expected_state'));
+
         return back()->with('status', 'Nouvelle invitation enregistrée.');
     }
 }

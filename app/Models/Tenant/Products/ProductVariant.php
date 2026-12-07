@@ -6,6 +6,7 @@ use App\Concerns\HasPublicUuid;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Str;
 use Stancl\Tenancy\Database\Concerns\TenantConnection;
 
 class ProductVariant extends Model
@@ -24,7 +25,7 @@ class ProductVariant extends Model
         foreach ($optionValues as $axis => $value) {
             $axis = strtolower($axis);
             $value = strtolower($value);
-            if (! \Illuminate\Support\Str::isUuid($axis) || ! \Illuminate\Support\Str::isUuid($value) || isset($normalized[$axis])) {
+            if (! Str::isUuid($axis) || ! Str::isUuid($value) || isset($normalized[$axis])) {
                 throw new \InvalidArgumentException('Invalid option combination.');
             }
             $normalized[$axis] = $value;

@@ -10,7 +10,7 @@ final class ShopOpeningHours
     private const array DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
     /** @param array<string, mixed>|null $hours
-     *  @return array<string, list<array{opens_at: string, closes_at: string, closes_next_day: bool}>>|null
+     * @return array<string, list<array{opens_at: string, closes_at: string, closes_next_day: bool}>>|null
      */
     public static function validate(?array $hours): ?array
     {

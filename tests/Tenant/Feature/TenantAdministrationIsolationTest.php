@@ -20,8 +20,8 @@ use Database\Seeders\DatabaseSeeder;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use Tests\TestCase;
 use Tests\Support\WorkerDiagnostics;
+use Tests\TestCase;
 
 test('tenant administration provisions isolated databases rebalances dated quotas projects names and archives without dropping data', function (): void {
     Artisan::call('migrate', ['--force' => true, '--no-interaction' => true]);

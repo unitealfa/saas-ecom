@@ -14,13 +14,14 @@ use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
+use Tests\Support\CommittedAccountMail;
 
 function centralDecisionPayload(User $user): array
 {
     return ['expected_status' => $user->status->value, 'legal_profile_version' => $user->legal_profile_version ?? 0];
 }
 
-pest()->use(\Tests\Support\CommittedAccountMail::class);
+pest()->use(CommittedAccountMail::class);
 
 beforeEach(function (): void {
     $this->seed(AuthorizationSeeder::class);

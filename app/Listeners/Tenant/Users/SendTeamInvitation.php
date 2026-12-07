@@ -5,14 +5,14 @@ namespace App\Listeners\Tenant\Users;
 use App\Events\Tenant\Users\TeamInvitationMailRequested;
 use App\Events\Tenant\Users\TeamInvitationMailResent;
 use App\Notifications\Tenant\TeamInvitationNotification;
-use Illuminate\Support\Facades\Notification;
 use App\Services\AccountMailEvents;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Support\Facades\Notification;
 use RuntimeException;
 use Throwable;
 
-final class SendTeamInvitation implements ShouldQueue, ShouldBeEncrypted
+final class SendTeamInvitation implements ShouldBeEncrypted, ShouldQueue
 {
     public int $tries = 3;
 

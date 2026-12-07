@@ -12,7 +12,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use RuntimeException;
 use Throwable;
 
-final class SendAccountInvitation implements ShouldQueue, ShouldBeEncrypted
+final class SendAccountInvitation implements ShouldBeEncrypted, ShouldQueue
 {
     public int $tries = 3;
 

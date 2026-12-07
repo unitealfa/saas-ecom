@@ -21,8 +21,8 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Stancl\Tenancy\Events\TenantCreated;
-use Tests\TestCase;
 use Tests\Support\WorkerDiagnostics;
+use Tests\TestCase;
 
 test('the durable central queue provisions two isolated MySQL shops with real owner links and retries safely', function (): void {
     Artisan::call('migrate', ['--force' => true, '--no-interaction' => true]);

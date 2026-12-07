@@ -11,7 +11,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use RuntimeException;
 use Throwable;
 
-final class SendWelcomeEmployee implements ShouldQueue, ShouldBeEncrypted
+final class SendWelcomeEmployee implements ShouldBeEncrypted, ShouldQueue
 {
     public int $tries = 3;
 
