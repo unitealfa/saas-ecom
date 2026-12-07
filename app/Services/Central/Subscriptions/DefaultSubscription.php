@@ -57,6 +57,10 @@ class DefaultSubscription
 
             $current = $this->currentOf($owner);
 
+            if ($current !== null && DB::table('merchant_quota_choices')->where('user_id', $owner->id)->exists()) {
+                return $current;
+            }
+
             if ($current !== null) {
                 if ($current->effectiveStartsAt()->isFuture()) {
                     throw new LogicException(
@@ -73,12 +77,6 @@ class DefaultSubscription
                     if (! $current->isFree() || (! $paidNext && $current->plan_id === $this->catalog->current()->id)) {
                         return $current;
                     }
-                    $current->forceFill(['status' => StatusEnum::CANCELLED, 'ended_at' => now()])->save();
-                } else {
-                    $current->update([
-                        'status' => StatusEnum::EXPIRED,
-                        'ended_at' => $end,
-                    ]);
                 }
             }
 
@@ -96,11 +94,15 @@ class DefaultSubscription
 
                     continue;
                 }
-                $obligation = SubscriptionInstallment::where('subscription_id', $next->id)
-                    ->where('period_starts_at', $next->period_starts_at)->where('period_ends_at', $next->period_ends_at)->exists();
-                if ($obligation && ! $this->settledDocuments()->where('subscription_id', $next->id)
-                    ->where('period_starts_at', $next->period_starts_at)->where('period_ends_at', $next->period_ends_at)->exists()) {
+                if (! $this->canStartScheduled($next)) {
                     continue;
+                }
+
+                if ($current !== null) {
+                    if (app(QuotaChoices::class)->defer($owner, $current, $next->plan_id, $next)) {
+                        return $current;
+                    }
+                    $this->endSource($current);
                 }
 
                 $next->update([
@@ -123,7 +125,15 @@ class DefaultSubscription
             $previous = $current ?? Subscription::where('user_id', $owner->id)
                 ->orderByDesc('id')->lockForUpdate()->first();
 
-            return $this->resolved($owner, $this->createDefaultSubscription($owner, $assignedBy, $previous), $assignedBy);
+            $plan = $this->catalog->current();
+            if ($current !== null) {
+                if (app(QuotaChoices::class)->defer($owner, $current, $plan->id)) {
+                    return $current;
+                }
+                $this->endSource($current);
+            }
+
+            return $this->resolved($owner, $this->createDefaultSubscription($owner, $assignedBy, $previous, $plan), $assignedBy);
         }, self::ATTEMPTS);
     }
 
@@ -154,13 +164,38 @@ class DefaultSubscription
                 || ($shops->isNotEmpty() && ($grant === null || ! $grant->is_active || ($grant->limit !== null && $shops->count() > $grant->limit)))) {
                 throw ValidationException::withMessages(['subscription' => 'Le quota de boutiques nécessite un choix avant ce changement. Aucune boutique n’a été désactivée.']);
             }
-            $current->forceFill(['status' => StatusEnum::CANCELLED, 'ended_at' => now(), 'auto_renew' => false])->save();
+            if (app(QuotaChoices::class)->defer($owner, $current, $plan->id)) {
+                return $current;
+            }
+            $this->endSource($current);
             $next = $this->createDefaultSubscription($owner, null, $current, $plan);
             activity('central')->causedBy($owner)->performedOn($next)->event('subscription_default_selected')
                 ->withProperties(['previous_subscription_uuid' => $current->uuid])->log('Passage au plan par défaut confirmé par le commerçant.');
 
             return $this->resolved($owner, $next, $owner);
         }, self::ATTEMPTS);
+    }
+
+    public function canStartScheduled(Subscription $next): bool
+    {
+        if ($next->status !== StatusEnum::SCHEDULED || $next->effectiveStartsAt()->isFuture()
+            || $next->effectiveEndsAt()?->isPast()) {
+            return false;
+        }
+
+        $obligation = SubscriptionInstallment::where('subscription_id', $next->id)
+            ->where('period_starts_at', $next->period_starts_at)->where('period_ends_at', $next->period_ends_at)->exists();
+
+        return ! $obligation || $this->settledDocuments()->where('subscription_id', $next->id)
+            ->where('period_starts_at', $next->period_starts_at)->where('period_ends_at', $next->period_ends_at)->exists();
+    }
+
+    public function endSource(Subscription $source): void
+    {
+        $end = $source->effectiveEndsAt();
+        $expired = $end !== null && $end->lessThanOrEqualTo(now());
+        $source->forceFill(['status' => $expired ? StatusEnum::EXPIRED : StatusEnum::CANCELLED,
+            'ended_at' => $expired ? $end : now(), 'auto_renew' => false])->save();
     }
 
     /** @return Builder<SaasInvoice> */
@@ -208,7 +243,7 @@ class DefaultSubscription
             ->first();
     }
 
-    private function createDefaultSubscription(
+    public function createDefaultSubscription(
         User $owner,
         ?User $assignedBy,
         ?Subscription $previous,

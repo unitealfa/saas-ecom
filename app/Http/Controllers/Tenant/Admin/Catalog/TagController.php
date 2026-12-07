@@ -32,9 +32,12 @@ final class TagController extends Controller
     public function index(Request $request): View
     {
         Gate::forUser($request->user('tenant'))->authorize('update', Tag::class);
-        $tags = Tag::orderBy('name')->orderBy('id')->paginate(20);
+        $value = $request->query('search', '');
+        $search = is_string($value) ? mb_substr($value, 0, 100) : '';
+        $tags = Tag::when($search !== '', fn ($query) => $query->where('name', 'like', '%'.addcslashes($search, '\\%_').'%'))
+            ->orderBy('name')->orderBy('id')->paginate(20)->withQueryString();
 
-        return view('tenant.pages.admin.tags.index', compact('tags'));
+        return view('tenant.pages.admin.tags.index', compact('tags', 'search'));
     }
 
     public function edit(Request $request, string $tag, TagEditor $editor): View

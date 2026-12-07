@@ -9,6 +9,7 @@ use App\Http\Controllers\Central\Owner\Billing\OwnerBillingOverviewController;
 use App\Http\Controllers\Central\Owner\Billing\OwnerPaymentCorrectionController;
 use App\Http\Controllers\Central\Owner\Billing\PaymentController;
 use App\Http\Controllers\Central\Owner\Billing\SubscriptionPurchaseController;
+use App\Http\Controllers\Central\Owner\Subscriptions\QuotaChoiceController;
 use App\Http\Controllers\Central\Owner\Subscriptions\SubscriptionRequestController;
 use App\Http\Controllers\Central\Owner\Tenants\FirstTenantController;
 use App\Http\Controllers\Central\Owner\Tenants\OwnerDomainController;
@@ -34,6 +35,13 @@ Route::middleware(['auth:central', 'verified', EnsureActiveCentralAccount::class
     });
 
     Route::name('owner.')->group(function (): void {
+        Route::controller(QuotaChoiceController::class)->prefix('choix-quotas')->name('quota-choices.')->group(function (): void {
+            Route::get('/', 'show')->name('show');
+            Route::post('etape', 'save')->name('save');
+            Route::post('recommencer', 'restart')->name('restart');
+            Route::post('confirmer', 'finish')->name('finish');
+            Route::post('reactiver', 'restore')->name('restore');
+        });
         // C-157/C-158/C-159/C-162: owner overview and append-only correction requests.
         Route::get('facturation', OwnerBillingOverviewController::class)->name('billing.index');
         Route::controller(OwnerPaymentCorrectionController::class)

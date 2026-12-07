@@ -112,6 +112,7 @@ class AppServiceProvider extends ServiceProvider
 {
     /** @var array<class-string, class-string> Modèle => policy. */
     private const array POLICIES = [
+        \App\Models\Tenant\Products\Product::class => \App\Policies\Tenant\ProductPolicy::class,
         \App\Models\Tenant\Catalog\Category::class => \App\Policies\Tenant\CategoryPolicy::class,
         \App\Models\Tenant\Catalog\Tag::class => \App\Policies\Tenant\TagPolicy::class,
         DatabaseNotification::class => NotificationPolicy::class,
@@ -199,6 +200,8 @@ class AppServiceProvider extends ServiceProvider
             'central_user' => User::class,
             'shop_user' => ShopUser::class,
             'shop_category' => \App\Models\Tenant\Catalog\Category::class,
+            'shop_product' => \App\Models\Tenant\Products\Product::class,
+            'shop_product_variant' => \App\Models\Tenant\Products\ProductVariant::class,
             'shop_tag' => \App\Models\Tenant\Catalog\Tag::class,
             'shop' => Shop::class,
             'shop_address' => ShopAddress::class,

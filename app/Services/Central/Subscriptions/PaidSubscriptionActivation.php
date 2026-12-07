@@ -39,8 +39,13 @@ class PaidSubscriptionActivation
             if (! $current->isFree() && ($end === null || $end->isFuture()) && ! $replacement) {
                 throw ValidationException::withMessages(['payment' => 'Une autre période payante est encore active. Préservez ses droits et vérifiez les dates avant de confirmer.']);
             }
-            $current->forceFill(['status' => $end !== null && $end->lessThanOrEqualTo(now()) ? StatusEnum::EXPIRED : StatusEnum::CANCELLED,
-                'ended_at' => $end !== null && $end->lessThanOrEqualTo(now()) ? $end : now(), 'auto_renew' => false])->save();
+        }
+        $source = $others->first();
+        if ($source !== null && app(QuotaChoices::class)->defer($subscription->owner, $source, $subscription->plan_id, $subscription)) {
+            return;
+        }
+        foreach ($others as $current) {
+            app(DefaultSubscription::class)->endSource($current);
         }
         $subscription->forceFill(['status' => StatusEnum::ACTIVE])->save();
         $this->tenants->applySubscriptionQuota($subscription->owner, $subscription, $actor);

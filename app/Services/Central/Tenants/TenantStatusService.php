@@ -17,6 +17,7 @@ use App\Models\Central\Users\User;
 use App\Services\Central\Authorization\AuthorizationMutation;
 use App\Services\Central\Authorization\CentralUserAccess;
 use App\Services\Central\Subscriptions\DefaultSubscription;
+use App\Services\Central\Subscriptions\QuotaChoices;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -81,11 +82,11 @@ class TenantStatusService
 
             $grant = $this->shopsGrant($this->subscriptions->ensure($owner), required: false);
 
-            if ($grant === null || ! $grant->is_active) {
+            $activeCount = $shops->where('id', '!=', $tenant->id)->where('status', StatusEnum::ACTIVE)->count();
+            if ($grant === null || ! $grant->is_active || ($grant->limit !== null && $activeCount >= $grant->limit)) {
                 $tenant->forceFill(['status' => StatusEnum::OVER_QUOTA, 'over_quota_since_at' => now()])->save();
             } else {
-                $tenant->status = StatusEnum::ACTIVE;
-                $this->rebalance($owner, $owner, $shops, null, null);
+                $tenant->forceFill(['status' => StatusEnum::ACTIVE, 'over_quota_since_at' => null])->save();
             }
 
             $this->audit(null, $tenant,
@@ -140,23 +141,14 @@ class TenantStatusService
             return;
         }
 
-        $eligible = $this->eligibleShops($shops);
-        $grant = $this->shopsGrant($subscription, required: false);
-        $selected = collect();
-
-        if ($grant !== null && $grant->is_active) {
-            foreach ($eligible as $shop) {
-                if ($grant->limit !== null && $selected->count() >= $grant->limit) {
-                    break;
-                }
-                if ($this->preparedForAutomaticQuota($actor, $owner, $shop)) {
-                    $selected->push($shop);
-                }
+        if (app(QuotaChoices::class)->defer($owner, $subscription, $subscription->plan_id, $subscription)) {
+            return;
+        }
+        foreach ($this->eligibleShops($shops) as $shop) {
+            if ($shop->status === StatusEnum::ACTIVE) {
+                $this->preparedForAutomaticQuota($actor, $owner, $shop);
             }
         }
-
-        $eligible = $eligible->filter(fn (Tenant $shop): bool => in_array($shop->status, self::QUOTA_STATUSES, true));
-        $this->saveQuotaSelection($actor, $eligible, $selected, null, 'Échéance d’un abonnement');
     }
 
     private function preparedForAutomaticQuota(?User $actor, User $owner, Tenant $shop): bool
@@ -269,7 +261,6 @@ class TenantStatusService
                 $shop->save();
             }
 
-            $this->rebalance($actor, $owner, $shops, null, $reason);
 
             $this->audit($actor, $tenant, 'tenant_priorities_updated',
                 ['before' => $before, 'after' => $priorities, 'reason' => $reason],
@@ -392,7 +383,10 @@ class TenantStatusService
             $this->fail('tenant', 'Une boutique active a une préparation technique incomplète.');
         }
 
-        $selected = $grant->limit === null ? $eligible : $eligible->take($grant->limit);
+        $selected = $eligible->where('status', StatusEnum::ACTIVE);
+        if ($requested !== null && $grant->limit !== null && $selected->count() > $grant->limit) {
+            $this->fail('tenant', 'Le quota de boutiques actives est atteint.');
+        }
 
         if ($requested !== null && ! $selected->contains('id', $requested->id)) {
             $this->fail('tenant', 'Le quota est atteint. Modifiez les priorités pour choisir les boutiques actives.');

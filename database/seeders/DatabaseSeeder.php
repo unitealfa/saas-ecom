@@ -10,6 +10,7 @@ use Database\Seeders\Central\FreePlanSeeder;
 use Database\Seeders\Central\GeographicAreaSeeder;
 use Database\Seeders\Central\LocalAuthenticationSeeder;
 use Database\Seeders\Central\LocalDevelopmentSeeder;
+use Database\Seeders\Central\ProductQuotaFeatureSeeder;
 use Database\Seeders\Central\SamexGeoMappingSeeder;
 use Database\Seeders\Central\SamexShippingRateSeeder;
 use Database\Seeders\Central\ShippingCarrierSeeder;
@@ -34,6 +35,7 @@ class DatabaseSeeder extends Seeder
         $this->call(TenantTeamQuotaFeatureSeeder::class);
         $this->call(DomainQuotaFeatureSeeder::class);
         $this->call(CartLifetimeFeatureSeeder::class);
+        $this->call(ProductQuotaFeatureSeeder::class);
         $this->call(AuthorizationSeeder::class);
 
         $this->call(LocalDevelopmentSeeder::class);

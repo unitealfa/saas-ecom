@@ -13,7 +13,7 @@ final class TenantAccess
 {
     public static function active(User $user): bool
     {
-        return tenancy()->initialized && $user->status === StatusEnum::ACTIVE
+        return tenancy()->initialized && $user->quota_disabled_at === null && $user->status === StatusEnum::ACTIVE
             && $user->membership_status === MembershipStatusEnum::ACTIVE
             && $user->joined_at !== null && $user->email_verified_at !== null
             && ! $user->trashed();

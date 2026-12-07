@@ -20,7 +20,7 @@ final class TeamInvitationController extends Controller
         Gate::forUser($request->user('tenant'))->authorize('viewAny', TeamInvitation::class);
         return view('tenant.pages.admin.users.invitations', [
             'invitations' => TeamInvitation::with('initialRole')->latest()->paginate(20),
-            'roles' => Role::orderBy('name')->get(), 'service' => $this->invitations,
+            'roles' => Role::whereNull('quota_disabled_at')->orderBy('name')->get(), 'service' => $this->invitations,
         ]);
     }
     public function store(StoreTeamInvitationRequest $request): RedirectResponse

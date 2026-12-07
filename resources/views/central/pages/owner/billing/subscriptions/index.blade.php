@@ -6,6 +6,10 @@
         <header class="flex flex-wrap items-start justify-between gap-4"><div class="space-y-2"><h1 class="aydra-heading text-3xl font-semibold tracking-tight">Mon abonnement et les offres</h1><p class="aydra-muted text-sm">Consultez vos périodes et choisissez l’offre adaptée à votre activité.</p></div><flux:button :href="route('owner.subscription-requests.index')">Mes demandes d’abonnement</flux:button></header>
         @foreach ($errors->all() as $error)<flux:text role="alert">{{ $error }}</flux:text>@endforeach
         @if (session('status'))<flux:callout>{{ session('status') }}</flux:callout>@endif
+        <form method="POST" action="{{ route('owner.quota-choices.restore') }}">
+            @csrf
+            <flux:button type="submit">Réactiver des éléments mis hors quota</flux:button>
+        </form>
         <flux:text>Les offres à 0,00 DZD attendent une validation administrative. Pour les offres payantes, le montant est réglé en une fois.</flux:text>
         @php($pending = $subscriptions->contains(fn ($subscription) => $subscription->status === \App\Enums\Central\Subscriptions\StatusEnum::SCHEDULED && ($subscription->period_ends_at === null || $subscription->period_ends_at->isFuture())))
         @if ($pending)<flux:callout>Une période est déjà prévue ou en attente. Vous pouvez modifier ou annuler une demande non payée ci-dessous, puis choisir une autre offre.</flux:callout>@endif
@@ -18,7 +22,7 @@
                     @if ($currentSubscription && $defaultPlan?->uuid === $plan['uuid'] && (! $currentSubscription->isFree() || $currentSubscription->plan_id !== $defaultPlan->id))
                         <details class="mt-4 space-y-3">
                             <summary>Passer au plan par défaut</summary>
-                            <flux:callout variant="warning">Vous mettrez définitivement fin à votre abonnement actuel et perdrez ses avantages. Le plan par défaut sera activé immédiatement, sans remboursement.</flux:callout>
+                            <flux:callout variant="warning">Le passage au plan par défaut mettra fin à votre abonnement actuel, sans remboursement. Si un quota est dépassé, votre offre actuelle s’appliquera jusqu’à la confirmation des éléments à conserver.</flux:callout>
                             <div class="grid gap-3 sm:grid-cols-2">
                                 <div>
                                     <flux:heading>Offre actuelle · {{ $currentSubscription->plan->name }}</flux:heading>

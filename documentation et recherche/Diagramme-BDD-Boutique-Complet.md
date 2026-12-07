@@ -228,6 +228,7 @@ products {
   varchar content_unit "?"
   u8 status
   datetime published_at "?"
+  datetime quota_disabled_at "?"
   boolean is_featured
   varchar meta_title "?"
   text meta_description "?"
@@ -1736,7 +1737,7 @@ Les catégories et les étiquettes de produits : type 1 pour un rayon comme « V
 | `updated_at` | la date de la dernière modification de cette ligne. Exemple : si tu modifies l’élément aujourd’hui, cette date devient celle d’aujourd’hui. |
 | `deleted_at` | la date où l’élément a été retiré sans effacer son ancienne ligne. Si ce champ est vide, l’élément n’est pas supprimé. |
 
-### 6. `products` — 26 champs
+### 6. `products` — 27 champs
 
 La présentation commune d’un produit : son nom, sa description et les informations partagées par ses versions. Exemple : le modèle « T-shirt coton », proposé ensuite en plusieurs tailles et couleurs.
 
@@ -1761,6 +1762,7 @@ La présentation commune d’un produit : son nom, sa description et les informa
 | `content_unit` | l’unité utilisée pour décrire le contenu. Exemple : une bouteille de `500 ml`. Ce champ peut rester vide si ce n’est pas utile. |
 | `status` | code entier de l’enum propre à cet objet, défini au §3.3 ; les libellés sont traduits à l’affichage et les transitions contrôlées par le service. |
 | `published_at` | la date où l’élément a été publié. Ce champ peut rester vide quand cette information n’est pas nécessaire ou pas encore connue. |
+| `quota_disabled_at` | date de désactivation liée au quota ; indépendante du statut de publication et vide lorsque le produit n'est pas désactivé pour ce motif. |
 | `is_featured` | indique si l’élément doit être davantage mis en évidence sur le site. |
 | `meta_title` | le titre prévu pour les moteurs de recherche et le partage web. Ce champ peut rester vide quand cette information n’est pas nécessaire ou pas encore connue. |
 | `meta_description` | la petite description prévue pour les moteurs de recherche. Ce champ peut rester vide quand cette information n’est pas nécessaire ou pas encore connue. |

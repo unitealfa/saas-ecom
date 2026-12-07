@@ -1914,6 +1914,7 @@ erDiagram
         varchar content_unit "nullable"
         tinyint_unsigned status "PublicationStatusEnum"
         datetime published_at "nullable"
+        datetime quota_disabled_at "nullable ; désactivation liée au quota"
         boolean is_featured
         varchar meta_title "nullable"
         text meta_description "nullable"
@@ -2012,6 +2013,7 @@ erDiagram
 - **`content_unit`** : l’unité utilisée pour décrire le contenu. Exemple : une bouteille de `500 ml`. Ce champ peut rester vide si ce n’est pas utile.
 - **`status`** : code entier de l’enum propre à cet objet, défini au §3.3 ; les libellés sont traduits à l’affichage et les transitions contrôlées par le service.
 - **`published_at`** : la date où l’élément a été publié. Ce champ peut rester vide quand cette information n’est pas nécessaire ou pas encore connue.
+- **`quota_disabled_at`** : date de désactivation liée au quota, indépendante du statut de publication ; vide lorsque le produit n'est pas désactivé pour ce motif.
 - **`is_featured`** : indique si l’élément doit être davantage mis en évidence sur le site.
 - **`meta_title`** : le titre prévu pour les moteurs de recherche et le partage web. Ce champ peut rester vide quand cette information n’est pas nécessaire ou pas encore connue.
 - **`meta_description`** : la petite description prévue pour les moteurs de recherche. Ce champ peut rester vide quand cette information n’est pas nécessaire ou pas encore connue.

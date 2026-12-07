@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\EnsureApplicationDomain;
+use App\Http\Middleware\RequireMerchantQuotaChoices;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -18,7 +19,7 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->web(prepend: [EnsureApplicationDomain::class]);
+        $middleware->web(prepend: [EnsureApplicationDomain::class], append: [RequireMerchantQuotaChoices::class]);
         $middleware->redirectGuestsTo(fn (Request $request): string => route($request->routeIs('tenant.*') ? 'tenant.login' : 'login'));
     })
     ->withExceptions(function (Exceptions $exceptions): void {

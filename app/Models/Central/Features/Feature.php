@@ -32,6 +32,8 @@ class Feature extends Model
     /** @use HasFactory<FeatureFactory> */
     use CentralConnection, HasFactory, HasPublicUuid, SoftDeletes;
 
+    public const string PRODUCTS_CODE = 'products';
+
     public const string SHOPS_CODE = 'shops';
 
     public const string TEAM_CUSTOM_ROLES_CODE = 'team.custom_roles';
@@ -85,7 +87,7 @@ class Feature extends Model
     public function isSystem(): bool
     {
         return in_array($this->code, [
-            self::SHOPS_CODE, self::TEAM_CUSTOM_ROLES_CODE, self::TEAM_MEMBERS_CODE, self::CART_LIFETIME_CODE, self::DOMAINS_CODE,
+            self::SHOPS_CODE, self::PRODUCTS_CODE, self::TEAM_CUSTOM_ROLES_CODE, self::TEAM_MEMBERS_CODE, self::CART_LIFETIME_CODE, self::DOMAINS_CODE,
         ], true);
     }
 

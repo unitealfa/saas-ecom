@@ -27,7 +27,7 @@ final class CategoryCreator
                 }
             }
             if (Category::withTrashed()->where('record_type', 1)->where('slug', $data['slug'])->exists()) {
-                throw ValidationException::withMessages(['slug' => 'Cette adresse est déjà utilisée par une catégorie.']);
+                throw ValidationException::withMessages(['slug' => 'Ce slug est déjà utilisé par une catégorie.']);
             }
             $category = new Category;
             $category->forceFill(['record_type' => 1, 'parent_id' => $parent?->id, 'name' => $data['name'],

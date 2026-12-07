@@ -23,7 +23,7 @@ final class UserRoleController extends Controller
         abort_unless($member->central_user_uuid === null, 404);
 
         return view('tenant.pages.admin.users.roles', ['member' => $member,
-            'roles' => Role::orderBy('name')->get(),
+            'roles' => Role::whereNull('quota_disabled_at')->orderBy('name')->get(),
             'assigned' => $member->roles()->pluck('roles.id')->all(),
             'state' => $this->roles->state($member)]);
     }

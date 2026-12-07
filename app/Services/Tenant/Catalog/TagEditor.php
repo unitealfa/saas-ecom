@@ -29,7 +29,7 @@ final class TagEditor
                 throw ValidationException::withMessages(['expected_state' => 'Cette étiquette a été modifiée. Rechargez la page.']);
             }
             if (Tag::withTrashed()->where('slug', $data['slug'])->where('id', '!=', $tag->id)->exists()) {
-                throw ValidationException::withMessages(['slug' => 'Cette adresse est déjà utilisée par une étiquette.']);
+                throw ValidationException::withMessages(['slug' => 'Ce slug est déjà utilisé par une étiquette.']);
             }
             $tag->forceFill(['name' => $data['name'], 'slug' => $data['slug'],
                 'description' => $data['description'] ?? null, 'is_active' => $data['is_active']])->save();

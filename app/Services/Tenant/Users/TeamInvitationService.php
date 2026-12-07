@@ -140,7 +140,7 @@ final class TeamInvitationService
     {
         return strlen($secret) === 64 && ctype_xdigit($secret)
             && hash_equals($invite->token_hash, hash('sha256', $secret))
-            && $invite->accepted_at === null && $invite->revoked_at === null
+            && $invite->accepted_at === null && $invite->revoked_at === null && $invite->quota_disabled_at === null
             && $invite->expires_at->isFuture();
     }
 

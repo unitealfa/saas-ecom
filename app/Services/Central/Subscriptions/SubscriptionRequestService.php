@@ -233,15 +233,18 @@ class SubscriptionRequestService
                 throw $exception;
             }
 
-            return $this->mutations->run($actor, 'prepareInvoice', fn () => $this->lock($request), function (SubscriptionRequest $current) use ($actor, $request): SubscriptionRequest {
+            $message = (string) (collect($exception->errors())->flatten()->first() ?: self::INVOICE_UNAVAILABLE);
+            $message = mb_substr($message, 0, 255);
+
+            return $this->mutations->run($actor, 'prepareInvoice', fn () => $this->lock($request), function (SubscriptionRequest $current) use ($actor, $request, $message): SubscriptionRequest {
                 if ($current->current_invoice_id !== $request->current_invoice_id) {
                     throw ValidationException::withMessages(['conflict' => 'La facture courante a changé. Rechargez la demande.']);
                 }
                 if ($current->invoice?->status === DocumentStatusEnum::ISSUED) {
                     return $current;
                 }
-                if ($current->getAttribute('invoice_error') !== self::INVOICE_UNAVAILABLE) {
-                    $current->forceFill(['invoice_error' => self::INVOICE_UNAVAILABLE, 'reference_version' => $current->reference_version + 1])->save();
+                if ($current->getAttribute('invoice_error') !== $message) {
+                    $current->forceFill(['invoice_error' => $message, 'reference_version' => $current->reference_version + 1])->save();
                     $this->audit($actor, $current, self::INVOICE_BLOCKED, 'Facturation à reprendre après vérification des prérequis ; demande conservée.');
                 }
 
@@ -296,7 +299,7 @@ class SubscriptionRequestService
         if ($current->invoice === null) {
             $current = $this->prepareInvoice($actor, $current, $current->managementState());
             if ($current->invoice === null) {
-                $this->fail('La configuration de facturation doit être complétée avant la confirmation des fonds.');
+                $this->fail($current->getAttribute('invoice_error') ?: self::INVOICE_UNAVAILABLE);
             }
         }
         if ($current->subscription->agreed_amount === '0.00') {

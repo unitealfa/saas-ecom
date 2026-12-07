@@ -221,6 +221,24 @@ test('T01 T02 a request has only an internal draft before confirmed payment', fu
         ->and(SaasPayment::count())->toBe(0);
 });
 
+test('an unavailable invoice reports its validation reason during approval', function (): void {
+    $fixture = requestFixture();
+    config(['central.billing.request_rule_code' => 'missing-rule']);
+    $service = app(SubscriptionRequestService::class);
+    $request = $service->create($fixture['owner'], subscriptionRequestInput($fixture));
+    $message = 'Une seule règle de facture applicable doit être sélectionnée côté serveur.';
+
+    expect($request->invoice)->toBeNull()->and($request->invoice_error)->toBe($message);
+    try {
+        $service->accept($fixture['actor'], $request, $request->managementState(), []);
+        $this->fail('L’approbation devait refuser une facture indisponible.');
+    } catch (ValidationException $exception) {
+        expect($exception->errors()['request'])->toContain($message);
+    }
+    expect($request->refresh()->invoice)->toBeNull()
+        ->and($request->subscription->status)->toBe(StatusEnum::SCHEDULED);
+});
+
 test('missing fiscal configuration preserves the request and a retry issues only one invoice', function (): void {
     $f = requestFixture();
     $issuer = config('central.billing.issuer');

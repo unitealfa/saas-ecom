@@ -16,6 +16,6 @@ final class TeamInvitationPolicy
     }
     public function resend(User $actor, TeamInvitation $invite): bool
     {
-        return TenantAccess::allows($actor, 'shop.team.invitations.resend') && $invite->accepted_at === null && $invite->revoked_at === null;
+        return TenantAccess::allows($actor, 'shop.team.invitations.resend') && $invite->accepted_at === null && $invite->revoked_at === null && $invite->quota_disabled_at === null;
     }
 }

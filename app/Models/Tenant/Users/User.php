@@ -69,6 +69,9 @@ class User extends Authenticatable implements PasskeyUser
     /** Only direct, unexpired, active grants authorize actions after this shop was converted. */
     public function hasPermissionTo(mixed $permission, ?string $guardName = null): bool
     {
+        if ($this->quota_disabled_at !== null) {
+            return false;
+        }
         if (! TenantAuthorizationMode::individualOnly()) {
             return $this->legacyHasPermissionTo($permission, $guardName);
         }
@@ -123,6 +126,7 @@ class User extends Authenticatable implements PasskeyUser
             'email_verified_at' => 'immutable_datetime',
             'joined_at' => 'immutable_datetime',
             'last_login_at' => 'immutable_datetime',
+            'quota_disabled_at' => 'immutable_datetime',
         ];
     }
 
