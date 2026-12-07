@@ -12,7 +12,9 @@
                     <flux:table.row :key="$product->uuid">
                         <flux:table.cell variant="strong">{{ $product->name }}</flux:table.cell>
                         <flux:table.cell>{{ match($product->status) { \App\Enums\Tenant\Products\PublicationStatusEnum::DRAFT => 'Brouillon', \App\Enums\Tenant\Products\PublicationStatusEnum::PUBLISHED => 'Publié', \App\Enums\Tenant\Products\PublicationStatusEnum::ARCHIVED => 'Archivé' } }}</flux:table.cell>
-                        <flux:table.cell><flux:dropdown position="bottom" align="end"><flux:button variant="ghost" size="sm" icon="bars-3" aria-label="Actions" /><flux:menu><flux:menu.item :href="route('tenant.admin.products.edit', $product->uuid, false)">Modifier</flux:menu.item></flux:menu></flux:dropdown></flux:table.cell>
+                        <flux:table.cell><flux:dropdown position="bottom" align="end"><flux:button variant="ghost" size="sm" icon="bars-3" aria-label="Actions" /><flux:menu>@can('update', \App\Models\Tenant\Products\Product::class)<flux:menu.item :href="route('tenant.admin.products.edit', $product->uuid, false)">Modifier</flux:menu.item>@endcan
+                            @can('options', \App\Models\Tenant\Products\Product::class)<flux:menu.item :href="route('tenant.admin.products.options', $product->uuid, false)">Options et valeurs</flux:menu.item>@endcan
+                        </flux:menu></flux:dropdown></flux:table.cell>
                     </flux:table.row>
                 @empty
                     <flux:table.row><flux:table.cell colspan="3">Aucun produit trouvé.</flux:table.cell></flux:table.row>

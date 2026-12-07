@@ -115,6 +115,7 @@ test('verified owners enter their shop once through a browser-bound signed grant
     });
     $this->get($base.'/admin/products')->assertOk()->assertSee('Sac');
     $this->get($base.'/admin/products/'.$productUuid.'/edit')->assertOk()->assertSee('Modifier le produit');
+    $this->get($base.'/admin/products/'.$productUuid.'/options')->assertOk()->assertSee('Créer l’option et les variantes');
     $changes = ['name' => 'Sac modifié', 'slug' => 'sac', 'category_uuid' => $parentUuid,
         'sale_unit' => 'pièce', 'description' => 'Description', 'expected_state' => $productState];
     $this->put($base.'/admin/products/'.$productUuid, $changes)->assertRedirect();
@@ -156,6 +157,31 @@ test('verified owners enter their shop once through a browser-bound signed grant
             ->and((bool) Category::where('slug', 'chemises')->sole()->is_active)->toBeFalse()
             ->and(Category::where('slug', 'vetements')->sole()->parent_id)->toBeNull();
         $local = LocalUser::where('central_user_uuid', $owner->uuid)->sole();
+        $product = \App\Models\Tenant\Products\Product::sole();
+        $source = $product->variants()->sole();
+        $options = app(\App\Services\Tenant\Products\ProductOptions::class);
+        $payload = ['expected_state' => $options->state($product), 'name' => 'Taille', 'display_type' => 1,
+            'values' => [['name'=>'M', 'code'=>'m'], ['name'=>'L', 'code'=>'l']],
+            'variants' => [$source->uuid => [['sku'=>$source->sku, 'price'=>'120.00', 'cost'=>'50.00'], ['sku'=>'SAC-L','price'=>'130.00','cost'=>'60.00']]]];
+        expect(fn () => $options->add($local, $product->uuid, $payload))->toThrow(\Illuminate\Validation\ValidationException::class);
+        expect(DB::connection('tenant')->table('product_options')->where('product_id', $product->id)->count())->toBe(0);
+        $payload['variants'][$source->uuid][0]['sku'] = 'SAC-M';
+        $options->add($local, $product->uuid, $payload);
+        expect($product->variants()->where('is_active', true)->count())->toBe(2)
+            ->and($source->refresh()->is_active)->toBeFalse()
+            ->and(DB::connection('tenant')->table('variant_option_values')->where('product_id', $product->id)->count())->toBe(2);
+        expect(fn () => $options->add($local, $product->uuid, $payload))->toThrow(\Illuminate\Validation\ValidationException::class);
+        $next = ['expected_state' => $options->state($product), 'name' => 'Couleur', 'display_type' => 2,
+            'values' => [['name'=>'Rouge', 'code'=>'red', 'color'=>'#FF0000'], ['name'=>'Bleu', 'code'=>'blue', 'color'=>'#0000FF']], 'variants' => []];
+        foreach ($product->variants()->where('is_active', true)->get() as $variant) {
+            $next['variants'][$variant->uuid] = [
+                ['sku'=>$variant->sku.'-RED', 'price'=>'140.00', 'cost'=>'65.00'],
+                ['sku'=>$variant->sku.'-BLUE', 'price'=>'150.00', 'cost'=>'70.00'],
+            ];
+        }
+        $options->add($local, $product->uuid, $next);
+        expect($product->variants()->where('is_active', true)->count())->toBe(4)
+            ->and(DB::connection('tenant')->table('variant_option_values')->where('product_id', $product->id)->count())->toBe(10);
         expect(TenantAuthorizationMode::individualOnly())->toBeTrue()
             ->and($local->can('shop.roles.view'))->toBeTrue()
             ->and($local->can('shop.permissions.view'))->toBeTrue()

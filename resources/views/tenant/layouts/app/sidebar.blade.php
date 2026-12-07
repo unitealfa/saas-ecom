@@ -45,7 +45,7 @@
                 @can('viewAny', \App\Models\Tenant\Catalog\Category::class)
                     <flux:sidebar.item icon="squares-2x2" :href="route('tenant.admin.categories.index', absolute: false)" :current="request()->routeIs('tenant.admin.categories.*')">Catégories</flux:sidebar.item>
                 @endcan
-                @can('update', \App\Models\Tenant\Products\Product::class)
+                @can('viewAny', \App\Models\Tenant\Products\Product::class)
                     <flux:sidebar.item icon="cube" :href="route('tenant.admin.products.index', absolute: false)" :current="request()->routeIs('tenant.admin.products.*')">Produits</flux:sidebar.item>
                 @elsecan('create', \App\Models\Tenant\Products\Product::class)
                     <flux:sidebar.item icon="cube" :href="route('tenant.admin.products.create', absolute: false)" :current="request()->routeIs('tenant.admin.products.*')">Créer un produit</flux:sidebar.item>

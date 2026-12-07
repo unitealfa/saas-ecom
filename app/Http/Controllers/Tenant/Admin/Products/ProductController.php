@@ -35,7 +35,7 @@ final class ProductController extends Controller
 
     public function index(Request $request): View
     {
-        Gate::forUser($request->user('tenant'))->authorize('update', Product::class);
+        Gate::forUser($request->user('tenant'))->authorize('viewAny', Product::class);
         $products = Product::orderByDesc('id')->paginate(20);
 
         return view('tenant.pages.admin.products.index', compact('products'));

@@ -14,7 +14,28 @@ class ProductVariant extends Model
 
     public static function standardCombinationSignature(): string
     {
-        return hash('sha256', '{"version":1,"options":[]}');
+        return self::combinationSignature([]);
+    }
+
+    /** @param array<string, string> $optionValues Axis UUID => value UUID. */
+    public static function combinationSignature(array $optionValues): string
+    {
+        $normalized = [];
+        foreach ($optionValues as $axis => $value) {
+            $axis = strtolower($axis);
+            $value = strtolower($value);
+            if (! \Illuminate\Support\Str::isUuid($axis) || ! \Illuminate\Support\Str::isUuid($value) || isset($normalized[$axis])) {
+                throw new \InvalidArgumentException('Invalid option combination.');
+            }
+            $normalized[$axis] = $value;
+        }
+        ksort($normalized, SORT_STRING);
+        $options = [];
+        foreach ($normalized as $axis => $value) {
+            $options[] = [$axis, $value];
+        }
+
+        return hash('sha256', json_encode(['version' => 1, 'options' => $options], JSON_THROW_ON_ERROR));
     }
 
     /** @return BelongsTo<Product, $this> */
