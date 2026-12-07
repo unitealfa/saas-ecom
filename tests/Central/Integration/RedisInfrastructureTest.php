@@ -1,13 +1,24 @@
 <?php
 
+use App\Enums\Central\Users\StatusEnum;
 use App\Jobs\Central\ProvisionTenantDatabase;
 use App\Jobs\Central\SendSaasDocumentJob;
+use App\Models\Central\Permissions\Permission;
+use App\Models\Central\Roles\Role;
+use App\Models\User;
 use App\Services\Central\Console\OwnedScheduleMutex;
 use App\Services\ReferenceCacheGeneration;
-use Illuminate\Support\Facades\DB;
+use Database\Seeders\Central\AuthorizationSeeder;
+use Illuminate\Cache\RateLimiter;
+use Illuminate\Console\Scheduling\Event;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
+use Laravel\Horizon\Horizon;
+use Spatie\Permission\Exceptions\PermissionDoesNotExist;
+use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
 pest()->extend(TestCase::class);
@@ -32,7 +43,7 @@ test('Redis holds delayed work and a previously expired scheduler owner cannot r
         ->and($redis->zcard('queues:saas-documents:delayed'))->toBe(1);
 
     $mutex = app(OwnedScheduleMutex::class)->useStore('redis-locks');
-    $event = new \Illuminate\Console\Scheduling\Event($mutex, 'test:event');
+    $event = new Event($mutex, 'test:event');
     $store = Cache::store('redis-locks');
     expect($mutex->create($event))->toBeTrue();
     $store->lock($event->mutexName())->forceRelease();
@@ -147,21 +158,21 @@ test('Redis cleanup resumes successive scan pages and keeps active entries', fun
 
 test('Horizon is restricted to a verified central root even in local mode', function (): void {
     $this->artisan('migrate', ['--no-interaction' => true])->assertSuccessful();
-    $this->seed(\Database\Seeders\Central\AuthorizationSeeder::class);
+    $this->seed(AuthorizationSeeder::class);
     $this->app->instance('env', 'local');
     config(['queue.default' => 'redis']);
-    $request = \Illuminate\Http\Request::create(route('horizon.index'));
-    $user = \App\Models\User::factory()->create(['status' => \App\Enums\Central\Users\StatusEnum::ACTIVE]);
+    $request = Request::create(route('horizon.index'));
+    $user = User::factory()->create(['status' => StatusEnum::ACTIVE]);
     $request->setUserResolver(fn () => $user);
-    expect(\Laravel\Horizon\Horizon::check($request))->toBeFalse();
-    $user->assignRole(\App\Models\Central\Roles\Role::findByName('root', 'central'));
-    expect(\Laravel\Horizon\Horizon::check($request))->toBeTrue();
+    expect(Horizon::check($request))->toBeFalse();
+    $user->assignRole(Role::findByName('root', 'central'));
+    expect(Horizon::check($request))->toBeTrue();
 });
 
 test('Redis rate limiting keeps its counters in a separate store', function (): void {
     $this->useIsolatedRedis();
     $cache = Cache::store('redis');
-    $limiter = new \Illuminate\Cache\RateLimiter(Cache::store('redis-limiter'));
+    $limiter = new RateLimiter(Cache::store('redis-limiter'));
     $key = 'verification-test';
 
     $cache->put($key, 'application value', 60);
@@ -173,31 +184,31 @@ test('Redis rate limiting keeps its counters in a separate store', function (): 
 test('a permission object restored from an old cache cannot replace the current database identity', function (): void {
     $this->useIsolatedRedis();
     $this->artisan('migrate', ['--no-interaction' => true])->assertSuccessful();
-    $this->seed(\Database\Seeders\Central\AuthorizationSeeder::class);
+    $this->seed(AuthorizationSeeder::class);
     config(['permission.cache.store' => 'redis-permissions']);
-    $permission = \App\Models\Central\Permissions\Permission::where('name', 'saas.permissions.view')->firstOrFail();
+    $permission = Permission::where('name', 'saas.permissions.view')->firstOrFail();
     $stale = clone $permission;
     $stale->name = 'permission-before-restore';
 
-    $actor = \App\Models\User::factory()->create();
+    $actor = User::factory()->create();
     expect(fn () => $actor->filterPermission($stale, 'central'))
-        ->toThrow(\Spatie\Permission\Exceptions\PermissionDoesNotExist::class);
+        ->toThrow(PermissionDoesNotExist::class);
 });
 
 test('restored Redis permissions cannot restore a revoked central grant', function (): void {
     $this->useIsolatedRedis();
     $this->artisan('migrate', ['--no-interaction' => true])->assertSuccessful();
-    $this->seed(\Database\Seeders\Central\AuthorizationSeeder::class);
+    $this->seed(AuthorizationSeeder::class);
     config(['permission.cache.store' => 'redis-permissions']);
-    $registrar = app(\Spatie\Permission\PermissionRegistrar::class);
+    $registrar = app(PermissionRegistrar::class);
     $registrar->initializeCache();
-    $actor = \App\Models\User::factory()->create(['status' => \App\Enums\Central\Users\StatusEnum::ACTIVE]);
-    $role = \App\Models\Central\Roles\Role::createWithPermissions('redis-'.bin2hex(random_bytes(5)), ['saas.permissions.view' => 7]);
+    $actor = User::factory()->create(['status' => StatusEnum::ACTIVE]);
+    $role = Role::createWithPermissions('redis-'.bin2hex(random_bytes(5)), ['saas.permissions.view' => 7]);
     $actor->assignRole($role);
     expect($actor->checkPermissionTo('saas.permissions.view', 'central'))->toBeTrue();
     $cache = $registrar->getCacheRepository();
     $saved = $cache->get($registrar->cacheKey);
-    $permission = \App\Models\Central\Permissions\Permission::where('name', 'saas.permissions.view')->firstOrFail();
+    $permission = Permission::where('name', 'saas.permissions.view')->firstOrFail();
     DB::table('model_has_permissions')->where('model_type', $actor->getMorphClass())
         ->where('model_id', $actor->getKey())->where('permission_id', $permission->getKey())->delete();
     $cache->put($registrar->cacheKey, $saved, now()->addDay());

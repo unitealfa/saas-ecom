@@ -3,6 +3,7 @@
 use App\Enums\Central\Tenants\StatusEnum as ShopStatus;
 use App\Enums\Central\Users\StatusEnum;
 use App\Enums\VerificationStatusEnum;
+use App\Models\Central\Audit\Activity;
 use App\Models\Central\Features\Feature;
 use App\Models\Central\Plans\PlanFeature;
 use App\Models\Central\Subscriptions\Subscription;
@@ -52,7 +53,7 @@ it('preserves selections across stale forms and applies a product choice in its 
         $version = $flow->page($owner)['version'];
         // Fail after the tenant write and before the central transaction commits.
         $interrupt = true;
-        \App\Models\Central\Audit\Activity::creating(function ($activity) use (&$interrupt) {
+        Activity::creating(function ($activity) use (&$interrupt) {
             if ($interrupt && $activity->event === 'merchant_quota_choices_applied') {
                 throw new RuntimeException('interrupted finalization');
             }

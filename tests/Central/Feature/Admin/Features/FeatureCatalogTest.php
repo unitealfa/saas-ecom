@@ -15,6 +15,7 @@ use App\Services\Central\Plans\FeatureCatalogService;
 use App\Services\Central\Plans\FreePlanCatalog;
 use Database\Seeders\Central\AuthorizationSeeder;
 use Database\Seeders\Central\FeaturePermissionSeeder;
+use Database\Seeders\Central\FreePlanSeeder;
 use Illuminate\Database\Eloquent\MassAssignmentException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
@@ -163,7 +164,7 @@ test('the shops foundation cannot be created renamed disabled reinterpreted or a
     $admin = commercialFeatureAdmin();
     $this->actingAs($admin, 'central')->post(route('central.features.store'), commercialFeaturePayload(null, ['code' => 'shops']))
         ->assertSessionHasErrors('code');
-    $this->seed(\Database\Seeders\Central\FreePlanSeeder::class);
+    $this->seed(FreePlanSeeder::class);
     $plan = app(FreePlanCatalog::class)->current();
     $shops = Feature::where('code', Feature::SHOPS_CODE)->firstOrFail();
     $this->patch(route('central.features.activate', $shops), ['expected_state' => $shops->managementState(), 'is_active' => false])->assertForbidden();
@@ -183,7 +184,7 @@ test('initializing the free catalogue preserves mass assignment protection on ot
         $status = (new User(['status' => StatusEnum::SUSPENDED]))->status;
     });
 
-    app(\Database\Seeders\Central\FreePlanSeeder::class)->run();
+    app(FreePlanSeeder::class)->run();
     $plan = app(FreePlanCatalog::class)->current();
 
     expect($status)->toBe(StatusEnum::ACTIVE);
@@ -195,7 +196,7 @@ test('the free catalogue refuses an existing inactive or incompatible shops defi
     $feature = Feature::factory()->create(['code' => Feature::SHOPS_CODE, ...$attributes]);
     $before = $feature->only(['is_active', 'value_type', 'quota_scope', 'period']);
 
-    expect(fn () => $this->seed(\Database\Seeders\Central\FreePlanSeeder::class))
+    expect(fn () => $this->seed(FreePlanSeeder::class))
         ->toThrow(LogicException::class, 'The shops feature must be an active owner quota.');
 
     expect($feature->refresh()->only(array_keys($before)))->toBe($before);

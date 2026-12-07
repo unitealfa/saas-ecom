@@ -24,6 +24,13 @@ final class TeamInvitation extends Model
             'revoked_at' => 'immutable_datetime'];
     }
 
-    public function initialRole(): BelongsTo { return $this->belongsTo(Role::class, 'initial_role_id'); }
-    public function inviter(): BelongsTo { return $this->belongsTo(User::class, 'invited_by_id'); }
+    public function initialRole(): BelongsTo
+    {
+        return $this->belongsTo(Role::class, 'initial_role_id');
+    }
+
+    public function inviter(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'invited_by_id');
+    }
 }

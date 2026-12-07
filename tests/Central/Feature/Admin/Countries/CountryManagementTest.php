@@ -8,8 +8,9 @@ use Database\Seeders\Central\CountrySeeder;
 use Database\Seeders\Central\FreePlanSeeder;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Support\Facades\Notification;
+use Tests\Support\CommittedAccountMail;
 
-pest()->use(\Tests\Support\CommittedAccountMail::class);
+pest()->use(CommittedAccountMail::class);
 
 beforeEach(function (): void {
     $this->seed([CountrySeeder::class, AuthorizationSeeder::class]);

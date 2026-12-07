@@ -7,6 +7,7 @@ use App\Models\Central\Users\User;
 use App\Services\Central\Roles\CentralRoleCatalog;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Gate;
 
 class PermissionCatalogService
@@ -37,8 +38,8 @@ class PermissionCatalogService
             ->all();
     }
 
-    /** @return \Illuminate\Database\Eloquent\Collection<int, Permission> */
-    public function suggestions(User $actor, ?string $search = null): \Illuminate\Database\Eloquent\Collection
+    /** @return Collection<int, Permission> */
+    public function suggestions(User $actor, ?string $search = null): Collection
     {
         Gate::forUser($actor)->authorize('viewAny', Permission::class);
         $search = trim((string) $search);

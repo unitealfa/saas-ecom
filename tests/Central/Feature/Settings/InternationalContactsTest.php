@@ -13,21 +13,23 @@ use Database\Seeders\Central\CountrySeeder;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Events\CallQueuedListener;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
+use Tests\Support\CommittedAccountMail;
 
-pest()->use(\Tests\Support\CommittedAccountMail::class);
+pest()->use(CommittedAccountMail::class);
 
 beforeEach(function (): void {
     $this->seed([CountrySeeder::class, AuthorizationSeeder::class]);
     Notification::fake();
     $queue = Queue::fake();
     if ($this->requiresCommittedAccountMail()) {
-        $queue->except([\Illuminate\Events\CallQueuedListener::class]);
+        $queue->except([CallQueuedListener::class]);
     }
     $this->admin = User::factory()->create();
     $this->admin->assignRole(Role::findByName('root', 'central'));

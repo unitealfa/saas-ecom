@@ -12,6 +12,7 @@ final class ChangeUserPermissionRequest extends FormRequest
         return Gate::forUser($this->user('tenant'))->allows(
             $this->input('action') === 'renew' ? 'renewPermission' : 'managePermissions', $this->route('member'));
     }
+
     public function rules(): array
     {
         return [

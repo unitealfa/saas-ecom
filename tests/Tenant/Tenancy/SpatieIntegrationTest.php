@@ -12,6 +12,7 @@ use App\Models\Tenant\Roles\Role as TenantRole;
 use App\Models\Tenant\Users\User as ShopUser;
 use App\Models\User;
 use App\Services\Central\Authorization\AuthorizationMutation;
+use App\Services\Tenant\Authorization\TenantAuthorizationMode;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Spatie\Activitylog\Support\CauserResolver;
@@ -148,7 +149,7 @@ test('Spatie caches permissions and records activity in the correct MySQL databa
         expect($user->getAttribute('membership_status'))->toBe(MembershipStatusEnum::ACTIVE);
         expect($user->roles()->count())->toBe(1);
         expect($role->permissions()->count())->toBe(1);
-        expect(\App\Services\Tenant\Authorization\TenantAuthorizationMode::individualOnly())->toBeTrue();
+        expect(TenantAuthorizationMode::individualOnly())->toBeTrue();
         expect($user->permissions()->where('permissions.id', $permission->id)->exists())->toBeTrue();
         expect($user->hasPermissionTo('products.manage'))->toBeTrue();
         expect($user->can('products.manage'))->toBeTrue();

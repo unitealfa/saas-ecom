@@ -2,10 +2,11 @@
 
 require_once dirname(__DIR__, 4).'/Support/ManualBillingFixtures.php';
 
+use App\Models\Central\Billing\SaasDocumentDelivery;
 use App\Models\Central\Billing\SaasInvoice;
 use App\Models\Central\Deployments\TenantSchemaDeployment;
-use App\Models\Central\Roles\Role;
 use App\Models\Central\Permissions\Permission;
+use App\Models\Central\Roles\Role;
 use App\Models\Central\Tenants\Tenant;
 use App\Models\User;
 use App\Services\Central\Billing\SaasInvoicePdfService;
@@ -81,7 +82,7 @@ test('operations list exposes only safe summaries of recorded deployments and de
         });
     });
     $fixture = manualPaymentFixture();
-    $delivery = \App\Models\Central\Billing\SaasDocumentDelivery::where('document_id', $fixture['invoice']->id)->sole();
+    $delivery = SaasDocumentDelivery::where('document_id', $fixture['invoice']->id)->sole();
 
     $this->actingAs($viewer, 'central')->get(route('central.operations.index'))
         ->assertOk()->assertSee($deployment->uuid)->assertSee($tenant->uuid)->assertSee($delivery->uuid)

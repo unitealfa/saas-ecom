@@ -16,6 +16,7 @@ use Database\Seeders\Central\CountrySeeder;
 use Database\Seeders\Central\FreePlanSeeder;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\Notifications\VerifyEmail;
+use Illuminate\Events\CallQueuedListener;
 use Illuminate\Mail\Transport\ArrayTransport;
 use Illuminate\Notifications\ChannelManager;
 use Illuminate\Support\Facades\DB;
@@ -28,8 +29,9 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mailer\Transport\TransportInterface;
+use Tests\Support\CommittedAccountMail;
 
-pest()->use(\Tests\Support\CommittedAccountMail::class);
+pest()->use(CommittedAccountMail::class);
 
 beforeEach(function (): void {
     $this->seed(AuthorizationSeeder::class);
@@ -38,7 +40,7 @@ beforeEach(function (): void {
     Notification::fake();
     $queue = Queue::fake();
     if ($this->requiresCommittedAccountMail()) {
-        $queue->except([\Illuminate\Events\CallQueuedListener::class]);
+        $queue->except([CallQueuedListener::class]);
     }
 });
 

@@ -2,11 +2,11 @@
 
 namespace App\Services\Tenant\Auth;
 
-use App\Models\Tenant\Users\User;
 use App\Events\Tenant\Auth\EmployeePasswordResetRequested;
+use App\Models\Tenant\Users\User;
 use App\Services\AccountMailEvents;
-use App\Services\Tenant\Users\TenantInvitationUrl;
 use App\Services\Tenant\Authorization\TenantAccess;
+use App\Services\Tenant\Users\TenantInvitationUrl;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
@@ -59,6 +59,7 @@ final class PasswordResetService
                     ->log('Mot de passe local réinitialisé');
             }, 3);
         });
+
         return $result === Password::PASSWORD_RESET;
     }
 }

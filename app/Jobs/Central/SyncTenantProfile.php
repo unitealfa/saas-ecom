@@ -33,5 +33,4 @@ class SyncTenantProfile implements ShouldQueue
             $profiles->sync($tenant);
         }
     }
-
 }

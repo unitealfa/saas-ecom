@@ -1,11 +1,11 @@
 <?php
 
-use App\Models\Central\Roles\Role;
 use App\Models\Central\Audit\Activity;
+use App\Models\Central\Roles\Role;
 use App\Models\User;
 use Database\Seeders\Central\AuthorizationSeeder;
-use Illuminate\Support\Str;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 function activityActor(array $permissions): User
 {

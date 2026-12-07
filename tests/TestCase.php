@@ -5,7 +5,9 @@ namespace Tests;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Testing\RefreshDatabaseState;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Support\Facades\Redis;
 use Laravel\Fortify\Features;
+use Laravel\Horizon\Horizon;
 use LogicException;
 use PDO;
 
@@ -32,9 +34,9 @@ abstract class TestCase extends BaseTestCase
             ]]);
         }
         config(['horizon.prefix' => $prefix.'horizon:']);
-        \Laravel\Horizon\Horizon::use('horizon_meta');
+        Horizon::use('horizon_meta');
         app()->forgetInstance('redis');
-        \Illuminate\Support\Facades\Redis::clearResolvedInstance('redis');
+        Redis::clearResolvedInstance('redis');
     }
 
     public function createApplication(): Application

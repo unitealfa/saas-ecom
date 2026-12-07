@@ -1,8 +1,8 @@
 <?php
 
+use App\Http\Controllers\Central\Admin\Plans\FreePlanTeamQuotaController;
 use App\Http\Controllers\Central\Admin\Plans\PlanController;
 use App\Http\Controllers\Central\Admin\Plans\PlanPageController;
-use App\Http\Controllers\Central\Admin\Plans\FreePlanTeamQuotaController;
 use Illuminate\Support\Facades\Route;
 
 Route::controller(PlanController::class)->prefix('plans')->name('plans.')->group(function (): void {

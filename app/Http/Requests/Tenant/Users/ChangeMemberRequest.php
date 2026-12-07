@@ -11,6 +11,7 @@ final class ChangeMemberRequest extends FormRequest
     {
         return Gate::forUser($this->user('tenant'))->allows('manageMembership', $this->route('member'));
     }
+
     public function rules(): array
     {
         return [

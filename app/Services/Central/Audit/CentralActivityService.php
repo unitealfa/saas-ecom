@@ -4,22 +4,23 @@ namespace App\Services\Central\Audit;
 
 use App\Models\Central\Audit\Activity;
 use App\Models\Central\Users\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Pagination\LengthAwarePaginator;
-use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\DB;
-use Symfony\Component\HttpFoundation\StreamedResponse;
+use Illuminate\Support\Facades\Gate;
 use RuntimeException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class CentralActivityService
 {
     private const string CSV_DELIMITER = ';';
 
     /** @param array<string, mixed> $filters
-     *  @return LengthAwarePaginator<int, Activity>
+     * @return LengthAwarePaginator<int, Activity>
      */
     public function search(User $actor, array $filters): LengthAwarePaginator
     {
@@ -91,7 +92,7 @@ class CentralActivityService
     }
 
     /** @param array<string, mixed> $filters
-     *  @return Builder<Activity>
+     * @return Builder<Activity>
      */
     private function query(array $filters): Builder
     {
@@ -107,7 +108,7 @@ class CentralActivityService
             $query->where('activity_log.created_at', '>=', $filters['from'].' 00:00:00');
         }
         if (! empty($filters['to'])) {
-            $query->where('activity_log.created_at', '<', \Carbon\CarbonImmutable::parse($filters['to'], 'UTC')->addDay()->startOfDay());
+            $query->where('activity_log.created_at', '<', CarbonImmutable::parse($filters['to'], 'UTC')->addDay()->startOfDay());
         }
         if (! empty($filters['actor_uuid'])) {
             $query->where('activity_actor.uuid', $filters['actor_uuid']);

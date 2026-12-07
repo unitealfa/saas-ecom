@@ -40,6 +40,4 @@ final class FreePlanTeamQuotaController extends Controller
             ? to_route('central.plan-pages.show', $plan)
             : to_route('dashboard'))->with('status', $message);
     }
-
-
 }

@@ -3,9 +3,9 @@
 namespace App\Services\Tenant\Users;
 
 use App\Models\Tenant\Roles\Role;
+use App\Models\Tenant\Shop\Shop;
 use App\Models\Tenant\Users\User;
 use Illuminate\Support\Facades\DB;
-use App\Models\Tenant\Shop\Shop;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
@@ -16,6 +16,7 @@ final class UserRoleService
         $roles = $member->roles()->orderBy('roles.id')->get()->map(fn ($role): array => [
             $role->uuid, $role->pivot->assigned_at?->toDateTimeString(),
         ])->all();
+
         return hash('sha256', json_encode($roles, JSON_THROW_ON_ERROR));
     }
 
@@ -38,7 +39,9 @@ final class UserRoleService
                 $member->assignRole($role); // creates ONLY missing direct grants for a NEW role assignment.
             } elseif ($action === 'remove') {
                 $member->removeRole($role); // individual direct grants deliberately remain unchanged.
-            } else { abort(422); }
+            } else {
+                abort(422);
+            }
             activity()->causedBy($actor)->performedOn($member)->event('tenant_member_role_'.$action)
                 ->withProperties(['role_uuid' => $role->uuid])->log('Profil local attribué ou retiré');
         }, 3);

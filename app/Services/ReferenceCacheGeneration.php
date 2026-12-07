@@ -86,7 +86,7 @@ final class ReferenceCacheGeneration
     }
 
     /** @template T of array
-     * @param Closure(): T $read
+     * @param  Closure(): T  $read
      * @return T
      */
     public function rememberRedis(string $identity, string $key, int $ttl, Closure $read): array
@@ -311,29 +311,30 @@ final class ReferenceCacheGeneration
         if (function_exists('app') && app()->bound('config') && config('central.reference_cache.backend') === 'redis') {
             $pruneIdentity = hash('sha256', 'aydra-reference-prune');
             $count += (int) $this->locked($pruneIdentity, function () use ($dryRun, $pruneIdentity): int {
-                    $count = 0;
-                    $checkpoint = $this->directory.'/.prune.cursor';
-                    if (is_link($checkpoint)) {
-                        return 0;
+                $count = 0;
+                $checkpoint = $this->directory.'/.prune.cursor';
+                if (is_link($checkpoint)) {
+                    return 0;
+                }
+                $last = is_file($checkpoint) ? trim((string) file_get_contents($checkpoint)) : '';
+                $identities = [];
+                foreach (glob($this->directory.'/*.json') ?: [] as $metadata) {
+                    $identity = pathinfo($metadata, PATHINFO_FILENAME);
+                    if ($identity !== $pruneIdentity && preg_match('/\A[a-f0-9]{64}\z/D', $identity)) {
+                        $identities[] = $identity;
                     }
-                    $last = is_file($checkpoint) ? trim((string) file_get_contents($checkpoint)) : '';
-                    $identities = [];
-                    foreach (glob($this->directory.'/*.json') ?: [] as $metadata) {
-                        $identity = pathinfo($metadata, PATHINFO_FILENAME);
-                        if ($identity !== $pruneIdentity && preg_match('/\A[a-f0-9]{64}\z/D', $identity)) {
-                            $identities[] = $identity;
-                        }
+                }
+                sort($identities, SORT_STRING);
+                $after = array_values(array_filter($identities, static fn (string $id): bool => strcmp($id, $last) > 0));
+                $before = array_values(array_filter($identities, static fn (string $id): bool => strcmp($id, $last) <= 0));
+                foreach (array_slice([...$after, ...$before], 0, 100) as $identity) {
+                    $count += $this->pruneRedisScope($identity, $dryRun);
+                    if (! $dryRun) {
+                        $this->replace($checkpoint, $identity);
                     }
-                    sort($identities, SORT_STRING);
-                    $after = array_values(array_filter($identities, static fn (string $id): bool => strcmp($id, $last) > 0));
-                    $before = array_values(array_filter($identities, static fn (string $id): bool => strcmp($id, $last) <= 0));
-                    foreach (array_slice([...$after, ...$before], 0, 100) as $identity) {
-                        $count += $this->pruneRedisScope($identity, $dryRun);
-                        if (! $dryRun) {
-                            $this->replace($checkpoint, $identity);
-                        }
-                    }
-                    return $count;
+                }
+
+                return $count;
             });
         }
 

@@ -46,8 +46,12 @@ use App\Models\Central\Users\User as CentralUser;
 use App\Models\Examples\Test;
 use App\Models\Shared\Authorization\PermissionAssignment;
 use App\Models\Tenant\Audit\Activity as TenantActivity;
+use App\Models\Tenant\Catalog\Category;
+use App\Models\Tenant\Catalog\Tag;
 use App\Models\Tenant\Media\Media as TenantMedia;
 use App\Models\Tenant\Permissions\Permission as TenantPermission;
+use App\Models\Tenant\Products\Product;
+use App\Models\Tenant\Products\ProductVariant;
 use App\Models\Tenant\Roles\Role as TenantRole;
 use App\Models\Tenant\Shop\Shop;
 use App\Models\Tenant\Shop\ShopAddress;
@@ -80,17 +84,20 @@ use App\Policies\Central\SubscriptionRequestPolicy;
 use App\Policies\Central\TenantPolicy;
 use App\Policies\Central\TenantSchemaDeploymentPolicy;
 use App\Policies\Central\UserPolicy;
+use App\Policies\Tenant\CategoryPolicy;
 use App\Policies\Tenant\PermissionPolicy as TenantPermissionPolicy;
+use App\Policies\Tenant\ProductPolicy;
 use App\Policies\Tenant\RolePolicy as TenantRolePolicy;
 use App\Policies\Tenant\ShopAddressPolicy;
 use App\Policies\Tenant\ShopPolicy;
 use App\Policies\Tenant\ShopSocialLinkPolicy;
+use App\Policies\Tenant\TagPolicy;
 use App\Policies\Tenant\TeamInvitationPolicy as TenantTeamInvitationPolicy;
 use App\Policies\Tenant\UserPolicy as TenantUserPolicy;
-use App\Services\Central\Subscriptions\DefaultSubscription;
-use App\Services\Central\Tenants\TenantStatusService;
 use App\Services\Central\Authorization\CentralUserAccess;
 use App\Services\Central\Console\OwnedScheduleMutex;
+use App\Services\Central\Subscriptions\DefaultSubscription;
+use App\Services\Central\Tenants\TenantStatusService;
 use App\Services\ReferenceCacheMySqlConnection;
 use App\Services\SchemaBlueprint;
 use Carbon\CarbonImmutable;
@@ -112,9 +119,9 @@ class AppServiceProvider extends ServiceProvider
 {
     /** @var array<class-string, class-string> Modèle => policy. */
     private const array POLICIES = [
-        \App\Models\Tenant\Products\Product::class => \App\Policies\Tenant\ProductPolicy::class,
-        \App\Models\Tenant\Catalog\Category::class => \App\Policies\Tenant\CategoryPolicy::class,
-        \App\Models\Tenant\Catalog\Tag::class => \App\Policies\Tenant\TagPolicy::class,
+        Product::class => ProductPolicy::class,
+        Category::class => CategoryPolicy::class,
+        Tag::class => TagPolicy::class,
         DatabaseNotification::class => NotificationPolicy::class,
         Activity::class => ActivityPolicy::class,
         SaasCreditNote::class => SaasCreditNotePolicy::class,
@@ -199,10 +206,10 @@ class AppServiceProvider extends ServiceProvider
             'saas_sequence' => BillingSequence::class,
             'central_user' => User::class,
             'shop_user' => ShopUser::class,
-            'shop_category' => \App\Models\Tenant\Catalog\Category::class,
-            'shop_product' => \App\Models\Tenant\Products\Product::class,
-            'shop_product_variant' => \App\Models\Tenant\Products\ProductVariant::class,
-            'shop_tag' => \App\Models\Tenant\Catalog\Tag::class,
+            'shop_category' => Category::class,
+            'shop_product' => Product::class,
+            'shop_product_variant' => ProductVariant::class,
+            'shop_tag' => Tag::class,
             'shop' => Shop::class,
             'shop_address' => ShopAddress::class,
             'shop_social_link' => ShopSocialLink::class,

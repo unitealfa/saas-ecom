@@ -1,8 +1,10 @@
 <?php
 
+use App\Services\Central\Users\ContactMigrationAudit;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 
 return new class extends Migration
 {
@@ -11,7 +13,7 @@ return new class extends Migration
      */
     public function up(): void
     {
-        $report = app(\App\Services\Central\Users\ContactMigrationAudit::class)->inspect();
+        $report = app(ContactMigrationAudit::class)->inspect();
         if ($report['invalid'] !== [] || $report['duplicates'] !== []) {
             throw new RuntimeException('Corriger les conflits de coordonnées avant de créer leur registre.');
         }
@@ -43,7 +45,7 @@ return new class extends Migration
                             continue;
                         }
                         $connection->table('user_contacts')->insert([
-                            'uuid' => (string) \Illuminate\Support\Str::uuid(), 'user_id' => $user->id,
+                            'uuid' => (string) Str::uuid(), 'user_id' => $user->id,
                             'kind' => $kind, 'value' => $kind === 'email' ? strtolower(trim($user->$kind)) : $user->$kind,
                             'country_id' => $kind === 'phone' ? $user->phone_country_id : null,
                             'verified_at' => $user->{$kind.'_verified_at'}, 'is_primary' => true,

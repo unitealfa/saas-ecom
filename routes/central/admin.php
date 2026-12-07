@@ -1,7 +1,7 @@
 <?php
 
-use App\Http\Middleware\Central\Auth\EnsureActiveCentralAccount;
 use App\Http\Controllers\Central\Admin\Dashboard\DashboardController as AdminDashboardController;
+use App\Http\Middleware\Central\Auth\EnsureActiveCentralAccount;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth:central', 'verified', EnsureActiveCentralAccount::class])

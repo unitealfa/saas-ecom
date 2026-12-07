@@ -3,10 +3,10 @@
 namespace App\Services\Tenant\Users;
 
 use App\Models\Tenant\Permissions\Permission;
+use App\Models\Tenant\Shop\Shop;
 use App\Models\Tenant\Users\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
-use App\Models\Tenant\Shop\Shop;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
@@ -18,6 +18,7 @@ final class UserPermissionService
             $permission->uuid, $permission->pivot->assigned_at?->toDateTimeString(),
             $permission->pivot->expires_at?->toDateTimeString(),
         ])->all();
+
         return hash('sha256', json_encode($grants, JSON_THROW_ON_ERROR));
     }
 
@@ -53,7 +54,9 @@ final class UserPermissionService
                 $member->permissions()->updateExistingPivot($permission->id, [
                     'assigned_at' => $assignedAt, 'expires_at' => $assignedAt->addDays($days),
                 ]);
-            } else { abort(422); }
+            } else {
+                abort(422);
+            }
             $member->unsetRelation('permissions');
             activity()->causedBy($actor)->performedOn($member)->event('tenant_member_permission_'.$action)
                 ->withProperties(['permission' => $permission->name, 'days' => $action !== 'revoke' ? $days : null,

@@ -7,8 +7,8 @@ use App\Enums\Central\Deployments\StatusEnum as DeploymentStatus;
 use App\Enums\Central\Tenants\StatusEnum;
 use App\Enums\Central\Users\StatusEnum as UserStatus;
 use App\Enums\VerificationStatusEnum;
-use App\Models\Central\Deployments\TenantSchemaDeployment;
 use App\Models\Central\Audit\Activity;
+use App\Models\Central\Deployments\TenantSchemaDeployment;
 use App\Models\Central\Features\Feature;
 use App\Models\Central\Plans\PlanFeature;
 use App\Models\Central\Subscriptions\Subscription;
@@ -260,7 +260,6 @@ class TenantStatusService
                 $shop->activation_priority = $priorities[$shop->uuid];
                 $shop->save();
             }
-
 
             $this->audit($actor, $tenant, 'tenant_priorities_updated',
                 ['before' => $before, 'after' => $priorities, 'reason' => $reason],

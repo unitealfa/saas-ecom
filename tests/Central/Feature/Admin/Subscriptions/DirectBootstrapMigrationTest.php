@@ -34,6 +34,7 @@ test('fresh central schema creates separate subscriptions and installments witho
                 return true;
             }
         }
+
         return false;
     };
 

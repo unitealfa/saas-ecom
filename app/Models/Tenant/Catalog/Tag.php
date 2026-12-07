@@ -18,6 +18,6 @@ final class Tag extends Model
 
     protected static function booted(): void
     {
-        static::addGlobalScope('tag', fn (Builder $query) => $query->where('categories.record_type', 2));
+        self::addGlobalScope('tag', fn (Builder $query) => $query->where('categories.record_type', 2));
     }
 }

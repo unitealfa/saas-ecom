@@ -8,8 +8,10 @@ use App\Models\Tenant\Shop\Shop;
 use App\Models\Tenant\Users\User as ShopUser;
 use App\Models\User;
 use App\Services\Central\Tenants\TenantProvisioner;
+use App\Services\Central\Tenants\TenantSchemaVersions;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Database\QueryException;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -498,8 +500,8 @@ test('tenant and unknown hosts cannot use central login dashboard or Livewire en
     $this->seed([DatabaseSeeder::class, TenantTestSeeder::class]);
 
     $routes = app('router')->getRoutes();
-    expect($routes->match(\Illuminate\Http\Request::create('http://boutique1.aydra.localhost/login'))->getName())->toBe('tenant.login');
-    expect($routes->match(\Illuminate\Http\Request::create('http://boutique1.aydra.localhost/admin'))->getName())->toBe('tenant.dashboard');
+    expect($routes->match(Request::create('http://boutique1.aydra.localhost/login'))->getName())->toBe('tenant.login');
+    expect($routes->match(Request::create('http://boutique1.aydra.localhost/admin'))->getName())->toBe('tenant.dashboard');
     expect(Tenant::where('slug', 'boutique1')->sole()->status)->toBe(StatusEnum::PROVISIONING);
     $this->get('http://boutique1.aydra.localhost/login')->assertForbidden();
     $this->get('http://boutique1.aydra.localhost/admin')->assertForbidden();
@@ -603,8 +605,8 @@ test('tenant ownership and public identifiers cannot be changed', function (): v
 test('a failed migration remains failed and a retry installs the missing local tables', function (): void {
     $this->artisan('migrate', ['--no-interaction' => true])->assertSuccessful();
     $owner = User::factory()->create();
-    $versions = app(\App\Services\Central\Tenants\TenantSchemaVersions::class);
-    $this->partialMock(\App\Services\Central\Tenants\TenantSchemaVersions::class, function ($mock) use ($versions): void {
+    $versions = app(TenantSchemaVersions::class);
+    $this->partialMock(TenantSchemaVersions::class, function ($mock) use ($versions): void {
         $mock->shouldReceive('through')->once()->with($versions->latest())
             ->andReturn([base_path('tests/Fixtures/TenantMigrations/0000_01_01_000000_fail_tenant_migration.php')]);
     });
@@ -614,7 +616,7 @@ test('a failed migration remains failed and a retry installs the missing local t
     try {
         expect(fn () => $reservation->save())->toThrow(Exception::class);
     } finally {
-        app()->instance(\App\Services\Central\Tenants\TenantSchemaVersions::class, $versions);
+        app()->instance(TenantSchemaVersions::class, $versions);
     }
     $tenant = Tenant::firstOrFail();
     expect($tenant->status)->toBe(StatusEnum::PROVISIONING_FAILED);

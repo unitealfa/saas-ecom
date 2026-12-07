@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Central\Owner\Tenants;
 
 use App\DTOs\Tenant\Shop\ShopSettings;
+use App\Enums\Central\Tenants\StatusEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Central\Tenants\StoreOwnedTenantRequest;
 use App\Models\Central\Tenants\Tenant;
@@ -10,13 +11,12 @@ use App\Models\Central\Users\User;
 use App\Services\Central\Tenants\TenantCreator;
 use App\Services\Central\Tenants\TenantProvisioningRetry;
 use App\Services\Central\Tenants\TenantStatusService;
-use App\Enums\Central\Tenants\StatusEnum;
-use Illuminate\Validation\Rule;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class TenantController extends Controller
 {

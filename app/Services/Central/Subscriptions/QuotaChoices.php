@@ -27,6 +27,7 @@ final class QuotaChoices
             if ($existing->target_plan_id != $targetPlanId || $existing->target_subscription_id != $target?->id) {
                 throw ValidationException::withMessages(['subscription' => 'Terminez d’abord le choix des quotas en cours.']);
             }
+
             return true;
         }
         $shops = [];
@@ -40,6 +41,7 @@ final class QuotaChoices
                         'stage' => 'shops', 'selections' => '{}', 'version' => random_int(1, 1000000000),
                         'created_at' => now(), 'updated_at' => now(),
                     ]);
+
                     return true;
                 }
                 if ($stage === 'shops') {
@@ -47,6 +49,7 @@ final class QuotaChoices
                 }
             }
         }
+
         return false;
     }
 
@@ -56,6 +59,7 @@ final class QuotaChoices
             $pending = $this->pending($owner);
             $saved = json_decode($pending->selections, true, flags: JSON_THROW_ON_ERROR);
             $groups = $pending->stage === 'confirm' ? [] : $this->groups($owner, $pending, $saved, $pending->stage);
+
             return ['stage' => $pending->stage, 'version' => $pending->version, 'groups' => $groups];
         });
     }
@@ -84,6 +88,7 @@ final class QuotaChoices
                             'stage' => 'shops', 'version' => random_int(1, 1000000000),
                             'selections' => '{}', 'created_at' => now(), 'updated_at' => now(),
                         ]);
+
                         return;
                     }
                     if ($stage === 'shops') {
@@ -161,6 +166,7 @@ final class QuotaChoices
         $row = DB::table('merchant_quota_choices')->where('user_id', $owner->id)->lockForUpdate()->first();
         abort_unless($row, 404);
         abort_if($version !== null && $version !== (int) $row->version, 409);
+
         return $row;
     }
 
@@ -173,6 +179,7 @@ final class QuotaChoices
             $snapshot[$key] = [$group['limit'], $enabled];
         }
         ksort($snapshot);
+
         return hash('sha256', json_encode($snapshot, JSON_THROW_ON_ERROR));
     }
 
@@ -183,13 +190,14 @@ final class QuotaChoices
         }
         foreach ($groups as $key => $group) {
             $keep = $choices[$key] ?? [];
-            if (!is_array($keep) || !array_is_list($keep) || count(array_filter($keep, 'is_string')) !== count($keep)
+            if (! is_array($keep) || ! array_is_list($keep) || count(array_filter($keep, 'is_string')) !== count($keep)
                 || array_diff($keep, array_keys($group['items'])) || count(array_unique($keep)) !== count($keep)
                 || ($group['limit'] !== null && count($keep) > $group['limit'])) {
                 throw ValidationException::withMessages(['choices' => 'Sélection invalide ou supérieure à la limite.']);
             }
             $choices[$key] = $keep;
         }
+
         return $choices;
     }
 }

@@ -221,7 +221,6 @@ test('a paid scheduled period notifies its actual activation only once', functio
         fn ($notice) => $notice->event === SubscriptionWorkflowNotifier::ACTIVATED)->count())->toBe(1);
 });
 
-
 test('an initial bank proof and its replay notify each party once per actual transition', function (): void {
     Notification::fake();
     $f = administrationRequestFixture();

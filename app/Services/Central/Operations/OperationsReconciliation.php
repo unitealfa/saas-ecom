@@ -61,6 +61,7 @@ class OperationsReconciliation
                         }
                         activity('central')->causedBy($actor)->performedOn($locked)->event('operations_subscription_reconciled')
                             ->withProperties(['subscription_uuid' => $current->uuid])->log('Réconciliation des abonnements et quotas.');
+
                         return true;
                     });
                 if ($changed) {

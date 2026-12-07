@@ -2,8 +2,8 @@
 
 namespace Tests\Support;
 
-use PHPUnit\Metadata\Api\Groups;
 use Illuminate\Database\DatabaseTransactionsManager;
+use PHPUnit\Metadata\Api\Groups;
 
 trait CommittedAccountMail
 {

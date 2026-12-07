@@ -7,7 +7,11 @@ use Illuminate\Validation\Rules\Password;
 
 final class AcceptTeamInvitationRequest extends FormRequest
 {
-    public function authorize(): bool { return tenancy()->initialized; }
+    public function authorize(): bool
+    {
+        return tenancy()->initialized;
+    }
+
     public function rules(): array
     {
         return [

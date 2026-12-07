@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Services\Central\Subscriptions\QuotaService;
 use App\Services\Central\Tenants\TenantProfileProjection;
 use Database\Seeders\Central\AuthorizationSeeder;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -54,7 +55,7 @@ test('reconciliation returns to central context when a shop profile is missing',
         expect(tenancy()->initialized)->toBeFalse()->and(DB::getDefaultConnection())->toBe('mysql')
             ->and($shop->fresh()->status)->toBe(StatusEnum::INACTIVE);
         $this->actingAs($actor, 'central')->get(route('central.quotas.show', $owner))->assertOk();
-        expect(fn () => app(TenantProfileProjection::class)->sync($shop))->toThrow(\Illuminate\Database\Eloquent\ModelNotFoundException::class);
+        expect(fn () => app(TenantProfileProjection::class)->sync($shop))->toThrow(ModelNotFoundException::class);
         expect(tenancy()->initialized)->toBeFalse()->and(DB::getDefaultConnection())->toBe('mysql');
         tenancy()->initialize($shop);
         DB::connection('tenant')->table('shop')->insert(['singleton' => 1, 'tenant_uuid' => $shop->uuid]);

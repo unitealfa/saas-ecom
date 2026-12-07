@@ -4,14 +4,14 @@ namespace App\Listeners\Tenant\Users;
 
 use App\Events\Tenant\Users\EmployeeEmailConfirmationRequested;
 use App\Notifications\Tenant\ConfirmEmployeeEmailNotification;
-use Illuminate\Support\Facades\Notification;
 use App\Services\AccountMailEvents;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Support\Facades\Notification;
 use RuntimeException;
 use Throwable;
 
-final class SendEmployeeEmailConfirmation implements ShouldQueue, ShouldBeEncrypted
+final class SendEmployeeEmailConfirmation implements ShouldBeEncrypted, ShouldQueue
 {
     public int $tries = 3;
 

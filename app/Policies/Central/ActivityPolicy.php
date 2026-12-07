@@ -2,8 +2,8 @@
 
 namespace App\Policies\Central;
 
-use App\Models\Central\Users\User;
 use App\Models\Central\Audit\Activity;
+use App\Models\Central\Users\User;
 use App\Services\Central\Authorization\CentralUserAccess;
 
 class ActivityPolicy

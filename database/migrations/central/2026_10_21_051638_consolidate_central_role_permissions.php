@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Spatie\Permission\PermissionRegistrar;
 
 return new class extends Migration
 {
@@ -50,7 +51,7 @@ return new class extends Migration
 
         // MySQL DDL commits implicitly; run this migration with application writes paused.
         Schema::drop('role_permission_templates');
-        app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
     }
 
     public function down(): void
