@@ -20,6 +20,8 @@ final class UpdateProductRequest extends FormRequest
             'slug' => ['required', 'string', 'max:255', 'regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/D'],
             'category_uuid' => ['required', 'uuid'],
             'description' => ['nullable', 'string', 'max:8000'],
+            'allows_customization' => ['sometimes', 'boolean'],
+            'customization_instructions' => ['sometimes', 'nullable', 'string', 'max:8000'],
             'short_description' => ['sometimes', 'nullable', 'string', 'max:8000'],
             'brand' => ['sometimes', 'nullable', 'string', 'max:255'],
             'sale_unit' => ['required', 'string', 'max:255'],

@@ -30,6 +30,12 @@
             </div>
             <flux:error name="category_uuid" />
             <flux:textarea name="description" label="Description">{{ old('description') }}</flux:textarea>
+            <div class="space-y-3 rounded-xl border border-indigo-200 p-4 dark:border-indigo-800">
+                <flux:heading>Personnalisation</flux:heading>
+                <input type="hidden" name="allows_customization" value="0">
+                <flux:checkbox name="allows_customization" value="1" label="Autoriser un texte libre" :checked="(bool) old('allows_customization', false)" />
+                <flux:textarea name="customization_instructions" label="Instructions pour le client" description="Facultatif. Par exemple : Écrivez le prénom à imprimer.">{{ old('customization_instructions') }}</flux:textarea>
+            </div>
             <flux:input name="sale_unit" label="Unité de vente *" :value="old('sale_unit', 'pièce')" required maxlength="255" />
             <flux:input name="sku" label="Référence SKU *" :value="old('sku')" required maxlength="255" />
             <flux:input type="number" name="sale_price" label="Prix de vente *" :value="old('sale_price')" min="0" step="0.01" required />

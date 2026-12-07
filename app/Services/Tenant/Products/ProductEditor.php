@@ -2,6 +2,7 @@
 
 namespace App\Services\Tenant\Products;
 
+use App\Enums\Tenant\Products\ProductTypeEnum;
 use App\Models\Tenant\Catalog\Category;
 use App\Models\Tenant\Products\Product;
 use App\Models\Tenant\Shop\Shop;
@@ -38,10 +39,14 @@ final class ProductEditor
             }
             $values = ['name' => $data['name'], 'slug' => $data['slug'], 'category_id' => $category->id,
                 'description' => $data['description'] ?? null, 'sale_unit' => $data['sale_unit']];
-            foreach (['short_description', 'brand'] as $field) {
+            foreach (['short_description', 'brand', 'customization_instructions'] as $field) {
                 if (array_key_exists($field, $data)) {
                     $values[$field] = $data[$field];
                 }
+            }
+            if (array_key_exists('allows_customization', $data)) {
+                $values['allows_customization'] = (bool) $data['allows_customization'];
+                $values['type'] = $values['allows_customization'] ? ProductTypeEnum::CUSTOMIZED : ProductTypeEnum::STANDARD;
             }
             $product->forceFill($values)->save();
             activity()->causedBy($actor)->performedOn($product)->event('product_updated')->log('Produit physique modifié.');

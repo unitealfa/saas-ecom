@@ -3,6 +3,7 @@
 namespace App\Services\Tenant\Products;
 
 use App\Models\Central\Features\Feature;
+use App\Enums\Tenant\Products\ProductTypeEnum;
 use App\Models\Tenant\Catalog\Category;
 use App\Models\Tenant\Products\Product;
 use App\Models\Tenant\Products\ProductVariant;
@@ -41,7 +42,10 @@ final class ProductCreator
             }
             $product = new Product;
             $product->forceFill(['category_id' => $category->id, 'name' => $data['name'], 'slug' => $data['slug'],
-                'description' => $data['description'] ?? null, 'type' => 1, 'allows_customization' => false,
+                'description' => $data['description'] ?? null,
+                'type' => ! empty($data['allows_customization']) ? ProductTypeEnum::CUSTOMIZED : ProductTypeEnum::STANDARD,
+                'allows_customization' => (bool) ($data['allows_customization'] ?? false),
+                'customization_instructions' => $data['customization_instructions'] ?? null,
                 'sale_unit' => $data['sale_unit'], 'status' => 1, 'is_featured' => false, 'indexable' => false])->save();
             $variant = new ProductVariant;
             $variant->forceFill(['product_id' => $product->id, 'label' => 'Standard', 'sku' => $data['sku'],

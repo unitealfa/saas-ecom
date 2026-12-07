@@ -21,6 +21,12 @@
             <flux:input name="brand" label="Marque" :value="old('brand', $product->brand)" maxlength="255" />
             <flux:textarea name="short_description" label="Description courte">{{ old('short_description', $product->short_description) }}</flux:textarea>
             <flux:textarea name="description" label="Description">{{ old('description', $product->description) }}</flux:textarea>
+            <div class="space-y-3 rounded-xl border border-indigo-200 p-4 dark:border-indigo-800">
+                <flux:heading>Personnalisation</flux:heading>
+                <input type="hidden" name="allows_customization" value="0">
+                <flux:checkbox name="allows_customization" value="1" label="Autoriser un texte libre" :checked="(bool) old('allows_customization', $product->allows_customization)" />
+                <flux:textarea name="customization_instructions" label="Instructions pour le client" description="Facultatif. Par exemple : Écrivez le prénom à imprimer.">{{ old('customization_instructions', $product->customization_instructions) }}</flux:textarea>
+            </div>
             <flux:input name="sale_unit" label="Unité de vente *" :value="old('sale_unit', $product->sale_unit)" required maxlength="255" />
             <div class="flex flex-wrap gap-3"><flux:button type="submit" variant="primary">Enregistrer</flux:button><flux:button :href="route('tenant.admin.products.index', absolute: false)">Annuler</flux:button></div>
         </form>
