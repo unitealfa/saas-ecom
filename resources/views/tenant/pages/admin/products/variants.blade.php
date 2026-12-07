@@ -19,6 +19,6 @@
         @empty
             <flux:text>Aucune variante disponible.</flux:text>
         @endforelse
-        <flux:button :href="route('tenant.admin.products.index', absolute: false)">Retour aux produits</flux:button>
+        <flux:button :href="route('tenant.admin.products.edit', $product->uuid, false)">Retour au produit</flux:button>
     </div>
 </x-tenant::layouts.app>

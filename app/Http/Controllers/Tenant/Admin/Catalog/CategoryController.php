@@ -32,7 +32,11 @@ final class CategoryController extends Controller
     {
         Gate::forUser($request->user('tenant'))->authorize('create', Category::class);
 
-        return view('tenant.pages.admin.categories.create', ['parents' => $this->parents(), 'category' => null]);
+        $parents = $this->parents();
+        $requestedParent = $request->query('parent', '');
+        $initialParent = is_string($requestedParent) && collect($parents)->contains('uuid', $requestedParent) ? $requestedParent : '';
+
+        return view('tenant.pages.admin.categories.create', ['parents' => $parents, 'category' => null, 'initialParent' => $initialParent]);
     }
 
     public function store(StoreCategoryRequest $request, CategoryCreator $creator): RedirectResponse

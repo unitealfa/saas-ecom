@@ -46,7 +46,7 @@ final class CategoryEditor
                 }
             }
             if (Category::withTrashed()->where('record_type', 1)->where('slug', $data['slug'])->where('id', '!=', $category->id)->exists()) {
-                throw ValidationException::withMessages(['slug' => 'Cette adresse est déjà utilisée par une catégorie.']);
+                throw ValidationException::withMessages(['slug' => 'Ce slug est déjà utilisé par une catégorie.']);
             }
             $category->forceFill(['name' => $data['name'], 'slug' => $data['slug'], 'description' => $data['description'] ?? null,
                 'parent_id' => $parent?->id, 'position' => $data['position'],

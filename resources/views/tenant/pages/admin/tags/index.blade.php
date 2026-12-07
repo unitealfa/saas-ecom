@@ -5,8 +5,13 @@
         @can('create', \App\Models\Tenant\Catalog\Tag::class)
             <flux:button :href="route('tenant.admin.tags.create', absolute: false)" icon="plus">Créer une étiquette</flux:button>
         @endcan
+        <form method="GET" class="flex flex-wrap items-end gap-3">
+            <flux:input name="search" label="Rechercher une étiquette" :value="$search" placeholder="Nom de l’étiquette" class="max-w-sm" />
+            <flux:button type="submit" icon="magnifying-glass">Rechercher</flux:button>
+            @if ($search !== '')<flux:button :href="route('tenant.admin.tags.index', absolute: false)">Effacer</flux:button>@endif
+        </form>
         <flux:table :paginate="$tags">
-            <flux:table.columns><flux:table.column>Nom</flux:table.column><flux:table.column>Adresse</flux:table.column><flux:table.column>Statut</flux:table.column><flux:table.column>Actions</flux:table.column></flux:table.columns>
+            <flux:table.columns><flux:table.column>Nom</flux:table.column><flux:table.column>Slug</flux:table.column><flux:table.column>Statut</flux:table.column><flux:table.column>Actions</flux:table.column></flux:table.columns>
             <flux:table.rows>
                 @forelse ($tags as $tag)
                     <flux:table.row :key="$tag->uuid">

@@ -17,7 +17,7 @@ use Throwable;
 
 final class ProductImageService
 {
-    public function add(User $actor, string $productUuid, array $data, UploadedFile $file): void
+    public function add(User $actor, string $productUuid, array $data, UploadedFile $file): string
     {
         abort_unless(tenancy()->initialized, 403);
         $mime = $file->getMimeType();
@@ -61,7 +61,9 @@ final class ProductImageService
                     'visibility' => MediaVisibilityEnum::PUBLIC->value, 'position' => ((int) (clone $gallery)->max('position')) + 1,
                     'is_primary' => $primary, 'file_hash' => hash_file('sha256', $file->getRealPath())])->save();
                 activity()->causedBy($actor)->performedOn($parent)->event('product_image_added')->withProperties(['media_uuid' => $media->uuid])->log('Image ajoutée à la galerie.');
-                DB::connection('tenant')->afterCommit(function () use (&$committed): void { $committed = true; });
+                DB::connection('tenant')->afterCommit(function () use (&$committed): void {
+                    $committed = true;
+                });
             }, 3);
         } catch (Throwable $exception) {
             if (! $committed && $written !== null) {
@@ -69,5 +71,7 @@ final class ProductImageService
             }
             throw $exception;
         }
+
+        return $written;
     }
 }

@@ -52,7 +52,7 @@
                     <flux:button type="button" x-on:click="values.splice(index, 1)" x-show="values.length > 1">Retirer cette valeur</flux:button>
                 </div>
             </template>
-            <div class="flex flex-wrap gap-3"><flux:button type="button" x-on:click="values.push({name:'',code:'',color:'',rows: JSON.parse(JSON.stringify(emptyRows))})">Ajouter une valeur</flux:button><flux:button type="submit" variant="primary">Créer l’option et les variantes</flux:button></div>
+            <div class="flex flex-wrap gap-3"><flux:button type="button" x-on:click="values.push({name:'',code:'',color:'',rows: JSON.parse(JSON.stringify(emptyRows))})">Ajouter une valeur</flux:button><flux:button type="submit" variant="primary">Créer l’option et les variantes</flux:button><flux:button :href="route('tenant.admin.products.edit', $product->uuid, false)">Retour au produit</flux:button></div>
         </form>
     </div>
 </x-tenant::layouts.app>

@@ -7,7 +7,7 @@
             <input type="hidden" name="expected_state" value="{{ old('expected_state', $expectedState) }}">
             <flux:error name="expected_state" />
             <flux:input name="name" label="Nom *" :value="old('name', $tag->name)" required maxlength="255" />
-            <flux:input name="slug" label="Adresse *" :value="old('slug', $tag->slug)" required maxlength="255" />
+            <flux:input name="slug" label="Slug *" :value="old('slug', $tag->slug)" required maxlength="255" />
             <flux:textarea name="description" label="Description" maxlength="8000">{{ old('description', $tag->description) }}</flux:textarea>
             <input type="hidden" name="is_active" value="0">
             <flux:checkbox name="is_active" value="1" label="Étiquette active" :checked="(bool) old('is_active', $tag->is_active)" />

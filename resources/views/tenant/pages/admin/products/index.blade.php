@@ -11,12 +11,12 @@
             <flux:table.rows>
                 @forelse ($products as $product)
                     <flux:table.row :key="$product->uuid">
-                        <flux:table.cell variant="strong">{{ $product->name }}</flux:table.cell>
+                        <flux:table.cell variant="strong"><a class="hover:underline" href="{{ route('tenant.admin.products.edit', $product->uuid, false) }}">{{ $product->name }}</a></flux:table.cell>
                         <flux:table.cell>{{ match($product->status) { \App\Enums\Tenant\Products\PublicationStatusEnum::DRAFT => 'Brouillon', \App\Enums\Tenant\Products\PublicationStatusEnum::PUBLISHED => 'Publié', \App\Enums\Tenant\Products\PublicationStatusEnum::ARCHIVED => 'Archivé' } }} @if($product->quota_disabled_at) · Désactivé par quota @endif</flux:table.cell>
                         <flux:table.cell><flux:dropdown position="bottom" align="end"><flux:button variant="ghost" size="sm" icon="bars-3" aria-label="Actions" /><flux:menu>@can('update', \App\Models\Tenant\Products\Product::class)<flux:menu.item :href="route('tenant.admin.products.edit', $product->uuid, false)">Modifier</flux:menu.item>@endcan
                             @can('options', \App\Models\Tenant\Products\Product::class)<flux:menu.item :href="route('tenant.admin.products.options', $product->uuid, false)">Options et valeurs</flux:menu.item>@endcan
                             @can('variants', \App\Models\Tenant\Products\Product::class)<flux:menu.item :href="route('tenant.admin.products.variants', $product->uuid, false)">Variantes et prix</flux:menu.item>@endcan
-                            @can('images', \App\Models\Tenant\Products\Product::class)<flux:menu.item :href="route('tenant.admin.products.images', $product->uuid, false)">Images</flux:menu.item>@endcan
+                            @can('images', \App\Models\Tenant\Products\Product::class)<flux:menu.item :href="route('tenant.admin.products.edit', $product->uuid, false).'#images'">Images</flux:menu.item>@endcan
                             @can('publish', \App\Models\Tenant\Products\Product::class)
                                 @if ($product->status !== \App\Enums\Tenant\Products\PublicationStatusEnum::ARCHIVED)
                                     <form method="POST" action="{{ route('tenant.admin.products.publication', $product->uuid, false) }}">

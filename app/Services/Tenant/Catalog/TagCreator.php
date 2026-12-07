@@ -20,7 +20,7 @@ final class TagCreator
             $actor = User::whereKey($actor->id)->where('uuid', $actor->uuid)->lockForUpdate()->firstOrFail();
             Gate::forUser($actor)->authorize('create', Tag::class);
             if (Tag::withTrashed()->where('record_type', 2)->where('slug', $data['slug'])->exists()) {
-                throw ValidationException::withMessages(['slug' => 'Cette adresse est déjà utilisée par une étiquette.']);
+                throw ValidationException::withMessages(['slug' => 'Ce slug est déjà utilisé par une étiquette.']);
             }
             $tag = new Tag;
             $tag->forceFill(['record_type' => 2, 'parent_id' => null, 'name' => $data['name'],

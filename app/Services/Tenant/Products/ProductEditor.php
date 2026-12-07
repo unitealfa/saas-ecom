@@ -35,7 +35,7 @@ final class ProductEditor
                 throw ValidationException::withMessages(['category_uuid' => 'Cette catégorie est indisponible.']);
             }
             if (Product::withTrashed()->where('slug', $data['slug'])->whereKeyNot($product->id)->exists()) {
-                throw ValidationException::withMessages(['slug' => 'Cette adresse est déjà utilisée.']);
+                throw ValidationException::withMessages(['slug' => 'Ce slug est déjà utilisé.']);
             }
             $values = ['name' => $data['name'], 'slug' => $data['slug'], 'category_id' => $category->id,
                 'description' => $data['description'] ?? null, 'sale_unit' => $data['sale_unit']];

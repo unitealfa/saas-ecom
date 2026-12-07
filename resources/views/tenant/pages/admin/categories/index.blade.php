@@ -31,9 +31,12 @@
                         <flux:table.cell>{{ $category->position }}</flux:table.cell>
                         <flux:table.cell><flux:badge size="sm" :color="$category->is_active ? 'green' : 'zinc'">{{ $category->is_active ? 'Active' : 'Inactive' }}</flux:badge></flux:table.cell>
                         <flux:table.cell>
-                            @can('update', \App\Models\Tenant\Catalog\Category::class)
-                                <flux:dropdown position="bottom" align="end"><flux:button variant="ghost" size="sm" icon="bars-3" aria-label="Actions" /><flux:menu><flux:menu.item :href="route('tenant.admin.categories.edit', $category->uuid, false)">Modifier</flux:menu.item></flux:menu></flux:dropdown>
-                            @endcan
+                            @if (auth('tenant')->user()->can('update', \App\Models\Tenant\Catalog\Category::class) || auth('tenant')->user()->can('create', \App\Models\Tenant\Catalog\Category::class))
+                                <flux:dropdown position="bottom" align="end"><flux:button variant="ghost" size="sm" icon="bars-3" aria-label="Actions" /><flux:menu>
+                                    @can('update', \App\Models\Tenant\Catalog\Category::class)<flux:menu.item :href="route('tenant.admin.categories.edit', $category->uuid, false)">Modifier et déplacer</flux:menu.item>@endcan
+                                    @can('create', \App\Models\Tenant\Catalog\Category::class)<flux:menu.item :href="route('tenant.admin.categories.create', ['parent' => $category->uuid], false)">Créer une sous-catégorie</flux:menu.item>@endcan
+                                </flux:menu></flux:dropdown>
+                            @endif
                         </flux:table.cell>
                     </flux:table.row>
                 @empty

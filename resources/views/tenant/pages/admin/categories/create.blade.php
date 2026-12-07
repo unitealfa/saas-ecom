@@ -12,9 +12,9 @@
                 <input type="hidden" name="expected_state" value="{{ old('expected_state', $expectedState) }}">
                 <flux:error name="expected_state" />
             @endif
-            <flux:input name="name" label="Nom *" :value="old('name', $category?->name)" required maxlength="255" />
-            <flux:input name="slug" label="Adresse *" :value="old('slug', $category?->slug)" required maxlength="255" description="Lettres minuscules, chiffres et tirets." />
-            @php($parentUuid = old('parent_uuid', $category?->parent?->uuid ?? ''))
+            <flux:input name="name" label="Nom " :value="old('name', $category?->name)" required maxlength="255" />
+            <flux:input name="slug" label="Slug " :value="old('slug', $category?->slug)" required maxlength="255" description="Lettres minuscules, chiffres et tirets." />
+            @php($parentUuid = old('parent_uuid', $category?->parent?->uuid ?? ($initialParent ?? '')))
             @php($selectedParent = collect($parents)->firstWhere('uuid', $parentUuid))
             <div x-data="{ value: $el.dataset.value, label: $el.dataset.label }" data-value="{{ $parentUuid }}" data-label="{{ $selectedParent['name'] ?? 'Aucune, catégorie principale' }}">
                 <label id="parent-label" class="mb-2 block text-sm font-medium">Catégorie parente</label>
@@ -33,7 +33,7 @@
             </div>
             <flux:textarea name="description" label="Description" maxlength="8000">{{ old('description', $category?->description) }}</flux:textarea>
             @if ($category)
-                <flux:input type="number" name="position" label="Ordre d’affichage *" :value="old('position', $category->position)" description="Les valeurs les plus petites apparaissent en premier." required min="-2147483648" max="2147483647" />
+                <flux:input type="number" name="position" label="Ordre d’affichage " :value="old('position', $category->position)" description="Les valeurs les plus petites apparaissent en premier." required min="-2147483648" max="2147483647" />
                 <input type="hidden" name="is_active" value="0">
                 <flux:checkbox name="is_active" value="1" label="Catégorie active" :checked="(bool) old('is_active', $category->is_active)" />
             @endif

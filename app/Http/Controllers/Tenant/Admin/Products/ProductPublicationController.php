@@ -13,6 +13,6 @@ final class ProductPublicationController extends Controller
     {
         $publication->change($request->user('tenant'), $product, $request->validated());
 
-        return to_route('tenant.admin.products.index')->with('status', $request->validated('action') === 'publish' ? 'Produit publié.' : 'Produit retiré de la vente.');
+        return to_route('tenant.admin.products.edit', $product)->with('status', $request->validated('action') === 'publish' ? 'Produit publié.' : 'Produit retiré de la vente.');
     }
 }

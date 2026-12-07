@@ -34,7 +34,7 @@ final class ProductImageController extends Controller
     {
         $service->add($request->user('tenant'), $product, $request->validated(), $request->file('image'));
 
-        return to_route('tenant.admin.products.images', $product)->with('status', 'Image ajoutée.');
+        return to_route('tenant.admin.products.edit', $product)->with('status', 'Image ajoutée.');
     }
 
     public function show(Request $request, string $product, string $media): StreamedResponse

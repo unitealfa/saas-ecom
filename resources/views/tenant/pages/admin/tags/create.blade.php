@@ -8,7 +8,7 @@
         <form method="POST" action="{{ route('tenant.admin.tags.store', absolute: false) }}" class="space-y-5">
             @csrf
             <flux:input name="name" label="Nom *" :value="old('name')" required maxlength="255" />
-            <flux:input name="slug" label="Adresse *" :value="old('slug')" required maxlength="255" description="Lettres minuscules, chiffres et tirets." />
+            <flux:input name="slug" label="Slug *" :value="old('slug')" required maxlength="255" description="Lettres minuscules, chiffres et tirets." />
             <flux:textarea name="description" label="Description" maxlength="8000">{{ old('description') }}</flux:textarea>
             <div class="flex flex-wrap gap-3">
                 <flux:button type="submit" variant="primary">Créer l’étiquette</flux:button>
