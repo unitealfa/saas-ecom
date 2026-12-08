@@ -29,7 +29,7 @@ DEV : projet `aydra-dev`, URL http://aydra-dev.localhost:8080, Vite sur `127.0.0
 
 STABLE : projet `aydra-stable`, URL et port déterminés par le profil (18083 par défaut lorsque l'historique est conservé), images applicatives par digest, trois volumes persistants par génération. Les nouvelles générations utilisent `aydra-stable-g-IDENTIFIANT-mysql-data`, `aydra-stable-g-IDENTIFIANT-redis-data`, `aydra-stable-g-IDENTIFIANT-laravel-storage`.
 
-Les volumes historiques ne sont ni importés ni effacés. Les secrets, fichiers applicatifs, cookies et préfixes Redis sont distincts. Le lanceur vérifie l'isolation et refuse les configurations non conformes. Les installations historiques encore actives exigent une vérification spécifique. Les deux modes locaux utilisent un transport mail mémoire `array` : aucun envoi SMTP réel n'est validé par ce fonctionnement.
+Les volumes historiques ne sont ni importés ni effacés. Les secrets, fichiers applicatifs, cookies et préfixes Redis sont distincts. Le lanceur vérifie l'isolation et refuse les configurations non conformes. Les installations historiques encore actives exigent une vérification spécifique. DEV utilise Gmail ou le transport `array` selon le profil ; STABLE utilise actuellement `array`, sans envoi réel.
 
 ## 5. Installation initiale DEV
 
@@ -149,7 +149,7 @@ Les tests PHP Docker utilisent une pile distincte. Ne jamais les rediriger vers 
 | Contrôle | État |
 | --- | --- |
 | Tests Python | 17 réussis |
-| Tests d'isolation PowerShell | 22 réussis |
+| Tests d'isolation PowerShell | 27 réussis, 0 échec selon le résultat communiqué |
 | Démarrage DEV et après recréation | Validé, 8 services |
 | HTTP /up et Horizon | 200, Horizon actif |
 | Migrations centrales affichées | 54 appliquées |
@@ -199,3 +199,19 @@ Les anciennes procédures expérimentales ne doivent pas être combinées avec c
 | .github/workflows/tests.yml | CI et publication |
 
 Les scripts techniques sont dans `deployment/docker`, sauf le lanceur principal situé à la racine.
+
+## 17. Messagerie et reprise d'installation
+
+À la première installation DEV, la console propose Gmail ou IGNORER. Gmail utilise l'identité prévue par le code et un mot de passe d'application saisi sans affichage ; l'identité et le serveur ne sont pas personnalisables. Si un secret compatible existe déjà, il est réutilisé ; un secret historique compatible peut être proposé à la réutilisation après confirmation. Les entrées vides ou invalides sont redemandées selon le champ ; un secret syntaxiquement accepté n'est pas une preuve que Gmail l'acceptera. Une console interactive est nécessaire. Gmail DEV a été validé manuellement.
+
+```powershell
+.\aydra.ps1 stop dev
+.\aydra.ps1 smtp dev
+.\aydra.ps1 dev
+```
+
+Arrêter d'abord la session de synchronisation avec Ctrl+C. `smtp dev` refuse un synchroniseur ou des conteneurs DEV actifs. Le choix `1` active Gmail, `3` choisit IGNORER et `0` quitte ; la modification exige confirmation. IGNORER sélectionne `array`, donc aucun mail réel n'est envoyé. Un secret Gmail existant n'est pas supprimé par ce choix. Si le secret est absent au démarrage, la console propose de le configurer ou d'ignorer les mails. En cas de refus de démarrage, consulter le message et `status` sans désactiver les contrôles d'isolation. Les erreurs d'authentification Gmail exigent de vérifier le mot de passe d'application et la configuration du compte, sans publier de secret ni relancer aveuglément les envois incertains.
+
+Les fichiers privés sont sous `%LOCALAPPDATA%\AydraDocker\dev` : `application.env`, `mail-mode.txt`, `gmail.password` lorsqu'il existe et les secrets des services. Ils sont protégés par les permissions Windows et ne doivent pas être copiés dans Git, les images ou les journaux. STABLE possède son propre profil sous `%LOCALAPPDATA%\AydraDocker\stable`. Ne pas remplacer les clés ni modifier ces fichiers à la main pour contourner les contrôles.
+
+STABLE conserve `array` ; Gmail, SMTP personnalisé DEV/STABLE, reconfiguration SMTP STABLE et commande d'envoi de test volontaire restent indisponibles. La reprise automatique d'une création partielle des bases n'est pas garantie : conserver les ressources, relever le message et l'état avec `status`, sauvegarder avant toute opération sensible et faire examiner l'état avant de réessayer. `recover-dev` concerne une synchronisation interrompue, pas une restauration générale des bases. La reprise STABLE est conditionnée aux contrôles de son marqueur et peut exiger une intervention contrôlée.

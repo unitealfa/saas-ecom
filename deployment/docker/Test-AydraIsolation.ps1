@@ -20,6 +20,7 @@ function Private-Profile($Profile){[pscustomobject]@{Mode=$Profile.Mode;ConfigPa
 try {
     Assert-AydraEngine
     $dev=New-AydraProfile dev $root $script:AydraRepo 8080
+    Write-AydraText $dev.ExpectedSecrets.gmail_password 'smtp-test-password' -New
     $stableDir=Join-Path $root 'stable';Set-AydraPrivateDirectory $stableDir
     $sha='a'*40
     $fake=[pscustomobject]@{schema=1;sha=$sha;database_fingerprint=('b'*64);images=[pscustomobject]@{web=('ghcr.io/unitealfa/aydra-web@sha256:'+('1'*64));worker=('ghcr.io/unitealfa/aydra-worker@sha256:'+('2'*64));nginx=('ghcr.io/unitealfa/aydra-nginx@sha256:'+('3'*64))};compose=[pscustomobject]@{}}
@@ -41,6 +42,25 @@ try {
     $dp=Private-Profile $dev;$sp=Private-Profile $stable
     $empty=[pscustomobject]@{Volumes=@();Containers=@();Networks=@()}
     Invoke-Case 'DEV effective Compose' { Verify-Model $devModel $dev;Assert-AydraManagedEnv $dev }
+    Invoke-Case 'DEV without SMTP' {
+        $modeFile=Join-Path $dev.Directory 'mail-mode.txt'
+        Write-AydraText $modeFile 'array' -New
+        try {
+            $withoutMail=Get-AydraProfile dev $root $script:AydraRepo
+            Write-AydraInterpolation $withoutMail
+            Verify-Model (Get-AydraComposeConfiguration $withoutMail) $withoutMail
+            Test-AydraPrivateIsolation @((Private-Profile $withoutMail))
+        } finally {
+            Write-AydraText $modeFile 'gmail'
+            Write-AydraInterpolation $dev
+        }
+    }
+    Invoke-Case 'Invalid mail mode is rejected' {
+        $modeFile=Join-Path $dev.Directory 'mail-mode.txt'
+        Write-AydraText $modeFile 'invalide'
+        try { $null=Get-AydraProfile dev $root $script:AydraRepo }
+        finally { Write-AydraText $modeFile 'gmail' }
+    } -Reject
     Invoke-Case 'STABLE effective Compose' { Verify-Model $stableModel $stable;Assert-AydraManagedEnv $stable }
     Invoke-Case 'DEV only (no historical resources)' { Assert-AydraIsolation -Environments @($dev) -Inventory $empty }
     Invoke-Case 'STABLE only (no historical resources)' { Assert-AydraIsolation -Environments @($stable) -Inventory $empty }
@@ -58,12 +78,15 @@ try {
     Invoke-Case 'Shared secret path' { $x=Private-Profile $stable;$x.SecretPaths=$stable.ExpectedSecrets.Clone();$x.SecretPaths.mysql_app_password=$dev.ExpectedSecrets.mysql_app_password;Test-AydraPrivateIsolation @($dp,$x) } -Reject
     Invoke-Case 'Shared application file' { $x=Private-Profile $stable;$x.ConfigPath=$dev.ExpectedEnvFile;Test-AydraPrivateIsolation @($dp,$x) } -Reject
     Invoke-Case 'Missing secret' { $x=Private-Profile $stable;$x.SecretPaths=$stable.ExpectedSecrets.Clone();$x.SecretPaths.redis_password=Join-Path $root 'missing.password';Test-AydraPrivateIsolation @($dp,$x) } -Reject
+    Invoke-Case 'Missing DEV SMTP secret' { $x=Private-Profile $dev;$x.SecretPaths=$dev.ExpectedSecrets.Clone();$x.SecretPaths.gmail_password=Join-Path $root 'missing-gmail.password';Test-AydraPrivateIsolation @($x) } -Reject
     Invoke-Case 'Wrong project' { $x=Copy-Model $devModel;$x.name='aydra-final';Verify-Model $x $dev } -Reject
     Invoke-Case 'Historical volume reuse' { $x=Copy-Model $devModel;$x.volumes.'mysql-data'.name='aydra-final-mysql-data';Verify-Model $x $dev } -Reject
     Invoke-Case 'HTTP port mismatch' { $x=Copy-Model $devModel;$x.services.nginx.ports[0].published='80';Verify-Model $x $dev } -Reject
-    Invoke-Case 'SMTP in Horizon' { $x=Copy-Model $devModel;$x.services.horizon.environment.MAIL_MAILER='smtp';Verify-Model $x $dev } -Reject
+    Invoke-Case 'Wrong SMTP host' { $x=Copy-Model $devModel;$x.services.horizon.environment.MAIL_HOST='other.invalid';Verify-Model $x $dev } -Reject
+    Invoke-Case 'SMTP TLS disabled' { $x=Copy-Model $devModel;$x.services.'php-fpm'.environment.MAIL_REQUIRE_TLS='false';Verify-Model $x $dev } -Reject
+    Invoke-Case 'Unexpected SMTP sender' { $x=Copy-Model $devModel;$x.services.horizon.environment.MAIL_FROM_ADDRESS='other@example.test';Verify-Model $x $dev } -Reject
     Invoke-Case 'Wrong Redis prefix' { $x=Copy-Model $devModel;$x.services.horizon.environment.REDIS_PREFIX='aydra:stable:';Verify-Model $x $dev } -Reject
-    Invoke-Case 'Forbidden extra network' { $x=Copy-Model $devModel;$x.networks|Add-Member -NotePropertyName 'smtp-egress' -NotePropertyValue ([pscustomobject]@{name='shared'});Verify-Model $x $dev } -Reject
+    Invoke-Case 'Forbidden extra network' { $x=Copy-Model $devModel;$x.networks|Add-Member -NotePropertyName 'unexpected' -NotePropertyValue ([pscustomobject]@{name='shared'});Verify-Model $x $dev } -Reject
     Invoke-Case 'Stable build forbidden' { $x=Copy-Model $stableModel;$x.services.'php-fpm'|Add-Member -NotePropertyName 'build' -NotePropertyValue ([pscustomobject]@{context='.'}) -Force;Verify-Model $x $stable } -Reject
     Invoke-Case 'Wrong inherited project name' {
         $previous=$env:COMPOSE_PROJECT_NAME

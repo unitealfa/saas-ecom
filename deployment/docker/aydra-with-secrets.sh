@@ -9,7 +9,7 @@ fi
 : "${AYDRA_DB_SECRET_FILE:?Chemin du secret MySQL requis}"
 DB_PASSWORD=$(cat "$AYDRA_DB_SECRET_FILE")
 REDIS_PASSWORD=$(cat /run/secrets/redis_password)
-if [ "${AYDRA_ISOLATION_MODE:-}" = dev ]; then
+if [ "${AYDRA_ISOLATION_MODE:-}" = dev ] && [ "${AYDRA_GMAIL_SMTP:-0}" != 1 ]; then
     test "${MAIL_MAILER:-}" = array
     test "${AYDRA_GMAIL_SMTP:-0}" = 0
     test -z "${MAIL_URL:-}"
@@ -19,6 +19,12 @@ if [ "${AYDRA_GMAIL_SMTP:-0}" = '1' ]; then
     test "${MAIL_SCHEME:-}" = smtp
     test "${MAIL_HOST:-}" = smtp.gmail.com
     test "${MAIL_PORT:-}" = 587
+    if [ "${AYDRA_ISOLATION_MODE:-}" = dev ]; then
+        test "${MAIL_USERNAME:-}" = automatiquexmail@gmail.com
+        test "${MAIL_FROM_ADDRESS:-}" = automatiquexmail@gmail.com
+        test "${MAIL_FROM_NAME:-}" = Aydra
+        test "${MAIL_SMTP_TIMEOUT:-}" = 20
+    fi
     test "${MAIL_REQUIRE_TLS:-}" = true
     test "${MAIL_VERIFY_PEER:-}" = true
     MAIL_PASSWORD=$(cat /run/secrets/gmail_password)

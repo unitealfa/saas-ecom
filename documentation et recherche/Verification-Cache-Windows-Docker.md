@@ -1,6 +1,6 @@
 # Note sur la procédure historique
 
-La sonde ci-dessous vise l’ancien montage Herd/Docker et ne valide pas automatiquement l’architecture `compose.final.yml`. Le repli actif reste `AYDRA_REFERENCE_CACHE_DIRECT_READS=true` dans la configuration externe ; consulter `Workers-Docker-Locaux.md` avant toute reprise. Ne pas exécuter la sonde historique contre les volumes définitifs.
+La sonde ci-dessous vise l’ancien montage Herd/Docker et ne valide pas automatiquement l’architecture `compose.final.yml`. Le repli MySQL d?pend de `AYDRA_REFERENCE_CACHE_DIRECT_READS` dans la configuration du profil ; consulter `Workers-Docker-Locaux.md` avant toute reprise. Ne pas exécuter la sonde historique contre les volumes définitifs.
 
 # Verification manuelle du partage Windows / Docker
 

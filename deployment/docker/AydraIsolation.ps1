@@ -70,7 +70,8 @@ function Test-AydraComposeStructure {
         ($Mode -eq 'stable' -and $uri.Host -cne 'aydra.localhost')) {
         throw 'URL applicative et le port publié sont incompatibles.'
     }
-    if ($Mode -eq 'dev' -and $app.MAIL_MAILER -cne 'array') {
+    $smtpEnabled = $Mode -eq 'dev' -and $ExpectedSecrets.ContainsKey('gmail_password')
+    if ($smtpEnabled -and $app.MAIL_MAILER -cne 'smtp') {
         throw 'Le transport de messagerie du développement est incompatible.'
     }
     foreach ($name in @('php-fpm', 'horizon', 'provisioning', 'scheduler')) {
@@ -112,18 +113,21 @@ function Test-AydraComposeStructure {
         }
     }
     $networks = @($Configuration.networks.PSObject.Properties.Name)
-    if ($networks.Count -ne 2 -or 'backend' -notin $networks -or 'frontend' -notin $networks) {
+    $expectedNetworksAll = @('backend','frontend')
+    if ($smtpEnabled) { $expectedNetworksAll += 'smtp-egress' }
+    if ($networks.Count -ne $expectedNetworksAll.Count -or @($expectedNetworksAll | Where-Object { $_ -notin $networks }).Count -gt 0) {
         throw 'Les reseaux Compose sont incompatibles.'
     }
     foreach ($network in $networks) {
         $definition = $Configuration.networks.$network
-        if ($definition.external -eq $true -or $definition.name -cne "$expectedProject`_$network") {
+        if ($definition.external -eq $true -or $definition.name -cne "$expectedProject`_$network" -or ($network -eq 'smtp-egress' -and $definition.internal -eq $true)) {
             throw 'Un reseau est externe ou partage.'
         }
     }
     foreach ($name in $expectedServices) {
         $service = $Configuration.services.$name
-        $expectedNetworks = if ($name -eq 'nginx') { @('frontend', 'backend') } elseif ($name -eq 'vite') { @('frontend') } else { @('backend') }
+        $expectedNetworks = @(if ($name -eq 'nginx') { 'frontend'; 'backend' } elseif ($name -eq 'vite') { 'frontend' } else { 'backend' })
+        if ($smtpEnabled -and $name -in @('php-fpm','horizon')) { $expectedNetworks += 'smtp-egress' }
         $attached = @($service.networks.PSObject.Properties.Name)
         if ($attached.Count -ne $expectedNetworks.Count -or @($expectedNetworks | Where-Object { $_ -notin $attached }).Count -gt 0 -or
             ('no-new-privileges:true' -notin @($service.security_opt) -and 'no-new-privileges' -notin @($service.security_opt)) -or $service.privileged -eq $true -or $service.network_mode -or $service.pid -or $service.cap_add) {
@@ -131,7 +135,8 @@ function Test-AydraComposeStructure {
         }
     }
     $secretNames = @('mysql_app_password', 'mysql_root_password', 'mysql_provisioning_password', 'redis_password')
-    if (@($Configuration.secrets.PSObject.Properties.Name).Count -ne 4 -or $ExpectedSecrets.Count -ne 4) {
+    if ($smtpEnabled) { $secretNames += 'gmail_password' }
+    if (@($Configuration.secrets.PSObject.Properties.Name).Count -ne $secretNames.Count -or $ExpectedSecrets.Count -ne $secretNames.Count) {
         throw 'Les secrets Compose sont incompatibles.'
     }
     foreach ($secret in $secretNames) {
@@ -150,6 +155,7 @@ function Test-AydraComposeStructure {
             'provisioning' { @('mysql_provisioning_password', 'redis_password') }
             default { @('mysql_app_password', 'redis_password') }
         })
+        if ($smtpEnabled -and $name -in @('php-fpm','horizon')) { $expected += 'gmail_password' }
         $mounted = @($Configuration.services.$name.secrets | Where-Object { $null -ne $_ } | ForEach-Object { if ($_ -is [string]) { $_ } else { $_.source } })
         if ($mounted.Count -ne $expected.Count -or @($expected | Where-Object { $_ -notin $mounted }).Count -gt 0) {
             throw 'Les secrets montes sont incompatibles.'
@@ -177,8 +183,17 @@ function Test-AydraComposeStructure {
             $values.CACHE_SCHEDULER_STORE -cne 'redis-locks' -or $values.PERMISSION_CACHE_STORE -cne 'redis-permissions' -or
             $values.AYDRA_LOCAL_WORKERS -cne 'off' -or
             ($name -eq 'provisioning' -and $values.AYDRA_FINAL_APP_DB_USER -cne "aydra_${Mode}_app") -or
-            ($values.MAIL_MAILER -cne 'array' -or $values.AYDRA_GMAIL_SMTP -or $values.MAIL_URL)) {
+            $values.MAIL_URL) {
             throw 'Les parametres applicatifs sont incompatibles.'
+        }
+        if ($smtpEnabled -and $name -in @('php-fpm','horizon')) {
+            if ($values.MAIL_MAILER -cne 'smtp' -or [string]$values.AYDRA_GMAIL_SMTP -cne '1' -or
+                $values.MAIL_SCHEME -cne 'smtp' -or $values.MAIL_HOST -cne 'smtp.gmail.com' -or [string]$values.MAIL_PORT -cne '587' -or
+                $values.MAIL_USERNAME -cne 'automatiquexmail@gmail.com' -or $values.MAIL_FROM_ADDRESS -cne 'automatiquexmail@gmail.com' -or
+                $values.MAIL_FROM_NAME -cne 'Aydra' -or [string]$values.MAIL_SMTP_TIMEOUT -cne '20' -or
+                [string]$values.MAIL_REQUIRE_TLS -cne 'true' -or [string]$values.MAIL_VERIFY_PEER -cne 'true') { throw 'Configuration Gmail DEV incompatible.' }
+        } elseif ($values.MAIL_MAILER -cne 'array' -or $values.AYDRA_GMAIL_SMTP) {
+            throw 'Transport de messagerie incompatible.'
         }
         if ($name -ne 'php-fpm' -and ($service.user -cne '82:82' -or 'ALL' -notin @($service.cap_drop))) {
             throw 'Les privileges du worker sont incompatibles.'
@@ -302,6 +317,7 @@ function Test-AydraPrivateIsolation {
             $decoded = [Convert]::FromBase64String($key)
             if ($decoded.Length -ne 32 -or -not $keysSeen.Add([Convert]::ToBase64String($decoded))) { throw 'Invalid key' }
             $required = @('mysql_app_password', 'mysql_root_password', 'mysql_provisioning_password', 'redis_password')
+            if ($environment.Mode -eq 'dev' -and $environment.SecretPaths.ContainsKey('gmail_password')) { $required += 'gmail_password' }
             if ($environment.SecretPaths -isnot [hashtable] -or $environment.SecretPaths.Count -ne $required.Count) { throw 'Missing secret' }
             foreach ($secret in $required) {
                 if (-not $environment.SecretPaths.ContainsKey($secret)) { throw 'Missing secret' }

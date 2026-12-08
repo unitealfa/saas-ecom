@@ -151,13 +151,53 @@ function New-AydraRandom([switch]$Base64) {
     try { $rng.GetBytes($bytes); if ($Base64) { [Convert]::ToBase64String($bytes) } else { -join ($bytes | ForEach-Object { $_.ToString('x2') }) } }
     finally { $rng.Dispose(); [Array]::Clear($bytes,0,$bytes.Length) }
 }
-function Get-AydraSecretPaths([string]$Directory) {
-    @{
+function Get-AydraSecretPaths([string]$Directory,[string]$Mode) {
+    $paths = @{
         mysql_app_password=(Join-Path $Directory 'mysql-app.password')
         mysql_root_password=(Join-Path $Directory 'mysql-root.password')
         mysql_provisioning_password=(Join-Path $Directory 'mysql-provisioning.password')
         redis_password=(Join-Path $Directory 'redis.password')
     }
+    if ($Mode -eq 'dev' -and (Test-AydraDevMailEnabled $Directory)) { $paths.gmail_password = Join-Path $Directory 'gmail.password' }
+    return $paths
+}
+function Test-AydraDevMailEnabled([string]$Directory) {
+    $file = Join-Path $Directory 'mail-mode.txt'
+    if (-not (Test-Path -LiteralPath $file)) { return $true }
+    $value = [IO.File]::ReadAllText((Get-AydraPrivateFile $file).Path).Trim()
+    if ($value -cnotin @('gmail','array')) { throw 'Mode de messagerie DEV invalide.' }
+    return $value -ceq 'gmail'
+}
+function Initialize-AydraDevGmailSecret([string]$Directory,[string]$Repo,[switch]$Replace) {
+    $path = Join-Path $Directory 'gmail.password'
+    if (Test-Path -LiteralPath $path) { $null = Get-AydraPrivateFile $path; if (-not $Replace) { return } }
+    $password = $null
+    $legacy = Join-Path $Repo '.env'
+    if (-not $Replace -and (Test-Path -LiteralPath $legacy -PathType Leaf)) {
+        $lines = [IO.File]::ReadAllLines($legacy)
+        $users = @($lines | Where-Object { $_ -cmatch '^MAIL_USERNAME=' })
+        $passwords = @($lines | Where-Object { $_ -cmatch '^MAIL_PASSWORD=' })
+        if ($users.Count -eq 1 -and $users[0] -cmatch '^MAIL_USERNAME=["'']?automatiquexmail@gmail\.com["'']?\s*$' -and $passwords.Count -eq 1) {
+            $value = $passwords[0].Substring('MAIL_PASSWORD='.Length).Trim()
+            if ($value.Length -ge 2 -and (($value[0] -eq '"' -and $value[$value.Length-1] -eq '"') -or ($value[0] -eq "'" -and $value[$value.Length-1] -eq "'"))) { $value = $value.Substring(1,$value.Length-2) }
+            if ($value -and $value -cne 'null' -and $value -notmatch '[\r\n\x00]') { $password = $value }
+        }
+    }
+    if ($password) {
+        if ([Console]::IsInputRedirected) { throw 'Une console interactive est nécessaire pour confirmer la réutilisation SMTP.' }
+        do { $reuse = Read-Host 'Réutiliser le mot de passe Gmail local ? (O/N)' } while ($reuse -notin @('O','N'))
+        if ($reuse -ieq 'N') { $password = $null }
+    }
+    if ($password) { $password = $password.Replace(' ', '') }
+    while ([string]::IsNullOrWhiteSpace($password) -or $password -match '[\r\n\x00]') {
+        if ([Console]::IsInputRedirected) { throw 'Mot de passe Gmail absent ; une console interactive est nécessaire.' }
+        $secure = Read-Host 'Mot de passe d’application Gmail' -AsSecureString
+        $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+        try { $password = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr).Replace(' ', '') }
+        finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr); $secure.Dispose() }
+        if ([string]::IsNullOrWhiteSpace($password) -or $password -match '[\r\n\x00]') { Write-Warning 'Mot de passe Gmail invalide ; réessayez.' }
+    }
+    if ($Replace) { Write-AydraText $path $password } else { Write-AydraText $path $password -New }
 }
 function Get-AydraRelease {
     # Public repository release metadata contains no credentials. Private images require docker login separately.
@@ -348,7 +388,7 @@ function Get-AydraProfile([string]$Mode,[string]$Root,[string]$Repo) {
         $data=[IO.File]::ReadAllText((Get-AydraPrivateFile $marker).Path)|ConvertFrom-Json
         if($data.mode -cne $Mode){throw 'Initialization marker invalid.'}
     }
-    [pscustomobject]@{Mode=$Mode; Directory=$directory; Port=$port; Url=$url; Images=$images; Manifest=$manifest; ComposeDirectory=$composeDirectory; ExpectedEnvFile=(Join-Path $directory 'application.env'); ExpectedSecrets=(Get-AydraSecretPaths $directory); InterpolationFile=(Join-Path $directory 'compose.env'); Initialized=$initialized; VolumeGeneration=$generation; VolumeNames=$volumeNames}
+    [pscustomobject]@{Mode=$Mode; Directory=$directory; Port=$port; Url=$url; Images=$images; Manifest=$manifest; ComposeDirectory=$composeDirectory; ExpectedEnvFile=(Join-Path $directory 'application.env'); ExpectedSecrets=(Get-AydraSecretPaths $directory $Mode); SmtpEnabled=($Mode -eq 'dev' -and (Test-AydraDevMailEnabled $directory)); InterpolationFile=(Join-Path $directory 'compose.env'); Initialized=$initialized; VolumeGeneration=$generation; VolumeNames=$volumeNames}
 }
 function Write-AydraInterpolation($Profile) {
     $mode = $Profile.Mode.ToUpperInvariant()
@@ -372,6 +412,12 @@ function Write-AydraInterpolation($Profile) {
     $values["AYDRA_${mode}_MYSQL_ROOT_SECRET_FILE"]=$paths.mysql_root_password
     $values["AYDRA_${mode}_MYSQL_PROVISIONING_SECRET_FILE"]=$paths.mysql_provisioning_password
     $values["AYDRA_${mode}_REDIS_SECRET_FILE"]=$paths.redis_password
+    if ($Profile.Mode -eq 'dev' -and $Profile.SmtpEnabled) {
+        $values['AYDRA_GMAIL_SECRET_FILE'] = $paths.gmail_password
+        $values['AYDRA_SMTP_USERNAME'] = 'automatiquexmail@gmail.com'
+        $values['AYDRA_SMTP_FROM_ADDRESS'] = 'automatiquexmail@gmail.com'
+        $values['AYDRA_SMTP_FROM_NAME'] = 'Aydra'
+    }
     if ($Profile.Mode -eq 'stable') {
 
         $values['AYDRA_STABLE_HTTP_PORT']=$Profile.Port
