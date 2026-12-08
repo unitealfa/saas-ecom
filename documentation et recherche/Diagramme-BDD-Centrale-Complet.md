@@ -321,6 +321,18 @@ subscriptions {
   datetime effective_ends_at "?"
 }
 
+merchant_quota_choices {
+  u64 user_id PK, FK
+  u64 source_subscription_id FK
+  u64 target_plan_id FK
+  u64 target_subscription_id FK "?"
+  varchar(16) stage
+  u64 version
+  json selections
+  timestamp created_at "?"
+  timestamp updated_at "?"
+}
+
 subscription_installments {
   u64 id PK "AUTO_INCREMENT ; interne"
   uuid uuid UK "UUID v4 ; public"

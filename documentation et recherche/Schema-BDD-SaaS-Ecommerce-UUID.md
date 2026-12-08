@@ -792,6 +792,17 @@ subscriptions {
         datetime effective_starts_at "nullable"
         datetime effective_ends_at "nullable"
     }
+    merchant_quota_choices {
+        bigint_unsigned user_id PK, FK "users.id"
+        bigint_unsigned source_subscription_id FK "subscriptions.id"
+        bigint_unsigned target_plan_id FK "plans.id"
+        bigint_unsigned target_subscription_id FK "nullable ; subscriptions.id"
+        varchar(16) stage
+        bigint_unsigned version
+        json selections
+        timestamp created_at "nullable"
+        timestamp updated_at "nullable"
+    }
     subscription_installments {
         bigint_unsigned id PK "AUTO_INCREMENT ; interne"
         uuid uuid UK "UUID v4 ; public"
@@ -1897,7 +1908,7 @@ erDiagram
     products {
         bigint_unsigned id PK "AUTO_INCREMENT ; interne"
         uuid uuid UK "UUID v4 ; public"
-        bigint_unsigned category_id FK "obligatoire ; categories.id"
+        bigint_unsigned category_id FK "nullable physique ; obligatoire pour la création métier ; categories.id"
         tinyint_unsigned category_record_type "generated STORED ; 1 si category_id non NULL, sinon NULL"
         varchar name
         varchar slug

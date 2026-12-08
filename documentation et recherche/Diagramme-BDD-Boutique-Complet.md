@@ -211,7 +211,7 @@ categories {
 products {
   u64 id PK "AUTO_INCREMENT ; interne"
   uuid uuid UK "UUID v4 ; public"
-  u64 category_id FK
+  u64 category_id FK "? ; obligatoire pour la création métier"
   u8 category_record_type "?"
   varchar name
   varchar slug
