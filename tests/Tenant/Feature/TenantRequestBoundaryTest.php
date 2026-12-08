@@ -6,6 +6,7 @@ use App\Enums\Central\Users\StatusEnum;
 use App\Enums\VerificationStatusEnum;
 use App\Http\Middleware\Tenant\EnsureTenantAvailable;
 use App\Http\Middleware\Tenant\FinishTenantRequest;
+use App\Models\Central\Subscriptions\Subscription;
 use App\Models\Central\Tenants\Tenant;
 use App\Models\User;
 use Database\Factories\Central\DomainFactory;
@@ -25,6 +26,7 @@ uses(RefreshDatabase::class);
 
 test('tenant availability enforces domain ownership status and completed provisioning', function (bool $verified, StatusEnum $ownerStatus, TenantStatus $status, bool $prepared, string $routeName, int $expected): void {
     $owner = User::factory()->create(['status' => $ownerStatus]);
+    Subscription::factory()->create(['user_id' => $owner->id]);
     Event::fake([TenantCreated::class]);
     $tenant = Tenant::factory()->create(['user_id' => $owner->id, 'status' => $status,
         'schema_version' => $prepared ? 'completed-schema' : null, 'provisioned_at' => $prepared ? now() : null]);
@@ -100,6 +102,7 @@ test('tenant requests restore the central connection after success or an excepti
 
 test('ready shop public aliases redirect only to their verified primary and always end tenancy', function (): void {
     $owner = User::factory()->create();
+    Subscription::factory()->create(['user_id' => $owner->id]);
     Event::fake([TenantCreated::class]);
     $otherTenant = Tenant::factory()->create();
     DomainFactory::new()->create(['tenant_id' => $otherTenant->id, 'domain' => 'foreign-primary.example.com',

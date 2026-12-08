@@ -1,6 +1,7 @@
 <?php
 
 require_once dirname(__DIR__, 4).'/Support/ManualBillingFixtures.php';
+require_once dirname(__DIR__, 4).'/Support/QuotaChoiceFixtures.php';
 
 use App\Enums\Central\Billing\TransferStatusEnum;
 use App\Enums\Central\Subscriptions\StatusEnum as SubscriptionStatus;
@@ -12,12 +13,15 @@ use App\Models\Central\Roles\Role;
 use App\Models\Central\Subscriptions\Subscription;
 use App\Models\Central\Tenants\Tenant;
 use App\Models\User;
-use App\Services\Central\Tenants\TenantProfileProjection;
 use Database\Seeders\Central\AuthorizationSeeder;
 use Database\Seeders\Central\FreePlanSeeder;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
 use Stancl\Tenancy\Events\TenantCreated;
+use Tests\Support\QuotaFixturesWithoutOuterTransaction;
+
+pest()->use(QuotaFixturesWithoutOuterTransaction::class);
 
 beforeEach(function (): void {
     $this->withoutVite();
@@ -57,18 +61,24 @@ test('subscription reconciliation applies expired transitions and shop quotas id
     $staffSubscription = Subscription::factory()->create(['user_id' => $actor->id,
         'status' => SubscriptionStatus::ACTIVE, 'started_at' => now()->subMonth(),
         'period_starts_at' => now()->subMonth(), 'period_ends_at' => now()->subDay()]);
-    Tenant::factory()->count(3)->create(['user_id' => $owner->id, 'status' => TenantStatus::ACTIVE,
+    $shops = Tenant::factory()->count(3)->create(['user_id' => $owner->id, 'status' => TenantStatus::ACTIVE,
         'schema_version' => 'ready', 'provisioned_at' => now()]);
-    $this->mock(TenantProfileProjection::class)->shouldReceive('assertPrepared')->twice();
+    foreach ($shops as $shop) {
+        provisionQuotaFixture($shop);
+    }
 
     $this->actingAs($actor, 'central')->post(route('central.operations.subscriptions.reconcile'))
         ->assertSessionHasNoErrors()->assertRedirect(route('central.operations.index'))
         ->assertSessionHas('operations_result', fn (array $result): bool => $result['processed'] === 1 && $result['failed'] === 0);
-    expect($subscription->refresh()->status)->toBe(SubscriptionStatus::EXPIRED)
+    expect($subscription->refresh()->status)->toBe(SubscriptionStatus::ACTIVE)
         ->and($staffSubscription->refresh()->status)->toBe(SubscriptionStatus::ACTIVE)
         ->and(Subscription::where('user_id', $owner->id)->where('status', SubscriptionStatus::ACTIVE)->count())->toBe(1)
-        ->and(Tenant::where('user_id', $owner->id)->where('status', TenantStatus::OVER_QUOTA)->count())->toBe(1)
+        ->and(Tenant::where('user_id', $owner->id)->where('status', TenantStatus::ACTIVE)->count())->toBe(3)
+        ->and(DB::table('merchant_quota_choices')->where('user_id', $owner->id)->exists())->toBeTrue()
         ->and(Activity::forSubject($owner)->where('event', 'operations_subscription_reconciled')->count())->toBe(1);
+    confirmQuotaFixture($owner, $shops->take(2)->pluck('uuid')->all());
+    expect($subscription->refresh()->status)->toBe(SubscriptionStatus::EXPIRED)
+        ->and(Tenant::where('user_id', $owner->id)->where('status', TenantStatus::OVER_QUOTA)->count())->toBe(1);
     $this->post(route('central.operations.subscriptions.reconcile'))->assertSessionHasNoErrors();
     expect(Subscription::where('user_id', $owner->id)->count())->toBe(2);
 });

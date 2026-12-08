@@ -3,6 +3,7 @@
 use App\Enums\Central\Tenants\StatusEnum;
 use App\Enums\Tenant\Users\MembershipStatusEnum;
 use App\Models\Central\Countries\Country;
+use App\Models\Central\Subscriptions\Subscription;
 use App\Models\Tenant;
 use App\Models\Tenant\Shop\Shop;
 use App\Models\Tenant\Users\User as ShopUser;
@@ -373,6 +374,9 @@ test('each domain selects its own database and restores the central context afte
     $this->artisan('migrate', ['--no-interaction' => true])->assertSuccessful();
     $this->seed([DatabaseSeeder::class, TenantTestSeeder::class]);
     Tenant::query()->update(['status' => StatusEnum::ACTIVE]);
+    foreach (Tenant::all() as $tenant) {
+        Subscription::factory()->create(['user_id' => $tenant->user_id]);
+    }
     $captured = [];
     Event::listen(TenancyBootstrapped::class, function () use (&$captured): void {
         $captured[] = [ShopUser::firstOrFail()->email, DB::connection('tenant')->getDatabaseName(), Auth::getDefaultDriver()];

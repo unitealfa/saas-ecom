@@ -4,6 +4,7 @@ use App\Enums\Central\Tenants\StatusEnum as TenantStatus;
 use App\Enums\Central\Users\StatusEnum as OwnerStatus;
 use App\Enums\Tenant\Users\MembershipStatusEnum;
 use App\Enums\VerificationStatusEnum;
+use App\Models\Central\Subscriptions\Subscription;
 use App\Models\Tenant;
 use App\Models\Tenant\Users\User as ShopUser;
 use App\Models\User;
@@ -44,6 +45,7 @@ test('local diagnostics show correct domains isolated shop ids and measured quer
             'password' => 'LocalTest!2026-Owner',
             'status' => OwnerStatus::ACTIVE,
         ]);
+        Subscription::factory()->create(['user_id' => $owner->id]);
         $tenant = Tenant::factory()->create([
             'user_id' => $owner->id,
             'slug' => "boutique{$number}",

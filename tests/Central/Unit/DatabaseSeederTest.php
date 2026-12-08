@@ -8,6 +8,7 @@ use Database\Seeders\Central\FreePlanSeeder;
 use Database\Seeders\Central\GeographicAreaSeeder;
 use Database\Seeders\Central\LocalAuthenticationSeeder;
 use Database\Seeders\Central\LocalDevelopmentSeeder;
+use Database\Seeders\Central\ProductQuotaFeatureSeeder;
 use Database\Seeders\Central\SamexGeoMappingSeeder;
 use Database\Seeders\Central\SamexShippingRateSeeder;
 use Database\Seeders\Central\ShippingCarrierSeeder;
@@ -59,6 +60,7 @@ test('the default seeder initializes authorization before demonstration accounts
         TenantTeamQuotaFeatureSeeder::class,
         DomainQuotaFeatureSeeder::class,
         CartLifetimeFeatureSeeder::class,
+        ProductQuotaFeatureSeeder::class,
         AuthorizationSeeder::class,
         LocalDevelopmentSeeder::class,
         LocalAuthenticationSeeder::class,
