@@ -17,6 +17,7 @@ use Throwable;
 
 final class ProductImageService
 {
+    /** @param array<string, mixed> $data */
     public function add(User $actor, string $productUuid, array $data, UploadedFile $file): string
     {
         abort_unless(tenancy()->initialized, 403);

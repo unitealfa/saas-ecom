@@ -12,6 +12,7 @@ final class AcceptTeamInvitationRequest extends FormRequest
         return tenancy()->initialized;
     }
 
+    /** @return array<string, mixed> */
     public function rules(): array
     {
         return [

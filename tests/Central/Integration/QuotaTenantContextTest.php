@@ -45,8 +45,47 @@ test('reconciliation returns to central context when a shop profile is missing',
             $table->uuid('tenant_uuid');
         });
         Schema::connection('tenant')->create('users', function (Blueprint $table): void {
-            $table->uuid('central_user_uuid');
+            $table->id();
+            $table->uuid('uuid')->nullable();
+            $table->uuid('central_user_uuid')->nullable();
+            $table->string('email')->nullable();
+            $table->unsignedTinyInteger('membership_status')->default(1);
+            $table->timestamp('quota_disabled_at')->nullable();
             $table->softDeletes();
+            $table->timestamps();
+        });
+
+        Schema::connection('tenant')->create('roles', function (Blueprint $table): void {
+            $table->id();
+            $table->uuid('uuid');
+            $table->string('label');
+            $table->string('guard_name');
+            $table->boolean('is_system')->default(false);
+            $table->boolean('is_protected')->default(false);
+            $table->boolean('is_super_admin')->default(false);
+            $table->timestamp('quota_disabled_at')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::connection('tenant')->create('team_invitations', function (Blueprint $table): void {
+            $table->id();
+            $table->uuid('uuid');
+            $table->string('email');
+            $table->timestamp('accepted_at')->nullable();
+            $table->timestamp('revoked_at')->nullable();
+            $table->timestamp('expires_at');
+            $table->timestamp('quota_disabled_at')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::connection('tenant')->create('products', function (Blueprint $table): void {
+            $table->id();
+            $table->uuid('uuid');
+            $table->string('name');
+            $table->unsignedTinyInteger('status');
+            $table->timestamp('quota_disabled_at')->nullable();
+            $table->softDeletes();
+            $table->timestamps();
         });
         tenancy()->end();
         $state = app(QuotaService::class)->snapshot($actor, $owner)['state'];

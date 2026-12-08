@@ -33,7 +33,7 @@ class CentralActivityService
         return $page;
     }
 
-    /** @return array{log_name: \Illuminate\Support\Collection, event: \Illuminate\Support\Collection} */
+    /** @return array{log_name: \Illuminate\Support\Collection<int, mixed>, event: \Illuminate\Support\Collection<int, mixed>} */
     public function suggestions(User $actor): array
     {
         Gate::forUser($actor)->authorize('viewAny', Activity::class);

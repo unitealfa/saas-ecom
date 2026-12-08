@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Central\Tenants\Tenant;
 use Closure;
 use Illuminate\Database\MySqlConnection;
 use RuntimeException;
@@ -24,13 +25,23 @@ final class ReferenceCacheMySqlConnection extends MySqlConnection
     /** @var array<string, string> */
     private array $referenceWriters = [];
 
+    /** @param array<array-key, mixed> $bindings */
     protected function run($query, $bindings, Closure $callback): mixed
     {
         if (! ReferenceCacheGeneration::enabled() || $this->pretending() || (preg_match('/\A\s*select\b/i', $query) && ! str_contains($query, ';'))) {
             return parent::run($query, $bindings, $callback);
         }
 
-        $tenant = $this->getName() === 'tenant' ? tenancy()->tenant?->uuid : null;
+        $tenant = null;
+        if ($this->getName() === 'tenant') {
+            $activeTenant = tenancy()->tenant;
+            if ($activeTenant !== null) {
+                if (! $activeTenant instanceof Tenant) {
+                    throw new RuntimeException('Unexpected reference cache tenant model.');
+                }
+                $tenant = $activeTenant->uuid;
+            }
+        }
         $catalogs = $this->catalogsFor($query, $tenant);
         if ($catalogs === []) {
             return parent::run($query, $bindings, $callback);
@@ -73,6 +84,7 @@ final class ReferenceCacheMySqlConnection extends MySqlConnection
         return $result;
     }
 
+    /** @return array<array-key, mixed>|null */
     protected function fireConnectionEvent($event): mixed
     {
         if ($this->transactionLevel() === 0 && in_array($event, ['committed', 'rollingBack'], true) && $this->referenceWriters !== []) {

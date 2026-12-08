@@ -13,6 +13,7 @@ final class UpdateProductRequest extends FormRequest
         return Gate::forUser($this->user('tenant'))->allows('update', Product::class);
     }
 
+    /** @return array<string, mixed> */
     public function rules(): array
     {
         return [

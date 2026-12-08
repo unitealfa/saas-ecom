@@ -34,7 +34,7 @@ class QuotaService
         Gate::forUser($actor)->authorize('viewQuota', $owner);
         $subscription = $this->current($owner);
         $expired = $subscription === null || $subscription->effectiveStartsAt()->isFuture()
-            || ($subscription->effectiveEndsAt() !== null && ! $subscription->effectiveEndsAt()->isFuture());
+            || ! Subscription::whereKey($subscription->id)->currentlyEffective()->exists();
         $grant = $expired ? null : PlanFeature::query()->where('plan_id', $subscription->plan_id)
             ->whereHas('feature', fn ($query) => $query->where('code', Feature::SHOPS_CODE))->first();
 
@@ -102,6 +102,9 @@ class QuotaService
         $subscriptions = Subscription::where('user_id', $owner->id)->orderBy('id')->get();
         $shops = Tenant::withTrashed()->where('user_id', $owner->id)->orderBy('id')->get(['id', 'status', 'activation_priority', 'updated_at', 'deleted_at']);
 
-        return hash('sha256', json_encode([$subscriptions->map(fn (Subscription $subscription) => $subscription->transitionState())->all(), $shops->toArray()], JSON_THROW_ON_ERROR));
+        $pending = DB::table('merchant_quota_choices')->where('user_id', $owner->id)
+            ->first(['source_subscription_id', 'target_subscription_id', 'target_plan_id', 'stage', 'version']);
+
+        return hash('sha256', json_encode([$subscriptions->map(fn (Subscription $subscription) => $subscription->transitionState())->all(), $shops->toArray(), $pending], JSON_THROW_ON_ERROR));
     }
 }

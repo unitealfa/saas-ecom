@@ -55,7 +55,7 @@ class GeographyCatalog
     /** @return array{provinces: array<int, array<string, mixed>>, municipalities: array<array-key, mixed>} */
     public function shopAddressOptions(): array
     {
-        return $this->remember('shop-address-options', function (): array {
+        $read = function (): array {
             $areas = GeographicArea::selectable()->with('parent:id,uuid')->orderBy('name_fr')->get();
 
             return [
@@ -63,7 +63,22 @@ class GeographyCatalog
                 'municipalities' => $areas->where('type', GeoZoneTypeEnum::MUNICIPALITY)
                     ->map($this->row(...))->groupBy('parent_uuid')->toArray(),
             ];
-        });
+        };
+
+        $cached = $this->remember('shop-address-options', $read);
+
+        $provinces = is_array($cached['provinces'] ?? null)
+            ? ReferenceCacheGeneration::rows($cached['provinces'])
+            : null;
+
+        if ($provinces === null || ! is_array($cached['municipalities'] ?? null)) {
+            return $read();
+        }
+
+        return [
+            'provinces' => $provinces,
+            'municipalities' => $cached['municipalities'],
+        ];
     }
 
     public function belongsTo(string $communeUuid, string $provinceUuid): bool
@@ -95,18 +110,18 @@ class GeographyCatalog
     }
 
     /**
-     * @template T of array<string, mixed>
-     *
-     * @param  Closure(): T  $read
-     * @return T
+     * @param  Closure(): array<string, mixed>  $read
+     * @return array<string, mixed>
      */
     private function remember(string $key, Closure $read): array
     {
-        return ReferenceCacheGeneration::catalog($this->connection(), 'geography', $key, $read, function () use ($read, $key): array {
+        $cached = ReferenceCacheGeneration::catalog($this->connection(), 'geography', $key, $read, function () use ($read, $key): array {
             $store = $this->store();
 
             return $store->remember($store->get('version', 'initial').':'.$key, self::TTL, $read);
         });
+
+        return ReferenceCacheGeneration::stringMap($cached) ?? $read();
     }
 
     /** Un cache fichier par base de données, pour ne jamais mélanger deux environnements. */

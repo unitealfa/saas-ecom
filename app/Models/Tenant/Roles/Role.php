@@ -11,6 +11,15 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Spatie\Permission\Models\Role as PackageRole;
 use Stancl\Tenancy\Database\Concerns\TenantConnection;
 
+/**
+ * @property bool $is_system
+ * @property bool $is_protected
+ * @property bool $is_super_admin
+ * @property int $permission_version
+ * @property string $label
+ * @property string $permission_signature
+ * @property string|null $quota_disabled_at
+ */
 #[Fillable(['name', 'label'])]
 class Role extends PackageRole
 {

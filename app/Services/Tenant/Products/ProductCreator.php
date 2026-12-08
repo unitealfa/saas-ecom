@@ -21,6 +21,7 @@ final class ProductCreator
     public function __construct(private readonly TenantQuotaService $quotas, private readonly ProductImageService $images,
         private readonly ProductPublication $publication, private readonly ProductEditor $editor) {}
 
+    /** @param array<string, mixed> $data */
     public function create(User $actor, array $data): Product
     {
         abort_unless(tenancy()->initialized, 403);

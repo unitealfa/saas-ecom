@@ -22,6 +22,7 @@ class UpdatePlanRequest extends FormRequest
         $this->merge(PlanCreationService::normalize($this->all()));
     }
 
+    /** @return array<string, mixed> */
     public function rules(): array
     {
         return PlanUpdateService::rules();

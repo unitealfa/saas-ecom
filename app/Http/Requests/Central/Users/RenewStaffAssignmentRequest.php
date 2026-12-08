@@ -12,6 +12,7 @@ class RenewStaffAssignmentRequest extends FormRequest
         return Gate::forUser($this->user('central'))->allows('renewStaffAssignments', $this->route('user'));
     }
 
+    /** @return array<string, mixed> */
     public function rules(): array
     {
         return [

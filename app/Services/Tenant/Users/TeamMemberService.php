@@ -22,7 +22,7 @@ final class TeamMemberService
             $member->updated_at?->toISOString(), $member->deleted_at?->toISOString()], JSON_THROW_ON_ERROR));
     }
 
-    /** @param array{action:string,expected_state:string,last_name?:string,first_name?:string} $data */
+    /** @param array{action:string,expected_state:string,last_name?:string|null,first_name?:string|null} $data */
     public function change(User $actor, User $member, array $data): void
     {
         abort_unless(tenancy()->initialized, 403);
@@ -37,7 +37,15 @@ final class TeamMemberService
             $action = $data['action'];
             if ($action === 'update') {
                 abort_unless($member->status === StatusEnum::ACTIVE && ! $member->trashed(), 409);
-                $member->forceFill(['last_name' => $data['last_name'], 'first_name' => $data['first_name'] ?? null])->save();
+                $lastName = $data['last_name'] ?? null;
+
+                if ($lastName === null || trim($lastName) === '') {
+                    throw ValidationException::withMessages([
+                        'last_name' => 'Last name is required.',
+                    ]);
+                }
+
+                $member->forceFill(['last_name' => $lastName, 'first_name' => $data['first_name'] ?? null])->save();
             } elseif ($action === 'suspend') {
                 abort_unless($member->membership_status === MembershipStatusEnum::ACTIVE && ! $member->trashed(), 409);
                 $member->forceFill(['membership_status' => MembershipStatusEnum::SUSPENDED,

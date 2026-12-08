@@ -11,7 +11,11 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 use LogicException;
 use Stancl\Tenancy\Database\Concerns\TenantConnection;
 
-/** SOCIAL only, despite sharing the shop_addresses table. */
+/**
+ * SOCIAL only, despite sharing the shop_addresses table.
+ *
+ * @property ShopProfileRecordTypeEnum $record_type
+ */
 class ShopSocialLink extends Model
 {
     use HasPublicUuid, SoftDeletes, TenantConnection;

@@ -13,6 +13,7 @@ final class StoreProductImageRequest extends FormRequest
         return Gate::forUser($this->user('tenant'))->allows('images', Product::class);
     }
 
+    /** @return array<string, mixed> */
     public function rules(): array
     {
         return [

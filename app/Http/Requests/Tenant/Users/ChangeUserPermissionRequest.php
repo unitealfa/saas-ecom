@@ -13,6 +13,7 @@ final class ChangeUserPermissionRequest extends FormRequest
             $this->input('action') === 'renew' ? 'renewPermission' : 'managePermissions', $this->route('member'));
     }
 
+    /** @return array<string, mixed> */
     public function rules(): array
     {
         return [

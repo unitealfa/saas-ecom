@@ -119,7 +119,7 @@ test('verified owners enter their shop once through a browser-bound signed grant
         return [$product->uuid, hash('sha256', json_encode($product->getRawOriginal(), JSON_THROW_ON_ERROR))];
     });
     $this->get($base.'/admin/products')->assertOk()->assertSee('Sac');
-    $this->get($base.'/admin/products/'.$productUuid.'/edit')->assertOk()->assertSee('Modifier le produit');
+    $this->get($base.'/admin/products/'.$productUuid.'/edit')->assertOk()->assertSee('Informations du produit');
     $this->get($base.'/admin/products/'.$productUuid.'/options')->assertOk()->assertSee('Créer l’option et les variantes');
     $changes = ['name' => 'Sac modifié', 'slug' => 'sac', 'category_uuid' => $parentUuid,
         'sale_unit' => 'pièce', 'description' => 'Description', 'expected_state' => $productState];

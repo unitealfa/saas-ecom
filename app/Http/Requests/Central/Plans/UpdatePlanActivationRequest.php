@@ -16,6 +16,7 @@ class UpdatePlanActivationRequest extends FormRequest
         return $plan instanceof Plan && Gate::forUser($this->user('central'))->allows('activate', $plan);
     }
 
+    /** @return array<string, mixed> */
     public function rules(): array
     {
         return PlanActivationService::rules();

@@ -11,6 +11,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Stancl\Tenancy\Database\Concerns\TenantConnection;
 
+/**
+ * @property ProductTypeEnum $type
+ * @property PublicationStatusEnum $status
+ */
 class Product extends Model
 {
     use HasPublicUuid, SoftDeletes, TenantConnection;

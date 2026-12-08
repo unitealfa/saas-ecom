@@ -23,6 +23,9 @@ class SyncTenantProfiles extends Command
         Tenant::whereNotNull('schema_version')->whereNotNull('provisioned_at')
             ->chunkById(100, function ($tenants) use (&$count): void {
                 foreach ($tenants as $tenant) {
+                    if (! $tenant instanceof Tenant) {
+                        throw new \LogicException('Unexpected tenant model.');
+                    }
                     SyncTenantProfile::dispatch($tenant->id, $tenant->uuid);
                     $count++;
                 }

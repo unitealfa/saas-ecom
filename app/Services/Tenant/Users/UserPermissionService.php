@@ -2,6 +2,7 @@
 
 namespace App\Services\Tenant\Users;
 
+use App\Models\Shared\Authorization\PermissionAssignment;
 use App\Models\Tenant\Permissions\Permission;
 use App\Models\Tenant\Shop\Shop;
 use App\Models\Tenant\Users\User;
@@ -14,10 +15,19 @@ final class UserPermissionService
 {
     public function state(User $member): string
     {
-        $grants = $member->permissions()->orderBy('permissions.id')->get()->map(fn ($permission): array => [
-            $permission->uuid, $permission->pivot->assigned_at?->toDateTimeString(),
-            $permission->pivot->expires_at?->toDateTimeString(),
-        ])->all();
+        $grants = $member->permissions()->orderBy('permissions.id')->get()->map(function ($permission): array {
+            $pivot = $permission->getRelation('pivot');
+
+            if (! $pivot instanceof PermissionAssignment) {
+                throw new \LogicException('Invalid permission assignment pivot.');
+            }
+
+            return [
+                $permission->uuid,
+                $pivot->assigned_at->toDateTimeString(),
+                $pivot->expires_at?->toDateTimeString(),
+            ];
+        })->all();
 
         return hash('sha256', json_encode($grants, JSON_THROW_ON_ERROR));
     }

@@ -11,6 +11,7 @@ use Illuminate\Validation\ValidationException;
 
 final class TagCreator
 {
+    /** @param array<string, mixed> $data */
     public function create(User $actor, array $data): void
     {
         abort_unless(tenancy()->initialized, 403);

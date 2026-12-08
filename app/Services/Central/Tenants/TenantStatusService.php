@@ -144,6 +144,19 @@ class TenantStatusService
         if (app(QuotaChoices::class)->defer($owner, $subscription, $subscription->plan_id, $subscription)) {
             return;
         }
+    }
+
+    public function prepareQuotaShops(User $owner, ?User $actor = null): void
+    {
+        if (tenancy()->initialized || DB::transactionLevel() === 0) {
+            throw new LogicException('Quota preparation requires the central transaction.');
+        }
+
+        $owner = User::whereKey($owner->id)->lockForUpdate()->firstOrFail();
+
+        /** @var Collection<int, Tenant> $shops */
+        $shops = Tenant::where('user_id', $owner->id)->orderBy('id')->lockForUpdate()->get();
+
         foreach ($this->eligibleShops($shops) as $shop) {
             if ($shop->status === StatusEnum::ACTIVE) {
                 $this->preparedForAutomaticQuota($actor, $owner, $shop);
@@ -356,6 +369,12 @@ class TenantStatusService
 
     private function shopsGrant(Subscription $subscription, bool $required = true): ?PlanFeature
     {
+        if (! Subscription::whereKey($subscription->id)
+            ->whereIn('status', [\App\Enums\Central\Subscriptions\StatusEnum::ACTIVE, \App\Enums\Central\Subscriptions\StatusEnum::TRIAL])
+            ->currentlyEffective()->exists()) {
+            return null;
+        }
+
         $query = Feature::where('code', Feature::SHOPS_CODE)->active();
         $feature = $required ? $query->firstOrFail() : $query->first();
 

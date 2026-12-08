@@ -12,11 +12,13 @@ use App\Models\Tenant\Media\Media;
 use App\Models\Tenant\Permissions\Permission;
 use App\Models\Tenant\Roles\Role;
 use App\Services\Tenant\Authorization\TenantAuthorizationMode;
+use Carbon\CarbonImmutable;
 use Database\Factories\Tenant\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Attributes\UseFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -31,6 +33,9 @@ use Stancl\Tenancy\Database\Concerns\TenantConnection;
 /**
  * @property StatusEnum $status
  * @property MembershipStatusEnum $membership_status
+ * @property CarbonImmutable|null $quota_disabled_at
+ * @property-read \Illuminate\Database\Eloquent\Collection<int, Role> $roles
+ * @property-read \Illuminate\Database\Eloquent\Collection<int, Permission> $permissions
  */
 #[Fillable(['last_name', 'first_name', 'email', 'phone', 'password', 'locale'])]
 #[Hidden(['id', 'password', 'remember_token', 'central_user_uuid', 'two_factor_secret', 'two_factor_recovery_codes'])]
@@ -53,9 +58,23 @@ class User extends Authenticatable implements PasskeyUser
     use LogsSafeActivity;
     use PasskeyAuthenticatable;
 
+    /**
+     * @return HasMany<\Laravel\Passkeys\Passkey, Model>
+     */
     public function passkeys(): HasMany
     {
-        return $this->hasMany(Passkey::class);
+        return self::passkeyRelation($this, Passkey::class);
+    }
+
+    /**
+     * @param  class-string<\Laravel\Passkeys\Passkey>  $model
+     * @return HasMany<\Laravel\Passkeys\Passkey, Model>
+     */
+    private static function passkeyRelation(
+        Model $owner,
+        string $model,
+    ): HasMany {
+        return $owner->hasMany($model, 'user_id');
     }
 
     public function getPasskeyUserHandle(): string
@@ -88,7 +107,11 @@ class User extends Authenticatable implements PasskeyUser
             ->wherePivot('expires_at', '>', $now)->exists();
     }
 
-    /** Spatie's checkPermissionTo/can delegate to the overridden hasPermissionTo. */
+    /**
+     * Spatie's checkPermissionTo/can delegate to the overridden hasPermissionTo.
+     *
+     * @return Collection<int, \Spatie\Permission\Models\Permission>
+     */
     public function getPermissionsViaRoles(): Collection
     {
         return TenantAuthorizationMode::individualOnly() ? collect() : $this->legacyPermissionsViaRoles();
@@ -100,6 +123,7 @@ class User extends Authenticatable implements PasskeyUser
             && $this->legacyHasPermissionViaRole($permission);
     }
 
+    /** @return Collection<int, Permission> */
     public function getDirectPermissions(): Collection
     {
         if (! TenantAuthorizationMode::individualOnly()) {
@@ -111,6 +135,7 @@ class User extends Authenticatable implements PasskeyUser
             ->wherePivot('expires_at', '>', $now)->get();
     }
 
+    /** @return Collection<int, covariant \Spatie\Permission\Models\Permission> */
     public function getAllPermissions(): Collection
     {
         return TenantAuthorizationMode::individualOnly()

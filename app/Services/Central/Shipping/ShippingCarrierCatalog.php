@@ -26,11 +26,50 @@ class ShippingCarrierCatalog
             ->map(static fn (ShippingCarrier $carrier): array => $carrier->only(self::COLUMNS))
             ->all());
 
-        return ReferenceCacheGeneration::catalog($this->connection(), 'carriers', 'active', $read, function () use ($read): array {
+        $cached = ReferenceCacheGeneration::catalog($this->connection(), 'carriers', 'active', $read, function () use ($read): array {
             $store = $this->store();
 
             return $store->remember($store->get('version', 'initial').':'.'active', self::TTL, $read);
         });
+
+        $rows = self::validatedRows($cached);
+
+        if ($rows !== null) {
+            return $rows;
+        }
+
+        return self::validatedRows($read())
+            ?? throw new \LogicException('Invalid shipping carrier catalogue.');
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $data
+     * @return list<array{uuid: string, code: string, name: string}>|null
+     */
+    private static function validatedRows(array $data): ?array
+    {
+        if (! array_is_list($data)) {
+            return null;
+        }
+
+        $result = [];
+
+        foreach ($data as $row) {
+            if (! is_array($row)
+                || ! is_string($row['uuid'] ?? null)
+                || ! is_string($row['code'] ?? null)
+                || ! is_string($row['name'] ?? null)) {
+                return null;
+            }
+
+            $result[] = [
+                'uuid' => $row['uuid'],
+                'code' => $row['code'],
+                'name' => $row['name'],
+            ];
+        }
+
+        return $result;
     }
 
     /** Change la version du cache : toutes les entrées existantes deviennent inaccessibles. */

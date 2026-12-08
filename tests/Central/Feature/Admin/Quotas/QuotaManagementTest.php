@@ -11,13 +11,17 @@ use App\Models\Central\Subscriptions\Subscription;
 use App\Models\Central\Tenants\Tenant;
 use App\Models\User;
 use App\Services\Central\Subscriptions\QuotaService;
-use App\Services\Central\Tenants\TenantProfileProjection;
 use Database\Seeders\Central\AuthorizationSeeder;
 use Database\Seeders\Central\FreePlanSeeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
 use Stancl\Tenancy\Events\TenantCreated;
+use Tests\Support\QuotaFixturesWithoutOuterTransaction;
+
+require_once dirname(__DIR__, 4).'/Support/QuotaChoiceFixtures.php';
+
+pest()->use(QuotaFixturesWithoutOuterTransaction::class);
 
 function quotaActor(string $permission): User
 {
@@ -56,13 +60,19 @@ test('reconciliation applies the current quota and records an audit under its de
     $first = Tenant::factory()->create(['user_id' => $owner->id, 'status' => TenantStatus::ACTIVE, 'schema_version' => 'ready', 'provisioned_at' => now(), 'activation_priority' => 1]);
     $second = Tenant::factory()->create(['user_id' => $owner->id, 'status' => TenantStatus::ACTIVE, 'schema_version' => 'ready', 'provisioned_at' => now(), 'activation_priority' => 2]);
     $suspended = Tenant::factory()->create(['user_id' => $owner->id, 'status' => TenantStatus::SUSPENDED, 'schema_version' => 'ready', 'provisioned_at' => now()]);
-    $this->mock(TenantProfileProjection::class)->shouldReceive('assertPrepared')->once();
+    provisionQuotaFixture($first);
+    provisionQuotaFixture($second);
     $state = app(QuotaService::class)->snapshot($actor, $owner)['state'];
     $this->actingAs($actor, 'central')->post(route('central.quotas.reconcile', $owner), ['expected_state' => $state])->assertSessionHasNoErrors();
     $this->assertDatabaseHas('activity_log', ['event' => 'quota_reconciled', 'subject_id' => $owner->id]);
+    expect($first->fresh()->status)->toBe(TenantStatus::ACTIVE)
+        ->and($second->fresh()->status)->toBe(TenantStatus::ACTIVE)
+        ->and(DB::table('merchant_quota_choices')->where('user_id', $owner->id)->exists())->toBeTrue();
+    $this->actingAs($actor, 'central')->post(route('central.quotas.reconcile', $owner), ['expected_state' => $state])->assertSessionHasErrors('expected_state');
+    confirmQuotaFixture($owner, [$first->uuid]);
     expect($first->fresh()->status)->toBe(TenantStatus::ACTIVE)->and($second->fresh()->status)->toBe(TenantStatus::OVER_QUOTA)
         ->and($suspended->fresh()->status)->toBe(TenantStatus::SUSPENDED);
-    $this->get(route('central.quotas.history', $owner))->assertOk()->assertSee('Réconciliation des quotas demandée')
+    $this->actingAs($actor, 'central')->get(route('central.quotas.history', $owner))->assertOk()->assertSee('Réconciliation des quotas demandée')
         ->assertSee('Choix des boutiques actives sous quota mis à jour')->assertSee('Hors quota');
     $this->post(route('central.quotas.reconcile', $owner), ['expected_state' => $state])->assertSessionHasErrors('expected_state');
 });
@@ -82,8 +92,8 @@ test('reconciliation resolves an expired subscription and applies the free quota
     $reviewer = User::factory()->create();
     $owner = User::factory()->create(['legal_profile_version' => 1, 'legal_verification_status' => VerificationStatusEnum::VERIFIED, 'legal_verified_at' => now(), 'legal_verified_by_id' => $reviewer->id]);
     $expired = Subscription::factory()->create(['user_id' => $owner->id, 'period_starts_at' => now()->subMonths(2), 'period_ends_at' => now()->subMonth()]);
-    Tenant::factory()->create(['user_id' => $owner->id, 'status' => TenantStatus::ACTIVE, 'schema_version' => 'ready', 'provisioned_at' => now()]);
-    $this->mock(TenantProfileProjection::class)->shouldReceive('assertPrepared')->once();
+    $shop = Tenant::factory()->create(['user_id' => $owner->id, 'status' => TenantStatus::ACTIVE, 'schema_version' => 'ready', 'provisioned_at' => now()]);
+    provisionQuotaFixture($shop);
     $state = app(QuotaService::class)->snapshot($actor, $owner)['state'];
     $this->actingAs($actor, 'central')->post(route('central.quotas.reconcile', $owner), ['expected_state' => $state])->assertSessionHasNoErrors();
     expect($expired->fresh()->status)->toBe(StatusEnum::EXPIRED)

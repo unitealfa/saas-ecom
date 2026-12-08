@@ -2,6 +2,7 @@
 
 namespace App\Services\Tenant\Users;
 
+use App\Models\Shared\Authorization\PermissionAssignment;
 use App\Models\Tenant\Roles\Role;
 use App\Models\Tenant\Shop\Shop;
 use App\Models\Tenant\Users\User;
@@ -13,9 +14,18 @@ final class UserRoleService
 {
     public function state(User $member): string
     {
-        $roles = $member->roles()->orderBy('roles.id')->get()->map(fn ($role): array => [
-            $role->uuid, $role->pivot->assigned_at?->toDateTimeString(),
-        ])->all();
+        $roles = $member->roles()->orderBy('roles.id')->get()->map(function ($role): array {
+            $pivot = $role->getRelation('pivot');
+
+            if (! $pivot instanceof PermissionAssignment) {
+                throw new \LogicException('Invalid role assignment pivot.');
+            }
+
+            return [
+                $role->uuid,
+                $pivot->assigned_at->toDateTimeString(),
+            ];
+        })->all();
 
         return hash('sha256', json_encode($roles, JSON_THROW_ON_ERROR));
     }

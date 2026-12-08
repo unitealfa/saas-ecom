@@ -32,12 +32,14 @@ class PublicPlanCatalog
 
         $read = $this->rows(...);
 
-        return ReferenceCacheGeneration::catalog((new Plan)->getConnection(), 'plans', 'available', $read, function () use ($read): array {
+        $cached = ReferenceCacheGeneration::catalog((new Plan)->getConnection(), 'plans', 'available', $read, function () use ($read): array {
             $store = Cache::store('file');
             $version = $store->get($this->versionKey(), 'initial');
 
             return $store->remember($this->entryKey($version), self::TTL, $read);
         });
+
+        return ReferenceCacheGeneration::rows($cached) ?? $read();
     }
 
     /** Invalide le cache après modification du catalogue. */

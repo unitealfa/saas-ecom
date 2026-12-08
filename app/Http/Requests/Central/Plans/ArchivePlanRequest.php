@@ -16,6 +16,7 @@ class ArchivePlanRequest extends FormRequest
         return $plan instanceof Plan && Gate::forUser($this->user('central'))->allows('archive', $plan);
     }
 
+    /** @return array<string, mixed> */
     public function rules(): array
     {
         return PlanArchiveService::rules();

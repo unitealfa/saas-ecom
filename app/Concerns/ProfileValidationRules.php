@@ -2,18 +2,18 @@
 
 namespace App\Concerns;
 
-use App\Models\User;
-use Illuminate\Contracts\Validation\ValidationRule;
+use App\Models\Central\Users\User;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Unique;
 
-trait ProfileValidationRules
+final class ProfileValidationRules
 {
     /**
      * Get the validation rules used to validate user profiles.
      *
-     * @return array<string, array<int, ValidationRule|array<mixed>|string>>
+     * @return array<string, array<int, Unique|string>>
      */
-    protected function profileRules(?int $userId = null): array
+    public function profileRules(?int $userId = null): array
     {
         return [
             'name' => $this->nameRules(),
@@ -24,9 +24,9 @@ trait ProfileValidationRules
     /**
      * Get the validation rules used to validate user names.
      *
-     * @return array<int, ValidationRule|array<mixed>|string>
+     * @return array<int, Unique|string>
      */
-    protected function nameRules(): array
+    private function nameRules(): array
     {
         return ['required', 'string', 'max:255'];
     }
@@ -34,9 +34,9 @@ trait ProfileValidationRules
     /**
      * Get the validation rules used to validate user emails.
      *
-     * @return array<int, ValidationRule|array<mixed>|string>
+     * @return array<int, Unique|string>
      */
-    protected function emailRules(?int $userId = null): array
+    private function emailRules(?int $userId = null): array
     {
         return [
             'required',

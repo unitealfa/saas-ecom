@@ -12,6 +12,7 @@ final class TeamInvitationNotification extends Notification
 
     public function __construct(private readonly string $url, private readonly string $shopName) {}
 
+    /** @return list<string> */
     public function via(object $notifiable): array
     {
         return ['mail'];

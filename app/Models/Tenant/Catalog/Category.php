@@ -14,6 +14,7 @@ class Category extends Model
 
     protected $guarded = ['*'];
 
+    /** @return BelongsTo<Category, $this> */
     public function parent(): BelongsTo
     {
         return $this->belongsTo(self::class, 'parent_id')->withTrashed();

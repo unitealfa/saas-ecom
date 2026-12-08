@@ -313,14 +313,14 @@ class SaasPaymentService
                         $sourceId = $current->getAttribute('source_proof_media_id');
                         $source = $sourceId === null ? null : $current->documents()->whereKey($sourceId)->first();
                         $hashes = array_values(array_unique(array_filter([$proof->file_hash, $source?->file_hash])));
-                        if ($hashes === [] || count(array_filter($hashes, fn ($hash) => preg_match('/^[a-f0-9]{64}$/D', $hash))) !== count($hashes)) {
+                        if ($hashes === [] || count(array_filter($hashes, fn ($hash): bool => preg_match('/^[a-f0-9]{64}$/D', $hash) === 1)) !== count($hashes)) {
                             $this->fail('Empreinte du justificatif indisponible.');
                         }
                         sort($hashes, SORT_STRING);
                         $reference = $current->getAttribute('transfer_reference'); // historical only
                         $account = ($current->getAttribute('encrypted_transfer_details') ?? [])['account'] ?? null;
                         $accountKey = $current->getAttribute('financial_account_key'); // historical only
-                        $fingerprint = hash('sha256', 'external-proof:v1:'.($source?->file_hash ?? $proof->file_hash));
+                        $fingerprint = hash('sha256', 'external-proof:v1:'.($source->file_hash ?? $proof->file_hash));
                     }
                     $netDue = $invoice->status === DocumentStatusEnum::ISSUED ? $this->balances->balance($actor, $invoice)['net_due'] : $invoice->total_amount;
                     $received = ['occurred_at' => $cash ? CarbonImmutable::parse($values['occurred_at']) : ($current->getAttribute('occurred_at') ?? now()),

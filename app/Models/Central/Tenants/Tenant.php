@@ -7,9 +7,11 @@ use App\DTOs\Tenant\Shop\ShopSettings;
 use App\Enums\Central\Tenants\StatusEnum;
 use App\Models\Central\Domains\Domain;
 use App\Models\Central\Users\User;
+use Carbon\CarbonImmutable;
 use Database\Factories\Central\TenantFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -23,6 +25,11 @@ use Stancl\Tenancy\Database\Models\Tenant as BaseTenant;
 /**
  * @property int $id
  * @property StatusEnum $status
+ * @property string $uuid
+ * @property string $shop_name
+ * @property string|null $schema_version
+ * @property CarbonImmutable|null $provisioned_at
+ * @property-read Collection<int, Domain> $domains
  */
 #[Fillable(['internal_label', 'shop_name', 'slug'])]
 #[Hidden(['id', 'user_id', 'data', 'creation_key', 'creation_hash'])]

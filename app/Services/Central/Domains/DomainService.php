@@ -117,7 +117,9 @@ class DomainService
                 if ($grant === null) {
                     throw ValidationException::withMessages(['domain' => 'Votre offre ne comprend pas de domaine supplémentaire.']);
                 }
-                $count = Domain::where('tenant_id', $tenant->id)->lockForUpdate()->get()->count();
+                // Count the locked rows without replacing the locking read by an aggregate.
+                $lockedDomains = Domain::where('tenant_id', $tenant->id)->lockForUpdate()->get();
+                $count = count($lockedDomains->all());
                 if ($grant->limit !== null && max(0, $count - 1) >= $grant->limit) {
                     throw ValidationException::withMessages(['domain' => "Votre offre autorise {$grant->limit} domaine(s) supplémentaire(s) par boutique."]);
                 }

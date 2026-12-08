@@ -17,6 +17,7 @@ use Illuminate\Support\Str;
 use Stancl\Tenancy\Database\Models\Domain as BaseDomain;
 
 /**
+ * @property int $tenant_id
  * @property VerificationStatusEnum $verification_status
  * @property TypeEnum $type
  * @property CertificateStatusEnum|null $certificate_status

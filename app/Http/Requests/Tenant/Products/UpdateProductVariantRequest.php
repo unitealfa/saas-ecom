@@ -13,6 +13,7 @@ final class UpdateProductVariantRequest extends FormRequest
         return Gate::forUser($this->user('tenant'))->allows('variants', Product::class);
     }
 
+    /** @return array<string, mixed> */
     public function rules(): array
     {
         return [

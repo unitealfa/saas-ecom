@@ -12,7 +12,6 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Title('Profile settings')] class extends Component {
-    use ProfileValidationRules;
 
     public string $name = '';
     public string $email = '';
@@ -41,7 +40,7 @@ new #[Title('Profile settings')] class extends Component {
         $this->email = strtolower(trim($this->email));
 
         $validated = $this->validate([
-            ...$this->profileRules($user->id),
+            ...app(ProfileValidationRules::class)->profileRules($user->id),
             'phone' => ['nullable', 'string', 'max:255'],
             'country_uuid' => ['required', 'uuid'],
             'phone_country_uuid' => ['required', 'uuid'],

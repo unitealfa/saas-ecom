@@ -14,6 +14,7 @@ final class StoreProductOptionRequest extends FormRequest
         return Gate::forUser($this->user('tenant'))->allows('options', Product::class);
     }
 
+    /** @return array<string, mixed> */
     public function rules(): array
     {
         return ProductOptions::rules();

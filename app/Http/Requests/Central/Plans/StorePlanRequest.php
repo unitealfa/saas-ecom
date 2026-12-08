@@ -19,6 +19,7 @@ class StorePlanRequest extends FormRequest
         $this->merge(PlanCreationService::normalize($this->all()));
     }
 
+    /** @return array<string, mixed> */
     public function rules(): array
     {
         return PlanCreationService::rules();

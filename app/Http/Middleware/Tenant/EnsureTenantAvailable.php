@@ -3,12 +3,14 @@
 namespace App\Http\Middleware\Tenant;
 
 use App\Enums\Central\Deployments\StatusEnum as DeploymentStatus;
+use App\Enums\Central\Subscriptions\StatusEnum as SubscriptionStatus;
 use App\Enums\Central\Tenants\StatusEnum as TenantStatus;
 use App\Enums\Central\Users\StatusEnum as UserStatus;
 use App\Enums\VerificationStatusEnum;
 use App\Http\Middleware\EnsureLocalDiagnostics;
 use App\Models\Central\Deployments\TenantSchemaDeployment;
 use App\Models\Central\Domains\Domain;
+use App\Models\Central\Subscriptions\Subscription;
 use App\Models\Central\Tenants\Tenant;
 use App\Services\Central\Tenants\TenantStatusService;
 use Closure;
@@ -58,7 +60,11 @@ class EnsureTenantAvailable
     private function isUsable(Tenant $tenant): bool
     {
         return $tenant->owner?->status === UserStatus::ACTIVE
-            && $tenant->status === TenantStatus::ACTIVE;
+            && $tenant->status === TenantStatus::ACTIVE
+            && Subscription::where('user_id', $tenant->user_id)
+                ->whereIn('status', [SubscriptionStatus::ACTIVE, SubscriptionStatus::TRIAL])
+                ->currentlyEffective()
+                ->exists();
     }
 
     private function isProvisioned(Tenant $tenant): bool

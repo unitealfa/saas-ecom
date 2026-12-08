@@ -367,6 +367,7 @@ class SubscriptionRequestService
         });
     }
 
+    /** @param array<string, mixed> $data */
     public function changePaymentChoice(User $owner, SubscriptionRequest $request, string $expected, PaymentChoiceEnum $choice, array $data = [], ?UploadedFile $proof = null): SubscriptionRequest
     {
         abort_if(tenancy()->initialized, 403);

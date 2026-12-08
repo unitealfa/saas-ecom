@@ -13,6 +13,7 @@ final class StoreProductRequest extends FormRequest
         return Gate::forUser($this->user('tenant'))->allows('create', Product::class);
     }
 
+    /** @return array<string, mixed> */
     public function rules(): array
     {
         return [

@@ -41,7 +41,7 @@ final class TwoFactorChallengeController extends Controller
                     break;
                 }
             }
-            if (! $valid && ctype_digit($data['code'])) {
+            if (! $valid && is_string($data['code']) && ctype_digit($data['code'])) {
                 $valid = $provider->verify(Fortify::currentEncrypter()->decrypt($user->two_factor_secret), $data['code']);
             }
             if (! $valid) {

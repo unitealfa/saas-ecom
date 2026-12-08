@@ -22,6 +22,7 @@ final class ProductOptions
         ], JSON_THROW_ON_ERROR));
     }
 
+    /** @return array<string, mixed> */
     public static function rules(): array
     {
         return ['expected_state' => ['required', 'string', 'regex:/^[a-f0-9]{64}$/D'],
@@ -36,6 +37,7 @@ final class ProductOptions
             'variants.*.*.cost' => ['required', 'numeric', 'min:0', 'max:999999999999.99', 'decimal:0,2']];
     }
 
+    /** @param array<string, mixed> $input */
     public function add(User $actor, string $uuid, array $input): void
     {
         abort_unless(tenancy()->initialized, 403);

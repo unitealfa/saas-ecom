@@ -93,7 +93,7 @@ class GeographicAreaSeeder extends Seeder
      */
     private function storeArea(Country $country, ?GeographicArea $parent, GeoZoneTypeEnum $type, string $code, array $row, array $metadata, Collection $existing, array &$seen): GeographicArea
     {
-        $key = $type->value.':'.($parent?->id ?? 0).':'.$code;
+        $key = $type->value.':'.($parent->id ?? 0).':'.$code;
         if (isset($seen[$key])) {
             throw ValidationException::withMessages(['import' => "Code géographique dupliqué : {$code}."]);
         }
@@ -121,7 +121,7 @@ class GeographicAreaSeeder extends Seeder
         }
         $area = new GeographicArea;
         $area->forceFill([...$values, 'country_id' => $country->id, 'parent_id' => $parent?->id,
-            'type' => $type, 'code' => $code, 'is_active' => $parent?->is_active ?? true])->save();
+            'type' => $type, 'code' => $code, 'is_active' => $parent->is_active ?? true])->save();
 
         return $area;
     }

@@ -14,6 +14,7 @@ final class ProductPublication
 {
     public function __construct(private readonly ProductEditor $editor) {}
 
+    /** @param array<string, mixed> $data */
     public function change(User $actor, string $uuid, array $data): void
     {
         abort_unless(tenancy()->initialized, 403);

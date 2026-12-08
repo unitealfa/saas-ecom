@@ -13,6 +13,7 @@ class UpdateStaffPermissionsRequest extends FormRequest
         return Gate::forUser($this->user('central'))->allows('updateStaffPermissions', $this->route('user'));
     }
 
+    /** @return array<string, mixed> */
     public function rules(): array
     {
         return [

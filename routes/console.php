@@ -133,7 +133,14 @@ Artisan::command('aydra:recover-reference-cache {identity} {--offline}', functio
         return 1;
     }
 
-    if (! ReferenceCacheGeneration::shared()->recoverOffline((string) $this->argument('identity'))) {
+    $identity = $this->argument('identity');
+    if (! is_string($identity)) {
+        $this->error('Invalid cache identity.');
+
+        return 1;
+    }
+
+    if (! ReferenceCacheGeneration::shared()->recoverOffline($identity)) {
         $this->error('Recovery failed. Keep the namespace offline.');
 
         return 1;

@@ -43,7 +43,7 @@ final class TeamMemberController extends Controller
 
     public function change(ChangeMemberRequest $request, User $member): RedirectResponse
     {
-        $this->members->change($request->user('tenant'), $member, $request->validated());
+        $this->members->change($request->user('tenant'), $member, $request->memberData());
 
         return to_route('tenant.admin.users.show', $member)->with('status', 'Membre mis à jour.');
     }

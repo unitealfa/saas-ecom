@@ -153,6 +153,12 @@ class SubscriptionTransitionService
                 $this->assertNoScheduled($current);
                 $plan = app(FreePlanCatalog::class)->current();
                 if (app(QuotaChoices::class)->defer($current->owner, $current, $plan->id)) {
+                    $endedAt = now();
+                    $current->forceFill(['ended_at' => $endedAt, 'auto_renew' => false])->save();
+                    activity()->causedBy($actor)->performedOn($current)->event('subscription_deactivated')
+                        ->withProperties(['owner_uuid' => $current->owner->uuid, 'effective_at' => $endedAt->toISOString()])
+                        ->log('Abonnement désactivé immédiatement, choix des quotas en attente.');
+
                     return;
                 }
                 $endedAt = now();

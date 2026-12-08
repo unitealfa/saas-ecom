@@ -23,12 +23,14 @@ class ShopProfileCatalog
         $tenant = $this->assertTenant();
         $read = $this->read(...);
 
-        return ReferenceCacheGeneration::catalog((new Shop)->getConnection(), 'shop-profile', 'public', $read, function () use ($read): array {
+        $cached = ReferenceCacheGeneration::catalog((new Shop)->getConnection(), 'shop-profile', 'public', $read, function () use ($read): array {
             $cache = Cache::store('file');
             $version = (string) $cache->get($this->versionKey(), 'initial');
 
             return $cache->remember($this->dataKey($version), self::TTL_SECONDS, $read);
         }, $tenant->uuid);
+
+        return ReferenceCacheGeneration::stringMap($cached) ?? $read();
     }
 
     public function invalidate(): void
