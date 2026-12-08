@@ -1,6 +1,6 @@
 # Mails de comptes : historique et configuration actuelle
 
-> Architecture actuelle : `compose.final.yml`, avec `compose.smtp.yml` en option. Les commandes Docker historiques ci-dessous ne sont plus applicables ; voir [Workers Docker locaux](Workers-Docker-Locaux.md). Ne pas relancer automatiquement des envois dont le résultat est incertain.
+> Architecture actuelle : voir [Workers Docker locaux](Workers-Docker-Locaux.md). DEV peut activer Gmail ; IGNORER et STABLE utilisent actuellement `array`. Les procédures historiques ci-dessous ne configurent pas les profils gérés par le lanceur. Ne pas relancer automatiquement un envoi dont le résultat est incertain.
 
 > Pour activer localement les listeners en mode database avec Docker, consulter [Workers Docker locaux](Workers-Docker-Locaux.md). La valeur par défaut de l’application reste sync ; ne pas démarrer simultanément Windows et Docker.
 
@@ -101,7 +101,7 @@ Après une interruption, les lectures reviennent à MySQL. La [procédure de ré
 
 ### Validation SMTP de bout en bout
 
-Effectuer ce contrôle uniquement avec une boîte de test contrôlée et explicitement autorisée. La réception SMTP réelle reste à vérifier.
+Effectuer ce contrôle uniquement avec une boîte de test contrôlée et explicitement autorisée. Gmail DEV a été validé manuellement ; cette procédure isolée reste distincte.
 
 1. Dans une copie de test, utiliser une base MySQL locale dédiée et vide (`aydra_test_smtp`) et un compte MySQL limité à cette base. Configurer `DB_CONNECTION=mysql`, `DB_HOST=127.0.0.1`, `DB_DATABASE=aydra_test_smtp`, `DB_URL=null`, `APP_URL=http://aydra.localhost:8010`, `SAAS_BASE_DOMAIN=aydra.localhost`, `SESSION_COOKIE=aydra_smtp_test`, `SESSION_CONNECTION=mysql`, `QUEUE_ACCOUNT_MAIL_CONNECTION=database`, `DB_QUEUE_CONNECTION=mysql`, `DB_QUEUE=default`, `DB_QUEUE_TABLE=jobs` et `DB_QUEUE_RETRY_AFTER=90`. Configurer aussi une clé applicative propre à la copie et le transport autorisé (`MAIL_MAILER=smtp`, relais, port, identifiants et expéditeur). Garder le planificateur et les autres workers de la copie arrêtés.
 2. Dans la copie, contrôler d'abord les deux bases affichées, le mode `database`, la file `default`, le transport `smtp` et l'URL de test. Exécuter les commandes d'écriture uniquement si les deux connexions désignent `aydra_test_smtp`.

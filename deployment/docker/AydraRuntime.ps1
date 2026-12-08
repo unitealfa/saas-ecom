@@ -50,7 +50,9 @@ function Get-AydraComposeArgs($Profile) {
     $directory = [IO.Path]::GetFullPath($Profile.ComposeDirectory)
     $vars = (Get-AydraPrivateFile $Profile.InterpolationFile).Path
     $argsList = @('compose','--project-name',"aydra-$mode",'--project-directory',$directory,'--env-file',$vars)
-    foreach ($file in @('compose.final.yml',"compose.$mode-isolation.yml","compose.$mode.yml")) {
+    $files = @('compose.final.yml',"compose.$mode-isolation.yml","compose.$mode.yml")
+    if ($mode -eq 'dev' -and $Profile.SmtpEnabled) { $files += 'compose.smtp.yml' }
+    foreach ($file in $files) {
         $path = Join-Path $directory $file
         if (-not [IO.File]::Exists($path)) { throw 'Required Compose file missing.' }
         $argsList += @('-f',$path)

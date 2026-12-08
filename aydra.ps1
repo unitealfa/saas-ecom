@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 [CmdletBinding()]
 param(
-    [Parameter(Position=0)][ValidateSet('install','dev','stable','test','status','stop','validate','backup','recover-dev','help')][string]$Command='help',
+    [Parameter(Position=0)][ValidateSet('install','dev','stable','test','status','stop','validate','backup','recover-dev','smtp','help')][string]$Command='help',
     [Parameter(Position=1)][ValidateSet('dev','stable','all')][string]$Mode,
     [ValidateRange(0,65535)][int]$StablePort=0,
     [string]$HistoricalDirectory,
@@ -64,6 +64,7 @@ AYDRA (local Docker Desktop Linux)
   .\aydra.ps1 validate
   .\aydra.ps1 backup dev
   .\aydra.ps1 recover-dev
+  .\aydra.ps1 smtp dev
 DEV sync requires Python 3.10+ and runs in the foreground.
 Ctrl+C requests graceful shutdown of the active DEV or STABLE session.
 -NoWatch starts the stack without synchronization.
@@ -71,7 +72,7 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
 '@ | Write-Host
         return
     }
-    if ($Mode -and $Command -notin @('install','stop','backup')) { throw 'Mode parameter not valid for this command.' }
+    if ($Mode -and $Command -notin @('install','stop','backup','smtp')) { throw 'Mode parameter not valid for this command.' }
     if ($StablePort -and -not ($Command -eq 'stable' -or ($Command -eq 'install' -and $Mode -eq 'stable'))) {
         throw 'StablePort requires stable or install stable.'
     }
@@ -205,6 +206,55 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
             }
         }
     )
+    if ($Command -eq 'dev' -or ($Command -eq 'install' -and (-not $Mode -or $Mode -eq 'dev'))) {
+        foreach ($devProfile in @($profiles | Where-Object Mode -eq 'dev')) {
+            if ($devProfile.SmtpEnabled) {
+                $gmailSecret = Join-Path $devProfile.Directory 'gmail.password'
+                if (-not (Test-Path -LiteralPath $gmailSecret -PathType Leaf)) {
+                    if ([Console]::IsInputRedirected) { throw 'Une console interactive est nécessaire pour reprendre la configuration SMTP.' }
+                    do { $resumeMail = Read-Host 'Secret Gmail absent : 1 configurer, 3 ignorer' } while ($resumeMail -cnotin @('1','3'))
+                    if ($resumeMail -ceq '3') {
+                        Write-AydraText (Join-Path $devProfile.Directory 'mail-mode.txt') 'array'
+                        Write-Warning 'Messagerie ignorée : les e-mails de vérification ne seront pas envoyés.'
+                        $profiles = @($profiles | Where-Object Mode -ne 'dev') + @(Get-AydraProfile dev $root $PSScriptRoot)
+                        continue
+                    }
+                }
+                Initialize-AydraDevGmailSecret $devProfile.Directory $PSScriptRoot
+            }
+        }
+    }
+    if ($Command -eq 'smtp') {
+        if ($Mode -cne 'dev') { throw 'La reconfiguration SMTP est actuellement disponible pour DEV uniquement.' }
+        $profile = $profiles | Where-Object Mode -eq 'dev'
+        if (-not $profile) { throw 'Aucun profil DEV à configurer.' }
+        Assert-AydraNoDevWatcher $root
+        if ((Invoke-AydraDocker @('ps','-q','--filter','label=com.docker.compose.project=aydra-dev')).Trim()) { throw 'Arrêtez DEV avant de modifier la messagerie.' }
+        do {
+            $choice = Read-Host 'Messagerie DEV : 1 Gmail, 3 ignorer, 0 retour [0]'
+            if ($choice -ceq '') { $choice = '0' }
+        } while ($choice -cnotin @('0','1','3'))
+        if ($choice -ceq '0') { return }
+        do {
+            $confirmation = Read-Host 'Confirmer la modification ? (O/N) [N]'
+            if ($confirmation -ceq '') { $confirmation = 'N' }
+        } while ($confirmation -notin @('O','N'))
+        if ($confirmation -ine 'O') { return }
+        if ($choice -ceq '1') {
+            $existing = Test-Path -LiteralPath (Join-Path $profile.Directory 'gmail.password')
+            if ($existing) {
+                do { $reuse = Read-Host 'Conserver le mot de passe Gmail existant ? (O/N)' } while ($reuse -notin @('O','N'))
+                if ($reuse -ieq 'N') { Initialize-AydraDevGmailSecret $profile.Directory $PSScriptRoot -Replace }
+            } else { Initialize-AydraDevGmailSecret $profile.Directory $PSScriptRoot }
+        }
+        $mailMode = if ($choice -ceq '1') { 'gmail' } else { 'array' }
+        Write-AydraText (Join-Path $profile.Directory 'mail-mode.txt') $mailMode
+        $profile=Get-AydraProfile dev $root $PSScriptRoot
+        Write-AydraInterpolation $profile
+        if ($mailMode -ceq 'array') { Write-Warning 'Messagerie ignorée : les e-mails de vérification ne seront pas envoyés.' }
+        Write-Host 'Configuration enregistrée. Redémarrez DEV.'
+        return
+    }
     if ($Command -eq 'stop') {
         if(-not $Mode){throw 'Specify stop dev, stable or all.'}
         if($Mode -in @('dev','all')){Assert-AydraNoDevWatcher $root}
@@ -498,6 +548,15 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
             $port=if($Mode -eq 'dev'){8080}elseif($StablePort){$StablePort}elseif(Test-AydraProjectExists $inventory 'aydra-final'){18083}else{80}
             if($port -eq 80 -and (Test-AydraProjectExists $inventory 'aydra-final')){throw 'Use temporary stable port while historical resources exist.'}
             $profile=New-AydraProfile $Mode $root $PSScriptRoot $port
+            if ($Mode -eq 'dev') {
+                if ([Console]::IsInputRedirected) { throw 'Une console interactive est nécessaire pour choisir la messagerie.' }
+                do { $mailChoice = Read-Host 'Messagerie DEV : 1 Gmail, 3 ignorer' } while ($mailChoice -cnotin @('1','3'))
+                $mailMode = if ($mailChoice -ceq '1') { 'gmail' } else { 'array' }
+                Write-AydraText (Join-Path $profile.Directory 'mail-mode.txt') $mailMode -New
+                if ($mailMode -ceq 'gmail') { Initialize-AydraDevGmailSecret $profile.Directory $PSScriptRoot }
+                else { Write-Warning 'Messagerie ignorée : les e-mails de vérification ne seront pas envoyés.' }
+                $profile=Get-AydraProfile $Mode $root $PSScriptRoot
+            }
             $profiles+= $profile
         } elseif($StablePort -and $StablePort -ne $profile.Port){throw 'Existing stable port cannot be changed by reinstall.'}
         Assert-AydraProfileSet $profiles $inventory $HistoricalDirectory

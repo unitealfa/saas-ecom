@@ -93,6 +93,7 @@ STABLE est destiné à exécuter une version publiée depuis la branche dev. Le 
 | `.\aydra.ps1 dev -NoWatch` | DEV sans synchronisation |
 | `.\aydra.ps1 stable` | Installation, contrôle des mises à jour et lancement STABLE |
 | `.\aydra.ps1 install stable` | Installation explicite STABLE |
+| `.\aydra.ps1 smtp dev` | Configurer la messagerie DEV après arrêt |
 | `.\aydra.ps1 status` | État des environnements |
 | `.\aydra.ps1 validate` | Vérification des configurations |
 | `.\aydra.ps1 test` | Tests PHP isolés |
@@ -113,7 +114,23 @@ DEV et STABLE disposent de configurations, volumes, bases MySQL, instances Redis
 
 Ne jamais publier les mots de passe, APP_KEY, fichiers applicatifs privés ou sauvegardes. Ne jamais utiliser `docker compose down -v`, `docker volume prune`, `migrate:fresh` ou `db:wipe` sur des données à conserver. Ne pas lancer les anciens workers Windows sur les mêmes files.
 
-Ces environnements locaux ne sont pas des installations de production. Le transport mail local ne valide pas la livraison réelle des courriels.
+Ces environnements locaux ne sont pas des installations de production.
+
+### Messagerie DEV
+
+À l’installation, choisir Gmail ou IGNORER. Gmail utilise l’identité prévue par le projet et un mot de passe d’application saisi sans affichage. IGNORER utilise le transport `array` : aucun courriel réel, y compris de vérification, n’est envoyé. Gmail DEV a été validé manuellement.
+
+Pour modifier ce choix, arrêter le synchroniseur avec Ctrl+C, puis :
+
+```powershell
+.\aydra.ps1 stop dev
+.\aydra.ps1 smtp dev
+.\aydra.ps1 dev
+```
+
+Choisir `1` pour Gmail, `3` pour IGNORER ou `0` pour revenir, puis confirmer. Le secret existant peut être conservé ou remplacé ; IGNORER ne le supprime pas. Une console interactive est nécessaire. Les valeurs vides ou invalides sont refusées ou redemandées ; un secret accepté peut toutefois échouer lors de l’envoi.
+
+Les fichiers privés sont dans `%LOCALAPPDATA%\AydraDocker\dev`, notamment `application.env`, `mail-mode.txt` et, s’il existe, `gmail.password`. Ne pas les publier. STABLE utilise actuellement `array` : Gmail, SMTP personnalisé, reconfiguration SMTP STABLE et envoi volontaire de test ne sont pas disponibles. La reprise automatique d’une création partielle des bases n’est pas garantie ; conserver les ressources et consulter la procédure technique.
 
 ### Documentation technique
 

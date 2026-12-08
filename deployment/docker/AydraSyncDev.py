@@ -25,7 +25,7 @@ ROOTS = ('app', 'routes', 'resources')
 EXTENSIONS = {'.php', '.js', '.jsx', '.ts', '.tsx', '.css', '.scss', '.sass', '.less', '.vue', '.json', '.svg', '.html'}
 SERVICES = {'php-fpm': 'aydra-dev-web:local', 'vite': 'aydra-dev-vite:local'}
 WORKERS = {s: 'aydra-dev-worker:local' for s in ('horizon', 'provisioning', 'scheduler')}
-BUILD_INPUTS = ('composer.json', 'composer.lock', 'package.json', 'package-lock.json', 'vite.config.js', 'deployment/docker/Dockerfile.alpine', 'deployment/docker/Dockerfile.alpine.dockerignore', 'deployment/docker/aydra-with-secrets.sh', 'deployment/docker/compose.dev.yml', 'deployment/docker/compose.dev-isolation.yml', 'deployment/docker/compose.final.yml', 'deployment/docker/nginx-local.conf')
+BUILD_INPUTS = ('composer.json', 'composer.lock', 'package.json', 'package-lock.json', 'vite.config.js', 'deployment/docker/Dockerfile.alpine', 'deployment/docker/Dockerfile.alpine.dockerignore', 'deployment/docker/aydra-with-secrets.sh', 'deployment/docker/compose.dev.yml', 'deployment/docker/compose.dev-isolation.yml', 'deployment/docker/compose.final.yml', 'deployment/docker/compose.smtp.yml', 'deployment/docker/nginx-local.conf')
 BUILD_RECORD_INPUTS = ('composer.json', 'composer.lock', 'package.json', 'package-lock.json', 'vite.config.js', 'deployment/docker/Dockerfile.alpine', 'deployment/docker/Dockerfile.alpine.dockerignore', 'deployment/docker/aydra-with-secrets.sh', 'deployment/docker/nginx-local.conf')
 # Windows-compatible UTF-8 names, including Livewire single-file component names.
 RESERVED_NAMES = re.compile(r'(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]|CONIN\$|CONOUT\$)', re.IGNORECASE)
