@@ -62,14 +62,14 @@ final class RoleController extends Controller
 
     public function store(SaveRoleRequest $request): RedirectResponse
     {
-        $role = $this->roles->save($request->user('tenant'), null, $request->validated());
+        $role = $this->roles->save($request->user('tenant'), null, $request->roleData());
 
         return to_route('tenant.admin.roles.show', $role)->with('status', 'Profil créé.');
     }
 
     public function update(SaveRoleRequest $request, Role $role): RedirectResponse
     {
-        $role = $this->roles->save($request->user('tenant'), $role, $request->validated());
+        $role = $this->roles->save($request->user('tenant'), $role, $request->roleData());
 
         return to_route('tenant.admin.roles.show', $role)->with('status', 'Profil modifié.');
     }

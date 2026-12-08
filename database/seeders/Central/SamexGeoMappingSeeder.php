@@ -19,7 +19,11 @@ class SamexGeoMappingSeeder extends Seeder
             throw new LogicException('Samex seeding requires the central context.');
         }
 
-        $rows = json_decode(file_get_contents(database_path('data/shipping/samex-wilayas.json')), true, flags: JSON_THROW_ON_ERROR);
+        $json = file_get_contents(database_path('data/shipping/samex-wilayas.json'));
+        if ($json === false) {
+            throw new LogicException('Samex mapping file unavailable.');
+        }
+        $rows = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
 
         DB::transaction(function () use ($rows): void {
             $carrier = ShippingCarrier::withTrashed()->where('code', ShippingCarrierSeeder::SAMEX)->lockForUpdate()->sole();

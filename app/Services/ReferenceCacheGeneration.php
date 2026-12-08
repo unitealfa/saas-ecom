@@ -4,6 +4,8 @@ namespace App\Services;
 
 use Closure;
 use Illuminate\Database\Connection;
+use Illuminate\Redis\Connections\PhpRedisConnection;
+use Illuminate\Redis\Connections\PredisConnection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Redis;
 use Throwable;
@@ -59,10 +61,10 @@ final class ReferenceCacheGeneration
         return self::identity(config('central.reference_cache.deployment'), $connection->getDatabaseName(), $catalog, 1, $tenant);
     }
 
-    /** @template T of array
-     * @param  Closure(): T  $read
-     * @param  Closure(): T  $legacy
-     * @return T
+    /**
+     * @param  Closure(): array<array-key, mixed>  $read
+     * @param  Closure(): array<array-key, mixed>  $legacy
+     * @return array<array-key, mixed>
      */
     public static function catalog(Connection $connection, string $catalog, string $key, Closure $read, Closure $legacy, ?string $tenant = null): array
     {
@@ -85,9 +87,9 @@ final class ReferenceCacheGeneration
         };
     }
 
-    /** @template T of array
-     * @param  Closure(): T  $read
-     * @return T
+    /**
+     * @param  Closure(): array<array-key, mixed>  $read
+     * @return array<array-key, mixed>
      */
     public function rememberRedis(string $identity, string $key, int $ttl, Closure $read): array
     {
@@ -101,6 +103,10 @@ final class ReferenceCacheGeneration
         $lock = 'rebuild:'.$entry;
         try {
             $redis = Redis::connection('catalogs');
+            if (! $redis instanceof PhpRedisConnection
+                && ! $redis instanceof PredisConnection) {
+                throw new \RuntimeException('Unsupported reference cache Redis connection.');
+            }
             $raw = $redis->get($entry);
             $cached = is_string($raw) ? json_decode($raw, true) : null;
             if (is_array($cached) && $this->readableGeneration($identity) === $generation) {
@@ -152,6 +158,54 @@ final class ReferenceCacheGeneration
         }
     }
 
+    /**
+     * @param  array<array-key, mixed>  $data
+     * @return array<string, mixed>|null
+     */
+    public static function stringMap(array $data): ?array
+    {
+        $result = [];
+
+        foreach ($data as $key => $value) {
+            if (! is_string($key)) {
+                return null;
+            }
+
+            $result[$key] = $value;
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $data
+     * @return list<array<string, mixed>>|null
+     */
+    public static function rows(array $data): ?array
+    {
+        if (! array_is_list($data)) {
+            return null;
+        }
+
+        $result = [];
+
+        foreach ($data as $row) {
+            if (! is_array($row)) {
+                return null;
+            }
+
+            $row = self::stringMap($row);
+
+            if ($row === null) {
+                return null;
+            }
+
+            $result[] = $row;
+        }
+
+        return $result;
+    }
+
     private function readableGeneration(string $identity): ?string
     {
         if (! preg_match('/\A[a-f0-9]{64}\z/D', $identity) || is_link($this->directory)) {
@@ -171,9 +225,9 @@ final class ReferenceCacheGeneration
             ? $state['generation'] : null;
     }
 
-    /** @template T of array
-     * @param  Closure(): T  $read
-     * @return T
+    /**
+     * @param  Closure(): array<array-key, mixed>  $read
+     * @return array<array-key, mixed>
      */
     public function remember(string $identity, string $key, int $ttl, Closure $read): array
     {
@@ -299,6 +353,9 @@ final class ReferenceCacheGeneration
                 if (str_ends_with($path, '.tmp')) {
                     return $dryRun || unlink($path);
                 }
+                if (! isset($parts[2])) {
+                    return false;
+                }
                 $entry = json_decode((string) file_get_contents($path), true);
                 if ($state['generation'] === $parts[2] && (! is_int($entry['expires'] ?? null) || $entry['expires'] > time())) {
                     return false;
@@ -411,7 +468,11 @@ final class ReferenceCacheGeneration
                 return false;
             }
             try {
-                if (fstat($lock)['size'] === 0 && (fwrite($lock, 'initialized') !== 11 || ! fflush($lock) || ! fsync($lock))) {
+                $stat = fstat($lock);
+                if ($stat === false) {
+                    return false;
+                }
+                if ($stat['size'] === 0 && (fwrite($lock, 'initialized') !== 11 || ! fflush($lock) || ! fsync($lock))) {
                     return false;
                 }
             } finally {
@@ -566,14 +627,19 @@ final class ReferenceCacheGeneration
                         return null;
                     }
                 } else {
-                    if (! $initialize || fstat($lock)['size'] !== 0) {
+                    $stat = fstat($lock);
+                    if (! $initialize || $stat === false || $stat['size'] !== 0) {
                         return null;
                     }
                     $state = ['generation' => bin2hex(random_bytes(16)), 'writers' => []];
                 }
                 $before = $state;
                 $result = $operation($state);
-                if (fstat($lock)['size'] === 0) {
+                $stat = fstat($lock);
+                if ($stat === false) {
+                    return null;
+                }
+                if ($stat['size'] === 0) {
                     if (fwrite($lock, 'initialized') !== 11 || ! fflush($lock) || ! fsync($lock)) {
                         return null;
                     }

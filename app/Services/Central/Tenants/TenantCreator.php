@@ -11,6 +11,7 @@ use App\Jobs\Central\ProvisionTenantDatabase;
 use App\Models\Central\Deployments\TenantSchemaDeployment;
 use App\Models\Central\Features\Feature;
 use App\Models\Central\Plans\PlanFeature;
+use App\Models\Central\Subscriptions\Subscription;
 use App\Models\Central\Tenants\Tenant;
 use App\Models\Central\Users\User;
 use App\Services\Central\Authorization\AuthorizationMutation;
@@ -125,6 +126,11 @@ class TenantCreator
     private function assertQuota(User $owner, User $actor, TenantData $data): void
     {
         $subscription = $this->subscriptions->ensure($owner, $actor);
+        if (! Subscription::whereKey($subscription->id)
+            ->whereIn('status', [\App\Enums\Central\Subscriptions\StatusEnum::ACTIVE, \App\Enums\Central\Subscriptions\StatusEnum::TRIAL])
+            ->currentlyEffective()->exists()) {
+            throw ValidationException::withMessages(['shop_name' => 'Aucun abonnement en cours ne permet de créer une boutique.']);
+        }
         $feature = Feature::where('code', Feature::SHOPS_CODE)->active()->firstOrFail();
         $quota = PlanFeature::where('plan_id', $subscription->plan_id)->where('feature_id', $feature->id)
             ->lockForUpdate()->first();

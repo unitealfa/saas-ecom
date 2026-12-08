@@ -16,6 +16,7 @@ final class ActivateFreePlanTeamQuotaRequest extends FormRequest
             && Gate::forUser($this->user('central'))->allows('activateTeamQuotaVersion', $plan);
     }
 
+    /** @return array<string, mixed> */
     public function rules(): array
     {
         return ['expected_state' => ['required', 'string', 'regex:/^[a-f0-9]{64}$/D']];

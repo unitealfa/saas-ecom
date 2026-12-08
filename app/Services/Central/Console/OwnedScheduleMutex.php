@@ -5,6 +5,7 @@ namespace App\Services\Central\Console;
 use Illuminate\Console\Scheduling\CacheEventMutex;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Contracts\Cache\Lock;
+use Illuminate\Contracts\Cache\LockProvider;
 
 final class OwnedScheduleMutex extends CacheEventMutex
 {
@@ -14,8 +15,14 @@ final class OwnedScheduleMutex extends CacheEventMutex
     public function create(Event $event): bool
     {
         $name = $event->mutexName();
-        $lock = $this->cache->store($this->store)->lock($name, $event->expiresAt * 60);
-        if (! $lock->acquire()) {
+        $store = $this->cache->store($this->store)->getStore();
+
+        if (! $store instanceof LockProvider) {
+            throw new \LogicException('Scheduler cache store must support locks.');
+        }
+
+        $lock = $store->lock($name, $event->expiresAt * 60);
+        if (! $lock->get()) {
             return false;
         }
         $this->held[$name] = $lock;

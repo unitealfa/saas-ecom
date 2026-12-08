@@ -21,6 +21,11 @@ use Illuminate\Validation\ValidationException;
 use LogicException;
 use RuntimeException;
 
+/**
+ * @phpstan-type QuotaItem array{label: string, enabled: bool}
+ * @phpstan-type QuotaGroup array{label: string, limit: int|null, items: array<string, QuotaItem>}
+ * @phpstan-type QuotaRecord \stdClass&object{uuid: string, label: string, quota_disabled_at: string|null, source: string}
+ */
 class QuotaResources
 {
     private const array FEATURES = [
@@ -30,6 +35,10 @@ class QuotaResources
         'products' => 'products',
     ];
 
+    /**
+     * @param  list<string>  $selectedShops
+     * @return array<string, QuotaGroup>
+     */
     public function groups(User $owner, int $planId, string $stage, array $selectedShops, bool $lock = false): array
     {
         $limit = $this->limit($planId, self::FEATURES[$stage], $lock);
@@ -56,7 +65,12 @@ class QuotaResources
         return $groups;
     }
 
-    /** Groups come from the final locked inventory. A missing group keeps its current state. */
+    /**
+     * Groups come from the final locked inventory. A missing group keeps its current state.
+     *
+     * @param  array<string, QuotaGroup>  $groups
+     * @param  array<string, list<string>>  $choices
+     */
     public function apply(User $owner, string $stage, array $groups, array $choices): void
     {
         $central = $owner->getConnection();
@@ -75,9 +89,13 @@ class QuotaResources
                 foreach ($this->shops($owner, array_keys($group['items']), true) as $shop) {
                     $status = isset($kept[$shop->uuid]) ? ShopStatus::ACTIVE : ShopStatus::OVER_QUOTA;
                     if ($shop->status !== $status) {
+                        $before = $shop->status;
                         $shop->status = $status;
                         $shop->over_quota_since_at = $status === ShopStatus::ACTIVE ? null : now();
                         $shop->save();
+                        activity('central')->causedBy($owner)->performedOn($shop)->event('tenant_quota_rebalanced')
+                            ->withProperties(['before' => ['status' => $before->value], 'after' => ['status' => $status->value]])
+                            ->log('Choix des boutiques actives sous quota mis à jour.');
                     }
                 }
 
@@ -107,6 +125,9 @@ class QuotaResources
         }
     }
 
+    /**
+     * @param  list<string>  $selectedShops
+     */
     public function clamp(User $owner, int $planId, array $selectedShops): void
     {
         $limit = $this->limit($planId, Feature::CART_LIFETIME_CODE, true);
@@ -142,6 +163,10 @@ class QuotaResources
         return $grant->limit;
     }
 
+    /**
+     * @param  list<string>|null  $uuids
+     * @return Collection<int, Tenant>
+     */
     private function shops(User $owner, ?array $uuids, bool $lock): Collection
     {
         $openDeployments = TenantSchemaDeployment::select('tenant_id')
@@ -154,10 +179,20 @@ class QuotaResources
             throw ValidationException::withMessages(['selection' => 'Une boutique sélectionnée est indisponible.']);
         }
 
-        return $shops;
+        return $shops->toBase()->map(function ($shop): Tenant {
+            if (! $shop instanceof Tenant) {
+                throw new LogicException('Unexpected quota tenant model.');
+            }
+
+            return $shop;
+        });
     }
 
-    /** Read the real configured writer to distinguish same-named schemas on different hosts. */
+    /**
+     * Read the real configured writer to distinguish same-named schemas on different hosts.
+     *
+     * @return array{Connection, string}
+     */
     private function shopDatabase(User $owner, Tenant $shop, bool $lock): array
     {
         $central = $owner->getConnection();
@@ -205,7 +240,11 @@ class QuotaResources
         return [$connection, $schema];
     }
 
-    /** One selectable seat per normalized email, including every invitation sharing that seat. */
+    /**
+     * One selectable seat per normalized email, including every invitation sharing that seat.
+     *
+     * @return array<string, non-empty-list<QuotaRecord>>
+     */
     private function records(Connection $connection, string $schema, string $stage, bool $lock): array
     {
         $query = fn (string $table) => $connection->table($schema.'.'.$table)->useWritePdo()->orderBy('id')
@@ -237,6 +276,7 @@ class QuotaResources
             }
         }
 
+        /** @var array<string, non-empty-list<QuotaRecord>> $result */
         return $result;
     }
 }

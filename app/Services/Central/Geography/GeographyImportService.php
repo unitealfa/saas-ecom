@@ -9,6 +9,16 @@ use Illuminate\Contracts\Validation\Factory;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 
+/**
+ * @phpstan-type Metadata array{source: string, version: string, effective_at: string|null}
+ * @phpstan-type RawWilaya array{id: int|string, code: int|string, name: string, ar_name?: string|null}
+ * @phpstan-type RawCommune array{id: int|string, wilaya_id: int|string, name: string, ar_name?: string|null, post_code: string}
+ * @phpstan-type Wilaya array{id: int, code: string, name: string, name_ar: string|null}
+ * @phpstan-type Commune array{id: int, code: string, wilaya_id: int, name: string, name_ar: string|null}
+ * @phpstan-type GeographyData array{metadata: Metadata, wilayas: list<Wilaya>, communes: list<Commune>}
+ * @phpstan-type ImportReport array{created: int, ignored: int, conflicts: list<string>, counts: array{wilayas: int, communes: int}}
+ * @phpstan-type AreaRow Wilaya|Commune
+ */
 class GeographyImportService
 {
     private const string EVENT_IMPORTED = 'geography_imported';
@@ -21,6 +31,10 @@ class GeographyImportService
         private readonly Factory $validator
     ) {}
 
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return GeographyData
+     */
     public function validatePayload(array $payload): array
     {
         $metadata = $payload['metadata'] ?? [];
@@ -62,6 +76,10 @@ class GeographyImportService
         ];
     }
 
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return ImportReport
+     */
     public function import(array $payload): array
     {
         $this->ensureCentralContext();
@@ -98,6 +116,9 @@ class GeographyImportService
         );
     }
 
+    /**
+     * @return array<string, list<string>>
+     */
     private function rules(): array
     {
         return [
@@ -127,6 +148,10 @@ class GeographyImportService
         ];
     }
 
+    /**
+     * @param  list<RawWilaya>  $rows
+     * @return array<int, Wilaya>
+     */
     private function normalizeWilayas(array $rows): array
     {
         $wilayas = [];
@@ -153,6 +178,11 @@ class GeographyImportService
         return $wilayas;
     }
 
+    /**
+     * @param  list<RawCommune>  $rows
+     * @param  array<int, Wilaya>  $wilayas
+     * @return list<Commune>
+     */
     private function normalizeCommunes(
         array $rows,
         array $wilayas
@@ -192,6 +222,10 @@ class GeographyImportService
         return $communes;
     }
 
+    /**
+     * @param  GeographyData  $data
+     * @return array{report: ImportReport, existing: array<string, GeographicArea>}
+     */
     private function plan(array $data, Country $country): array
     {
         $existing = [];
@@ -234,6 +268,9 @@ class GeographyImportService
         );
 
         foreach ($this->rows($data) as [$type, $row]) {
+            if ($type === GeoZoneTypeEnum::MUNICIPALITY && ! isset($row['wilaya_id'])) {
+                throw new LogicException('Municipality without a source province.');
+            }
             $parent = $type === GeoZoneTypeEnum::MUNICIPALITY
                 ? ($existing[$this->key(
                     GeoZoneTypeEnum::PROVINCE,
@@ -272,6 +309,10 @@ class GeographyImportService
         ];
     }
 
+    /**
+     * @param  GeographyData  $data
+     * @param  array<string, GeographicArea>  $existing
+     */
     private function createMissing(
         array $data,
         Country $country,
@@ -280,6 +321,9 @@ class GeographyImportService
         $provinces = [];
 
         foreach ($this->rows($data) as [$type, $row]) {
+            if ($type === GeoZoneTypeEnum::MUNICIPALITY && ! isset($row['wilaya_id'])) {
+                throw new LogicException('Municipality without a source province.');
+            }
             $parent = $type === GeoZoneTypeEnum::MUNICIPALITY
                 ? $provinces[$row['wilaya_id']]
                 : null;
@@ -300,6 +344,10 @@ class GeographyImportService
         }
     }
 
+    /**
+     * @param  Metadata  $metadata
+     * @param  AreaRow  $row
+     */
     private function createArea(
         array $metadata,
         Country $country,
@@ -328,6 +376,10 @@ class GeographyImportService
         return $area;
     }
 
+    /**
+     * @param  AreaRow  $row
+     * @param  Metadata  $metadata
+     */
     private function matches(
         GeographicArea $area,
         array $row,
@@ -343,9 +395,13 @@ class GeographyImportService
                 === $metadata['effective_at'];
     }
 
+    /**
+     * @param  GeographyData  $data
+     * @return list<array{GeoZoneTypeEnum::PROVINCE, Wilaya}|array{GeoZoneTypeEnum::MUNICIPALITY, Commune}>
+     */
     private function rows(array $data): array
     {
-        return array_values([
+        return [
             ...array_map(
                 fn (array $row): array => [
                     GeoZoneTypeEnum::PROVINCE,
@@ -360,7 +416,7 @@ class GeographyImportService
                 ],
                 $data['communes']
             ),
-        ]);
+        ];
     }
 
     private function key(
@@ -371,6 +427,9 @@ class GeographyImportService
         return $type->value.':'.($parentId ?? 0).':'.$code;
     }
 
+    /**
+     * @param  RawWilaya|RawCommune  $row
+     */
     private function arabic(array $row): ?string
     {
         $name = trim($row['ar_name'] ?? '');

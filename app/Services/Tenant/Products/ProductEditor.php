@@ -18,6 +18,7 @@ final class ProductEditor
         return hash('sha256', json_encode($product->getRawOriginal(), JSON_THROW_ON_ERROR));
     }
 
+    /** @param array<string, mixed> $data */
     public function update(User $actor, string $uuid, array $data): void
     {
         abort_unless(tenancy()->initialized, 403);

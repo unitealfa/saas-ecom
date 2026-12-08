@@ -19,6 +19,7 @@ final class SendAccountVerification implements ShouldBeEncrypted, ShouldQueue
 
     public int $tries = 3;
 
+    /** @var list<int> */
     public array $backoff = [10, 60, 300];
 
     public int $timeout = 60;

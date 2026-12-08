@@ -12,6 +12,7 @@ final class UpdateCategoryRequest extends StoreCategoryRequest
         return Gate::forUser($this->user('tenant'))->allows('update', Category::class);
     }
 
+    /** @return array<string, mixed> */
     public function rules(): array
     {
         return [...parent::rules(),

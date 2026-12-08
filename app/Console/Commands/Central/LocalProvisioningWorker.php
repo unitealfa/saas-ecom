@@ -15,7 +15,7 @@ class LocalProvisioningWorker extends Command
     {
         $action = $this->argument('action');
         if (PHP_OS_FAMILY !== 'Windows' || ! app()->environment('local') || tenancy()->initialized
-            || PHP_MAJOR_VERSION !== 8 || PHP_MINOR_VERSION !== 5) {
+            || version_compare(phpversion(), '8.5.0', '<') || version_compare(phpversion(), '8.6.0-dev', '>=')) {
             $this->error('Cette commande exige Windows, PHP 8.5 et le contexte central local.');
 
             return self::FAILURE;
@@ -100,7 +100,11 @@ class LocalProvisioningWorker extends Command
             if (! $contexts->isSuccessful() || trim($contexts->getOutput()) === '') {
                 return false;
             }
-            foreach (preg_split('/\R+/', trim($contexts->getOutput())) as $context) {
+            $names = preg_split('/\R+/', trim($contexts->getOutput()));
+            if ($names === false || $names === []) {
+                return false;
+            }
+            foreach ($names as $context) {
                 if (! preg_match('/^[a-zA-Z0-9_.-]+$/D', $context)) {
                     return false;
                 }

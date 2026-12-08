@@ -21,6 +21,7 @@ final class QuotaChoiceRequest extends FormRequest
         return $this->user('central')?->can('purchase', Subscription::class) === true;
     }
 
+    /** @return array<string, mixed> */
     public function rules(): array
     {
         $rules = ['version' => ['required', 'integer', 'min:1']];

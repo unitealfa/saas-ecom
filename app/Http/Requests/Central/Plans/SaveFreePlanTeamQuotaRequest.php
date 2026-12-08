@@ -17,6 +17,7 @@ final class SaveFreePlanTeamQuotaRequest extends FormRequest
             && Gate::forUser($this->user('central'))->allows('configureTeamQuotas', $plan);
     }
 
+    /** @return array<string, mixed> */
     public function rules(): array
     {
         return FreePlanTeamQuotaService::rules();

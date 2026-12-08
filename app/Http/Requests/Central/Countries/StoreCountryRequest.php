@@ -27,11 +27,14 @@ class StoreCountryRequest extends FormRequest
      */
     public function rules(): array
     {
+        $country = $this->route('country');
+        abort_unless($country === null || $country instanceof Country, 404);
+
         return [
             'code' => [
                 'required', 'string', 'regex:/^[A-Z]{2}$/',
                 Rule::in(PhoneNumberUtil::getInstance()->getSupportedRegions()),
-                Rule::unique(Country::class, 'code')->ignore($this->route('country')?->id),
+                Rule::unique(Country::class, 'code')->ignore($country?->id),
             ],
             'name_fr' => ['required', 'string', 'max:255'],
             'name_en' => ['required', 'string', 'max:255'],

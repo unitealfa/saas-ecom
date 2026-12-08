@@ -19,6 +19,7 @@ class StorePlanVersionRequest extends FormRequest
         return $actor instanceof User && $plan instanceof Plan && Gate::forUser($actor)->allows('createVersion', $plan);
     }
 
+    /** @return array<string, mixed> */
     public function rules(): array
     {
         $rules = PlanVersionService::rules();

@@ -5,6 +5,7 @@ use App\Enums\Central\Users\StatusEnum;
 use App\Enums\VerificationStatusEnum;
 use App\Models\Central\Audit\Activity;
 use App\Models\Central\Features\Feature;
+use App\Models\Central\Plans\Plan;
 use App\Models\Central\Plans\PlanFeature;
 use App\Models\Central\Subscriptions\Subscription;
 use App\Models\Central\Tenants\Tenant;
@@ -18,14 +19,19 @@ use Tests\TestCase;
 
 it('preserves selections across stale forms and applies a product choice in its shop database', function () {
     $this->artisan('migrate', ['--no-interaction' => true])->assertSuccessful();
+    $reviewer = User::factory()->create();
     $owner = User::factory()->create(['status' => StatusEnum::ACTIVE, 'legal_verification_status' => VerificationStatusEnum::VERIFIED,
-        'legal_verified_at' => now(), 'legal_profile_version' => 1]);
-    $current = Subscription::factory()->create(['user_id' => $owner->id]);
+        'legal_verified_at' => now(), 'legal_profile_version' => 1, 'legal_verified_by_id' => $reviewer->id]);
+    $plan = Plan::factory()->create();
     foreach (['shops', 'products'] as $code) {
         $feature = Feature::factory()->create(['code' => $code, 'quota_scope' => $code === 'shops' ? 1 : 2]);
-        PlanFeature::factory()->create(['feature_id' => $feature->id, 'plan_id' => $current->plan_id,
+        PlanFeature::factory()->create(['feature_id' => $feature->id, 'plan_id' => $plan->id,
             'is_active' => true, 'limit' => 1]);
     }
+    $current = Subscription::factory()->create([
+        'user_id' => $owner->id,
+        'plan_id' => $plan->id,
+    ]);
     $shop = Tenant::factory()->create(['user_id' => $owner->id]);
     try {
         $shop->forceFill(['status' => ShopStatus::ACTIVE])->save();

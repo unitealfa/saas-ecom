@@ -9,6 +9,7 @@ final class WelcomeEmployeeNotification extends Notification
 {
     public function __construct(private readonly string $shopName, private readonly string $url) {}
 
+    /** @return list<string> */
     public function via(object $notifiable): array
     {
         return ['mail'];

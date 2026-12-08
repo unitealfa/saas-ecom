@@ -20,8 +20,8 @@ use Spatie\Permission\Traits\HasRoles;
 use function Illuminate\Support\enum_value;
 
 /**
- * @template TRole of Role
- * @template TPermission of Permission
+ * @template TRole of \App\Models\Central\Roles\Role|\App\Models\Tenant\Roles\Role
+ * @template TPermission of \App\Models\Central\Permissions\Permission|\App\Models\Tenant\Permissions\Permission
  *
  * @property-read EloquentCollection<int, TRole> $roles
  * @property-read EloquentCollection<int, TPermission> $permissions
@@ -38,10 +38,16 @@ trait HasTimedPermissions
 
     public const string AUTHORIZATION_READ_USER = 'aydra.authorization.read_user';
 
-    public function filterPermission($permission, ?string $guardName = null): Permission
+    public function filterPermission(mixed $permission, ?string $guardName = null): Permission
     {
         if (config('permission.cache.store') !== 'redis-permissions') {
-            return $this->filterPackagePermission($permission, $guardName);
+            $resolved = $this->filterPackagePermission($permission, $guardName);
+
+            if (! $resolved instanceof Permission) {
+                throw new \TypeError('Expected an Eloquent permission model.');
+            }
+
+            return $resolved;
         }
 
         $permission = enum_value($permission);
@@ -242,14 +248,25 @@ trait HasTimedPermissions
         $permission = $this->filterPermission($permission, $guardName);
         $now = now();
         $directPermission = $reuseRelations
-            ? $this->permissions->contains(fn ($grant): bool => $grant->getKey() === $permission->getKey()
-                && $grant->pivot->assigned_at <= $now && $grant->pivot->expires_at > $now)
+            ? $this->permissions->contains(function ($grant) use ($permission, $now): bool {
+                $pivot = $grant->getRelation('pivot');
+
+                return $pivot instanceof PermissionAssignment
+                    && $grant->getKey() === $permission->getKey()
+                    && $pivot->assigned_at <= $now
+                    && $pivot->expires_at > $now;
+            })
             : $this->permissions()->whereKey($permission->getKey())->wherePivot('assigned_at', '<=', $now)->wherePivot('expires_at', '>', $now)->exists();
         if ($directPermission) {
             return true;
         }
         $roles = $reuseRelations
-            ? $this->roles->filter(fn ($role): bool => $role->pivot->assigned_at <= $now)
+            ? $this->roles->filter(function ($role) use ($now): bool {
+                $pivot = $role->getRelation('pivot');
+
+                return $pivot instanceof PermissionAssignment
+                    && $pivot->assigned_at <= $now;
+            })
             : $this->roles()->wherePivot('assigned_at', '<=', $now)->get();
         foreach ($roles as $role) {
             if ($this->getMorphClass() === 'shop_user' && $role->getAttribute('quota_disabled_at') !== null) {

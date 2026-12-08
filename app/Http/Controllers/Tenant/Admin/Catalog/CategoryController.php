@@ -67,11 +67,14 @@ final class CategoryController extends Controller
         return to_route('tenant.admin.categories.index')->with('status', 'Catégorie modifiée.');
     }
 
+    /** @return array<int, array<string, mixed>> */
     private function parents(): array
     {
         $read = fn (): array => Category::query()->where('record_type', 1)
             ->orderBy('name')->get(['uuid', 'name', 'slug'])->toArray();
 
-        return ReferenceCacheGeneration::catalog((new Category)->getConnection(), 'categories', 'parents:v2', $read, $read, tenant()->uuid);
+        $cached = ReferenceCacheGeneration::catalog((new Category)->getConnection(), 'categories', 'parents:v2', $read, $read, tenant()->uuid);
+
+        return ReferenceCacheGeneration::rows($cached) ?? $read();
     }
 }

@@ -15,6 +15,7 @@ class UpdatePlanPageFeaturesRequest extends FormRequest
         return $plan instanceof Plan && Gate::forUser($this->user('central'))->allows('updateFeatures', $plan);
     }
 
+    /** @return array<string, mixed> */
     public function rules(): array
     {
         return [
@@ -26,6 +27,7 @@ class UpdatePlanPageFeaturesRequest extends FormRequest
         ];
     }
 
+    /** @return array{expected_state: string, features: list<array{uuid: string, is_active: bool, limit: mixed}>} */
     public function composition(): array
     {
         $data = $this->validated();

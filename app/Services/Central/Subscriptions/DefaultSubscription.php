@@ -57,8 +57,26 @@ class DefaultSubscription
 
             $current = $this->currentOf($owner);
 
-            if ($current !== null && DB::table('merchant_quota_choices')->where('user_id', $owner->id)->exists()) {
-                return $current;
+            $pending = DB::table('merchant_quota_choices')->where('user_id', $owner->id)->lockForUpdate()->first();
+            if ($pending !== null) {
+                $valid = $current !== null && $pending->source_subscription_id === $current->id;
+                if ($valid && $pending->target_subscription_id === $current->id) {
+                    $valid = Subscription::whereKey($current->id)->currentlyEffective()->exists()
+                        && $pending->target_plan_id === $current->plan_id;
+                } elseif ($valid && $pending->target_subscription_id !== null) {
+                    $target = Subscription::whereKey($pending->target_subscription_id)
+                        ->where('user_id', $owner->id)->where('plan_id', $pending->target_plan_id)
+                        ->lockForUpdate()->first();
+                    $valid = $target !== null && $this->canStartScheduled($target);
+                } elseif ($valid) {
+                    $valid = $this->catalog->current()->id === $pending->target_plan_id;
+                }
+                if ($valid) {
+                    return $current;
+                }
+                DB::table('merchant_quota_choices')->where('user_id', $owner->id)->delete();
+                activity('central')->performedOn($owner)->event('merchant_quota_choices_invalidated')
+                    ->log('Choix de quotas devenus obsolètes.');
             }
 
             if ($current !== null) {
@@ -179,14 +197,14 @@ class DefaultSubscription
     public function canStartScheduled(Subscription $next): bool
     {
         if ($next->status !== StatusEnum::SCHEDULED || $next->effectiveStartsAt()->isFuture()
-            || $next->effectiveEndsAt()?->isPast()) {
+            || $next->effectiveEndsAt()?->lessThanOrEqualTo(now()) || $next->ended_at !== null) {
             return false;
         }
 
         $obligation = SubscriptionInstallment::where('subscription_id', $next->id)
             ->where('period_starts_at', $next->period_starts_at)->where('period_ends_at', $next->period_ends_at)->exists();
 
-        return ! $obligation || $this->settledDocuments()->where('subscription_id', $next->id)
+        return (! $obligation && $next->agreed_amount === '0.00' && $next->subscription_request_id === null) || $this->settledDocuments()->where('subscription_id', $next->id)
             ->where('period_starts_at', $next->period_starts_at)->where('period_ends_at', $next->period_ends_at)->exists();
     }
 

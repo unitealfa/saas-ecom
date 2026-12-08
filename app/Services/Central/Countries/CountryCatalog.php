@@ -85,7 +85,7 @@ class CountryCatalog
             return $store->remember(self::ROWS_PREFIX.$version, self::TTL_SECONDS, $read);
         });
 
-        return Country::hydrate($rows);
+        return Country::hydrate(ReferenceCacheGeneration::rows($rows) ?? $read());
     }
 
     /** @return Collection<int, Country> */

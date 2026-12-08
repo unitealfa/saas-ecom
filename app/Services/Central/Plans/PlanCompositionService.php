@@ -141,33 +141,6 @@ class PlanCompositionService
         return $desired;
     }
 
-    /**
-     * Supprime les fonctionnalités retirées, puis crée ou met à jour les autres.
-     *
-     * @param  Collection<int, PlanFeature>  $current
-     * @param  Collection<int, PlanFeature>  $currentByFeature
-     * @param  array<int, array{uuid: string, is_active: bool, limit: ?int}>  $desired
-     */
-    private function sync(Plan $plan, Collection $current, Collection $currentByFeature, array $desired): void
-    {
-        foreach ($current as $item) {
-            if (! array_key_exists($item->feature_id, $desired)) {
-                $item->delete();
-            }
-        }
-
-        foreach ($desired as $featureId => $configuration) {
-            $item = $currentByFeature->get($featureId)
-                ?? new PlanFeature(['plan_id' => $plan->id, 'feature_id' => $featureId]);
-
-            $item->fill(['is_active' => $configuration['is_active'], 'limit' => $configuration['limit']]);
-
-            if (! $item->exists || $item->isDirty()) {
-                $item->save();
-            }
-        }
-    }
-
     private function fail(string $field, string $message): never
     {
         throw ValidationException::withMessages([$field => $message]);

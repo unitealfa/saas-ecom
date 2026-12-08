@@ -12,6 +12,7 @@ final class ChangeUserRoleRequest extends FormRequest
         return Gate::forUser($this->user('tenant'))->allows('manageRoles', $this->route('member'));
     }
 
+    /** @return array<string, mixed> */
     public function rules(): array
     {
         return ['action' => ['required', 'in:add,remove'], 'role' => ['required', 'uuid'],

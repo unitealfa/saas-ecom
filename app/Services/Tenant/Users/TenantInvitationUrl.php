@@ -9,6 +9,7 @@ use LogicException;
 
 final class TenantInvitationUrl
 {
+    /** @param array<string, mixed> $params */
     public function make(string $route, array $params = []): string
     {
         $tenant = tenancy()->tenant;

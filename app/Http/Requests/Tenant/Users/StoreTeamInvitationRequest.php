@@ -13,6 +13,7 @@ final class StoreTeamInvitationRequest extends FormRequest
         return Gate::forUser($this->user('tenant'))->allows('create', TeamInvitation::class);
     }
 
+    /** @return array<string, mixed> */
     public function rules(): array
     {
         return ['email' => ['required', 'email:rfc', 'max:255'], 'role' => ['required', 'uuid']];

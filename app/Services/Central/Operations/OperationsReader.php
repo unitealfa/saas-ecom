@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Gate;
 
 class OperationsReader
 {
-    /** @return array{deployments: LengthAwarePaginator, deliveries: LengthAwarePaginator} */
+    /** @return array{deployments: LengthAwarePaginator<int, \stdClass>, deliveries: LengthAwarePaginator<int, \stdClass>} */
     public function overview(User $actor): array
     {
         Gate::forUser($actor)->authorize('viewOperations', User::class);

@@ -5,6 +5,7 @@ namespace App\Http\Requests\Tenant\Roles;
 use App\Models\Tenant\Roles\Role;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 
 final class SaveRoleRequest extends FormRequest
 {
@@ -27,6 +28,35 @@ final class SaveRoleRequest extends FormRequest
         $this->merge(['permissions' => $selected]);
     }
 
+    /** @return array{name: string, label: string, permissions: array<string, int>, expected_state?: string} */
+    public function roleData(): array
+    {
+        $validated = $this->validated();
+        $permissions = [];
+
+        foreach ($validated['permissions'] as $uuid => $days) {
+            if (! is_string($uuid)) {
+                throw ValidationException::withMessages([
+                    'permissions' => 'Invalid permission identifier.',
+                ]);
+            }
+
+            $permissions[$uuid] = (int) $days;
+        }
+
+        $data = [
+            'name' => $validated['name'],
+            'label' => $validated['label'],
+            'permissions' => $permissions,
+        ];
+
+        if (isset($validated['expected_state'])) {
+            $data['expected_state'] = $validated['expected_state'];
+        }
+
+        return $data;
+    }
+
     public function authorize(): bool
     {
         $role = $this->route('role');
@@ -34,6 +64,7 @@ final class SaveRoleRequest extends FormRequest
         return Gate::forUser($this->user('tenant'))->allows($role instanceof Role ? 'update' : 'create', $role ?? Role::class);
     }
 
+    /** @return array<string, mixed> */
     public function rules(): array
     {
         return [

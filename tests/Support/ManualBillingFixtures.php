@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /** @return array<string, mixed> */
-function manualPaymentFixture(bool $future = false, bool $purchase = false, array $rates = [], bool $issued = true, ?string $recipient = null): array
+function manualPaymentFixture(bool $future = false, bool $purchase = false, array $rates = [], bool $issued = true, ?string $recipient = null, ?Plan $plan = null): array
 {
     test()->seed(AuthorizationSeeder::class);
     $actor = User::factory()->create();
@@ -29,12 +29,13 @@ function manualPaymentFixture(bool $future = false, bool $purchase = false, arra
         'legal_verification_status' => VerificationStatusEnum::VERIFIED, 'legal_verified_at' => now()->subDay(),
         'legal_verified_by_id' => $actor->id, 'legal_profile_version' => 1])->save();
     if ($purchase) {
-        $plan = Plan::factory()->create(['name' => 'Pro fictif', 'is_active' => true, 'monthly_price' => '3000.00', 'annual_price' => '36000.00']);
+        $plan ??= Plan::factory()->create(['name' => 'Pro fictif', 'is_active' => true, 'monthly_price' => '3000.00', 'annual_price' => '36000.00']);
         $subscription = app(SubscriptionPurchaseService::class)->choose($owner,
             ['plan_uuid' => $plan->uuid, 'period' => 1, 'operation_id' => (string) Str::uuid(), 'expected_amount' => '3000.00']);
         $due = SubscriptionInstallment::where('subscription_id', $subscription->id)->sole();
     } else {
         $subscription = Subscription::factory()->create(['user_id' => $owner->id, 'agreed_amount' => '3000.00',
+            ...($plan === null ? [] : ['plan_id' => $plan->id]),
             'status' => StatusEnum::SCHEDULED, 'period_starts_at' => $future ? now()->addDays(2) : now()->subDay(),
             'period_ends_at' => $future ? now()->addDays(2)->addMonth() : now()->addMonth()]);
         $due = new SubscriptionInstallment;

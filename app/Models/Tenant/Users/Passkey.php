@@ -10,6 +10,7 @@ final class Passkey extends \Laravel\Passkeys\Passkey
 {
     use HasPublicUuid, TenantConnection;
 
+    /** @return BelongsTo<User, $this> */
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);

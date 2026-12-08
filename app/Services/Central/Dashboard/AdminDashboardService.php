@@ -37,7 +37,7 @@ class AdminDashboardService
         ];
     }
 
-    /** @return list<array{currency: string, count: int, total: string}> */
+    /** @return array<int, array{currency: string, count: int, total: string}> */
     public function financial(User $actor): array
     {
         Gate::forUser($actor)->authorize('viewFinancialDashboard', User::class);
@@ -51,6 +51,6 @@ class AdminDashboardService
                 'currency' => (string) $payment->currency,
                 'count' => (int) $payment->payment_count,
                 'total' => (string) $payment->payment_total,
-            ])->all();
+            ])->values()->all();
     }
 }

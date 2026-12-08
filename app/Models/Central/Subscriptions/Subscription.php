@@ -142,12 +142,6 @@ class Subscription extends Model
                 ->where(fn (Builder $query) => $query->whereNull('ended_at')->orWhere('ended_at', '>', now()))
                 ->where(fn (Builder $query) => $query->where('status', '!=', StatusEnum::TRIAL)
                     ->orWhereNull('trial_ends_at')->orWhere('trial_ends_at', '>', now()));
-        })->orWhere(function (Builder $grace): void {
-            $grace->whereIn('status', [StatusEnum::ACTIVE, StatusEnum::TRIAL])
-                ->whereIn('subscriptions.id', function ($pending): void {
-                    $pending->select('source_subscription_id')->from('merchant_quota_choices')
-                        ->whereColumn('merchant_quota_choices.user_id', 'subscriptions.user_id');
-                });
         });
     }
 

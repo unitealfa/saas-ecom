@@ -16,7 +16,7 @@ class DockerInitialSeeder extends Seeder
 {
     public function run(): void
     {
-        if (tenancy()->initialized || ! app()->environment('local') || ! in_array(env('AYDRA_ISOLATION_MODE'), ['dev', 'stable'], true)) {
+        if (tenancy()->initialized || ! app()->environment('local') || ! in_array(config('tenancy.isolation_mode'), ['dev', 'stable'], true)) {
             throw new LogicException('Isolated local Docker context required.');
         }
         if (User::withTrashed()->exists()) {

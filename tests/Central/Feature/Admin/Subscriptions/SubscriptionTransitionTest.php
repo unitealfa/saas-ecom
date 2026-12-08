@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\Central\Billing\TransferStatusEnum;
+use App\Enums\Central\Subscriptions\InstallmentStatusEnum;
 use App\Enums\Central\Subscriptions\StatusEnum;
 use App\Enums\Central\Tenants\StatusEnum as TenantStatus;
 use App\Enums\Central\Users\JourneyState;
@@ -13,17 +15,23 @@ use App\Models\Central\Subscriptions\Subscription;
 use App\Models\Central\Tenants\Tenant;
 use App\Models\User;
 use App\Services\Central\Auth\RegistrationJourney;
+use App\Services\Central\Billing\SaasPaymentService;
 use App\Services\Central\Subscriptions\DefaultSubscription;
 use App\Services\Central\Tenants\TenantProfileProjection;
 use App\Services\Central\Tenants\TenantStatusService;
 use Database\Seeders\Central\AuthorizationSeeder;
 use Database\Seeders\Central\FreePlanSeeder;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Stancl\Tenancy\Events\TenantCreated;
+use Tests\Support\QuotaFixturesWithoutOuterTransaction;
 
 require_once dirname(__DIR__, 4).'/Support/ManualBillingFixtures.php';
+require_once dirname(__DIR__, 4).'/Support/QuotaChoiceFixtures.php';
+
+pest()->use(QuotaFixturesWithoutOuterTransaction::class);
 
 function subscriptionTransitionActor(string $permission): User
 {
@@ -33,6 +41,45 @@ function subscriptionTransitionActor(string $permission): User
 
     return $actor;
 }
+
+test('a scheduled paid period without an obligation is refused while a free period may start', function (): void {
+    $subscription = Subscription::factory()->create([
+        'status' => StatusEnum::SCHEDULED,
+        'agreed_amount' => '250.00',
+        'period_starts_at' => now()->subMinute(),
+        'period_ends_at' => now()->addMonth(),
+    ]);
+
+    expect(app(DefaultSubscription::class)->canStartScheduled($subscription))->toBeFalse();
+    $subscription->update(['agreed_amount' => '0.00']);
+    expect(app(DefaultSubscription::class)->canStartScheduled($subscription->fresh()))->toBeTrue();
+});
+
+test('an expired scheduled target does not leave a quota selection permanently blocked', function (): void {
+    $this->seed(FreePlanSeeder::class);
+    $owner = User::factory()->create();
+    $source = Subscription::factory()->create([
+        'user_id' => $owner->id, 'period_starts_at' => now()->subMonths(2), 'period_ends_at' => now()->subMonth(),
+    ]);
+    $target = Subscription::factory()->create([
+        'user_id' => $owner->id, 'status' => StatusEnum::SCHEDULED,
+        'period_starts_at' => now()->subMonth(), 'period_ends_at' => now()->subDay(),
+    ]);
+    DB::table('merchant_quota_choices')->insert([
+        'user_id' => $owner->id, 'source_subscription_id' => $source->id,
+        'target_subscription_id' => $target->id, 'target_plan_id' => $target->plan_id,
+        'stage' => 'shops', 'selections' => '{}', 'version' => 42,
+        'created_at' => now(), 'updated_at' => now(),
+    ]);
+
+    $current = app(DefaultSubscription::class)->ensure($owner);
+
+    expect($source->fresh()->status)->toBe(StatusEnum::EXPIRED)
+        ->and($target->fresh()->status)->toBe(StatusEnum::EXPIRED)
+        ->and($current->plan->code)->toBe('free')
+        ->and(DB::table('merchant_quota_choices')->where('user_id', $owner->id)->exists())->toBeFalse();
+    $this->assertDatabaseHas('activity_log', ['event' => 'merchant_quota_choices_invalidated', 'subject_id' => $owner->id]);
+});
 
 test('an authorized administrator can immediately cancel a paid subscription and restore the free plan', function (): void {
     $this->seed(FreePlanSeeder::class);
@@ -77,11 +124,18 @@ test('immediate cancellation applies the free quota and preserves suspended shop
         'schema_version' => 'ready', 'provisioned_at' => now(), 'activation_priority' => $priority,
     ]));
     $suspended = Tenant::factory()->create(['user_id' => $subscription->user_id, 'status' => TenantStatus::SUSPENDED, 'schema_version' => 'ready', 'provisioned_at' => now()]);
-    $this->mock(TenantProfileProjection::class)->shouldReceive('assertPrepared')->twice();
+    foreach ($shops as $shop) {
+        provisionQuotaFixture($shop);
+    }
     $this->actingAs($actor, 'central')->post(route('central.subscriptions.deactivate', $subscription), [
         'expected_state' => $subscription->transitionState(),
     ])->assertSessionHasNoErrors();
-    expect($shops[0]->fresh()->status)->toBe(TenantStatus::ACTIVE)
+    expect($subscription->fresh()->status)->toBe(StatusEnum::ACTIVE)
+        ->and(Subscription::whereKey($subscription->id)->currentlyEffective()->exists())->toBeFalse()
+        ->and($shops[2]->fresh()->status)->toBe(TenantStatus::ACTIVE);
+    confirmQuotaFixture($owner, [$shops[0]->uuid, $shops[1]->uuid]);
+    expect($subscription->fresh()->status)->toBe(StatusEnum::CANCELLED)
+        ->and($shops[0]->fresh()->status)->toBe(TenantStatus::ACTIVE)
         ->and($shops[1]->fresh()->status)->toBe(TenantStatus::ACTIVE)
         ->and($shops[2]->fresh()->status)->toBe(TenantStatus::OVER_QUOTA)
         ->and($suspended->fresh()->status)->toBe(TenantStatus::SUSPENDED);
@@ -184,6 +238,51 @@ test('a permitted closure rejects obsolete form state and a different permission
         ->assertForbidden();
 });
 
+test('a verified payment cannot be rejected while quota choices are pending', function (): void {
+    Event::fake([TenantCreated::class]);
+    $this->freezeTime();
+    $plan = Plan::factory()->create();
+    $feature = Feature::factory()->create(['code' => 'shops', 'is_active' => true]);
+    PlanFeature::factory()->create(['plan_id' => $plan->id, 'feature_id' => $feature->id, 'is_active' => true, 'limit' => 1]);
+    $f = manualPaymentFixture(future: true, plan: $plan);
+    $owner = $f['owner'];
+    $target = $f['subscription'];
+    $source = Subscription::factory()->create(['user_id' => $owner->id, 'period_ends_at' => $target->period_starts_at]);
+    $first = Tenant::factory()->create(['user_id' => $owner->id, 'status' => TenantStatus::ACTIVE, 'schema_version' => 'ready', 'provisioned_at' => now()]);
+    $second = Tenant::factory()->create(['user_id' => $owner->id, 'status' => TenantStatus::ACTIVE, 'schema_version' => 'ready', 'provisioned_at' => now()]);
+    provisionQuotaFixture($first);
+    provisionQuotaFixture($second);
+    $payment = app(SaasPaymentService::class)->recordCashPayment($f['actor'], $f['invoice'], [...manualExternalPayload(), 'received' => true]);
+    $this->travel(2)->days();
+    app(DefaultSubscription::class)->ensure($owner);
+    $pending = DB::table('merchant_quota_choices')->where('user_id', $owner->id)->sole();
+    expect($pending->target_subscription_id)->toBe($target->id)
+        ->and($pending->stage)->toBe('shops')
+        ->and($f['actor']->can('saas.payments.reject'))->toBeTrue();
+    $invoiceBefore = $f['invoice']->fresh()->getAttributes();
+    $sourceBefore = $source->fresh()->getAttributes();
+    $targetBefore = $target->fresh()->getAttributes();
+
+    $this->actingAs($f['actor'], 'central')->post(route('central.payments.reject', $payment), [
+        'expected_state' => $payment->managementState(), 'reason' => 'Refus de test',
+    ])->assertForbidden();
+
+    expect($payment->fresh()->getAttribute('transfer_status'))->toBe(TransferStatusEnum::VERIFIED)
+        ->and($f['due']->fresh()->installment_status)->toBe(InstallmentStatusEnum::PAID)
+        ->and($f['invoice']->fresh()->getAttributes())->toBe($invoiceBefore)
+        ->and($source->fresh()->getAttributes())->toBe($sourceBefore)
+        ->and($target->fresh()->getAttributes())->toBe($targetBefore)
+        ->and(DB::table('merchant_quota_choices')->where('user_id', $owner->id)->sole())->toEqual($pending)
+        ->and($first->fresh()->status)->toBe(TenantStatus::ACTIVE)
+        ->and($second->fresh()->status)->toBe(TenantStatus::ACTIVE)
+        ->and(Activity::forSubject($payment)->where('event', SaasPaymentService::REJECTED)->exists())->toBeFalse();
+
+    confirmQuotaFixture($owner, [$first->uuid]);
+    expect($target->fresh()->status)->toBe(StatusEnum::ACTIVE)
+        ->and($first->fresh()->status)->toBe(TenantStatus::ACTIVE)
+        ->and($second->fresh()->status)->toBe(TenantStatus::OVER_QUOTA);
+});
+
 test('a due change applies the new quota while preserving suspended shops', function (): void {
     Event::fake([TenantCreated::class]);
     $reviewer = User::factory()->create();
@@ -197,9 +296,15 @@ test('a due change applies the new quota while preserving suspended shops', func
     $first = Tenant::factory()->create(['user_id' => $owner->id, 'status' => TenantStatus::ACTIVE, 'schema_version' => 'ready', 'provisioned_at' => now(), 'activation_priority' => 1]);
     $second = Tenant::factory()->create(['user_id' => $owner->id, 'status' => TenantStatus::ACTIVE, 'schema_version' => 'ready', 'provisioned_at' => now(), 'activation_priority' => 2]);
     $suspended = Tenant::factory()->create(['user_id' => $owner->id, 'status' => TenantStatus::SUSPENDED, 'schema_version' => 'ready', 'provisioned_at' => now()]);
-    $this->mock(TenantProfileProjection::class)->shouldReceive('assertPrepared')->once();
+    provisionQuotaFixture($first);
+    provisionQuotaFixture($second);
     $this->travel(2)->days();
     app(TenantStatusService::class)->synchronizeSubscription($owner);
+    expect($current->fresh()->status)->toBe(StatusEnum::ACTIVE)
+        ->and(Subscription::whereKey($current->id)->currentlyEffective()->exists())->toBeFalse()
+        ->and($scheduled->fresh()->status)->toBe(StatusEnum::SCHEDULED)
+        ->and($second->fresh()->status)->toBe(TenantStatus::ACTIVE);
+    confirmQuotaFixture($owner, [$first->uuid]);
     expect($current->fresh()->status)->toBe(StatusEnum::EXPIRED)
         ->and($scheduled->fresh()->status)->toBe(StatusEnum::ACTIVE)
         ->and($first->fresh()->status)->toBe(TenantStatus::ACTIVE)
@@ -225,11 +330,17 @@ test('resolving an effective subscription directly also reconciles its shop quot
         'schema_version' => 'ready', 'provisioned_at' => now(), 'activation_priority' => 1]);
     $second = Tenant::factory()->create(['user_id' => $owner->id, 'status' => TenantStatus::ACTIVE,
         'schema_version' => 'ready', 'provisioned_at' => now(), 'activation_priority' => 2]);
-    $this->mock(TenantProfileProjection::class)->shouldReceive('assertPrepared')->once()->withArgs(fn ($shop) => $shop->id === $first->id);
+    provisionQuotaFixture($first);
+    provisionQuotaFixture($second);
     $this->travel(2)->days();
 
     app(DefaultSubscription::class)->ensure($owner);
+    $pending = DB::table('merchant_quota_choices')->where('user_id', $owner->id)->first();
     app(TenantStatusService::class)->synchronizeSubscription($owner);
+    expect(DB::table('merchant_quota_choices')->where('user_id', $owner->id)->count())->toBe(1)
+        ->and(DB::table('merchant_quota_choices')->where('user_id', $owner->id)->value('version'))->toBe($pending->version)
+        ->and($second->fresh()->status)->toBe(TenantStatus::ACTIVE);
+    confirmQuotaFixture($owner, [$first->uuid]);
 
     expect($first->fresh()->status)->toBe(TenantStatus::ACTIVE);
     expect($second->fresh()->status)->toBe(TenantStatus::OVER_QUOTA);
@@ -294,6 +405,7 @@ test('a quota reconciliation failure rolls back the subscription transition and 
 
 test('an unavailable priority shop does not consume a place belonging to a prepared shop', function (): void {
     Event::fake([TenantCreated::class]);
+    $actor = subscriptionTransitionActor('saas.tenants.activate');
     $owner = User::factory()->create([
         'legal_profile_version' => 1, 'legal_verification_status' => VerificationStatusEnum::VERIFIED,
         'legal_verified_at' => now(), 'legal_verified_by_id' => User::factory()->create()->id,
@@ -313,12 +425,16 @@ test('an unavailable priority shop does not consume a place belonging to a prepa
     $projection = $this->mock(TenantProfileProjection::class);
     $projection->shouldReceive('assertPrepared')->once()->withArgs(fn ($shop) => $shop->id === $unavailable->id)
         ->andThrow(ValidationException::withMessages(['tenant' => 'Base non préparée.']));
-    $projection->shouldReceive('assertPrepared')->once()->withArgs(fn ($shop) => $shop->id === $prepared->id);
+    $projection->shouldReceive('assertPrepared')->twice()->withArgs(fn ($shop, $shopOwner) => $shop->id === $prepared->id && $shopOwner->id === $owner->id);
     $this->travel(2)->days();
 
     app(DefaultSubscription::class)->ensure($owner);
 
     expect($unavailable->fresh()->status)->toBe(TenantStatus::INACTIVE);
+    expect($prepared->fresh()->status)->toBe(TenantStatus::OVER_QUOTA);
+    $this->actingAs($actor, 'central')->post(route('central.tenants.activate', $prepared), [
+        'expected_status' => TenantStatus::OVER_QUOTA->value,
+    ])->assertSessionHasNoErrors();
     expect($prepared->fresh()->status)->toBe(TenantStatus::ACTIVE);
     Event::assertDispatchedTimes(TenantCreated::class, 2);
 });

@@ -2,6 +2,7 @@
 
 namespace App\Services\Tenant\Authorization;
 
+use App\Models\Central\Tenants\Tenant;
 use App\Models\Shared\Authorization\PermissionAssignment;
 use App\Models\Tenant\Permissions\Permission;
 use App\Models\Tenant\Users\User;
@@ -51,6 +52,7 @@ final class AuthorizationUpgradeService
             'grants' => count($new), 'conflicts' => $conflicts];
     }
 
+    /** @return array{ready:bool,already_converted:bool,grants:int,conflicts:list<string>} */
     public function apply(): array
     {
         abort_unless(tenancy()->initialized, 403);
@@ -85,7 +87,10 @@ final class AuthorizationUpgradeService
             }
             // Initialize the verified owner's NEW module rights once during conversion.
             $tenant = tenancy()->tenant;
-            $owner = $tenant?->owner;
+            if (! $tenant instanceof Tenant) {
+                throw new LogicException('Unexpected tenant model.');
+            }
+            $owner = $tenant->owner;
             if ($owner === null) {
                 throw new LogicException('Propriétaire central introuvable.');
             }

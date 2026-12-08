@@ -27,6 +27,7 @@ $isolationMode = env('AYDRA_ISOLATION_MODE');
 
 return [
     'tenant_model' => Tenant::class,
+    'isolation_mode' => $isolationMode,
     'domain_model' => Domain::class,
     'id_generator' => null,
     'central_domains' => $isolationMode === 'dev'

@@ -36,11 +36,13 @@ class PickupPointCatalog
             ];
         };
 
-        return ReferenceCacheGeneration::catalog($this->connection(), 'pickup-points', $uuid, $read, function () use ($read, $uuid): array {
+        $cached = ReferenceCacheGeneration::catalog($this->connection(), 'pickup-points', $uuid, $read, function () use ($read, $uuid): array {
             $store = $this->store();
 
             return $store->remember($store->get('version', 'initial').':'.$uuid, self::TTL, $read);
         });
+
+        return ReferenceCacheGeneration::stringMap($cached) ?? $read();
     }
 
     /** Change la version du cache : toutes les entrées existantes deviennent inaccessibles. */

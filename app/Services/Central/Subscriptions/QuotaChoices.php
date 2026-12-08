@@ -3,12 +3,18 @@
 namespace App\Services\Central\Subscriptions;
 
 use App\Models\Central\Subscriptions\Subscription;
+use App\Models\Central\Tenants\Tenant;
 use App\Models\Central\Users\User;
+use App\Services\Central\Tenants\TenantProfileProjection;
+use App\Services\Central\Tenants\TenantStatusService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 
+/**
+ * @phpstan-type PendingQuotaChoice \stdClass&object{stage: string, selections: string, version: int, source_subscription_id: int, target_subscription_id: int|null, target_plan_id: int, user_id: int}
+ */
 final class QuotaChoices
 {
     private const STAGES = ['shops', 'roles', 'members', 'products', 'confirm'];
@@ -30,9 +36,11 @@ final class QuotaChoices
 
             return true;
         }
+        app(TenantStatusService::class)->prepareQuotaShops($owner);
+
         $shops = [];
         foreach (array_slice(self::STAGES, 0, 4) as $stage) {
-            foreach ($this->resources->groups($owner, $targetPlanId, $stage, $shops) as $group) {
+            foreach ($this->resources->groups($owner, $targetPlanId, $stage, $shops, true) as $group) {
                 $enabled = array_keys(array_filter($group['items'], fn ($item) => $item['enabled']));
                 if ($group['limit'] !== null && count($enabled) > $group['limit']) {
                     DB::table('merchant_quota_choices')->insert([
@@ -53,6 +61,7 @@ final class QuotaChoices
         return false;
     }
 
+    /** @return array{stage: string, version: int, groups: array<string, mixed>} */
     public function page(User $owner): array
     {
         return DB::transaction(function () use ($owner) {
@@ -62,6 +71,12 @@ final class QuotaChoices
 
             return ['stage' => $pending->stage, 'version' => $pending->version, 'groups' => $groups];
         });
+    }
+
+    /** @phpstan-impure */
+    private function hasPendingChoice(User $owner): bool
+    {
+        return DB::table('merchant_quota_choices')->where('user_id', $owner->id)->exists();
     }
 
     public function restore(User $owner): void
@@ -74,7 +89,7 @@ final class QuotaChoices
                 return;
             }
             $current = app(DefaultSubscription::class)->ensure($owner);
-            if (DB::table('merchant_quota_choices')->where('user_id', $owner->id)->exists()) {
+            if ($this->hasPendingChoice($owner)) {
                 return;
             }
             $shops = [];
@@ -100,6 +115,7 @@ final class QuotaChoices
         }, 3);
     }
 
+    /** @param array<array-key, mixed> $choices */
     public function save(User $owner, int $version, array $choices): void
     {
         DB::transaction(function () use ($owner, $version, $choices) {
@@ -109,9 +125,16 @@ final class QuotaChoices
             $groups = $this->groups($owner, $pending, $saved, $pending->stage);
             $normalized = $this->validateChoices($groups, $choices);
             $saved[$pending->stage] = ['keep' => $normalized, 'snapshot' => $this->snapshot($groups)];
+            $position = array_search($pending->stage, self::STAGES, true);
+
+            if ($position === false || ! isset(self::STAGES[$position + 1])) {
+                throw new LogicException('Invalid quota selection stage.');
+            }
+
+            $nextStage = self::STAGES[$position + 1];
             DB::table('merchant_quota_choices')->where('user_id', $owner->id)->update([
                 'selections' => json_encode($saved, JSON_THROW_ON_ERROR), 'version' => $version + 1,
-                'stage' => self::STAGES[array_search($pending->stage, self::STAGES, true) + 1], 'updated_at' => now(),
+                'stage' => $nextStage, 'updated_at' => now(),
             ]);
         }, 3);
     }
@@ -141,6 +164,13 @@ final class QuotaChoices
                 $this->validateChoices($groups, $saved[$stage]['keep']);
                 $all[$stage] = $groups;
             }
+            $selectedShops = $saved['shops']['keep']['owner'] ?? [];
+            foreach (Tenant::where('user_id', $owner->id)->whereIn('uuid', $selectedShops)->lockForUpdate()->get() as $shop) {
+                if (! $shop instanceof Tenant) {
+                    throw new LogicException('Invalid quota shop.');
+                }
+                app(TenantProfileProjection::class)->assertPrepared($shop, $owner);
+            }
             foreach (array_slice(self::STAGES, 0, 4) as $stage) {
                 $this->resources->apply($owner, $stage, $all[$stage], $saved[$stage]['keep']);
             }
@@ -153,23 +183,31 @@ final class QuotaChoices
         }, 3);
     }
 
+    /**
+     * @param  PendingQuotaChoice  $pending
+     * @param  array<string, mixed>  $saved
+     * @return array<string, mixed>
+     */
     private function groups(User $owner, object $pending, array $saved, string $stage, bool $lock = false): array
     {
         return $this->resources->groups($owner, $pending->target_plan_id, $stage, $saved['shops']['keep']['owner'] ?? [], $lock);
     }
 
+    /** @return PendingQuotaChoice */
     private function pending(User $owner, ?int $version = null): object
     {
         abort_if(tenancy()->initialized, 403);
         $owner = User::whereKey($owner->id)->lockForUpdate()->firstOrFail();
         Gate::forUser($owner)->authorize('purchase', Subscription::class);
         $row = DB::table('merchant_quota_choices')->where('user_id', $owner->id)->lockForUpdate()->first();
-        abort_unless($row, 404);
+        abort_unless($row !== null, 404);
         abort_if($version !== null && $version !== (int) $row->version, 409);
 
+        /** @var PendingQuotaChoice $row */
         return $row;
     }
 
+    /** @param array<string, mixed> $groups */
     private function snapshot(array $groups): string
     {
         $snapshot = [];
@@ -183,6 +221,11 @@ final class QuotaChoices
         return hash('sha256', json_encode($snapshot, JSON_THROW_ON_ERROR));
     }
 
+    /**
+     * @param  array<string, mixed>  $groups
+     * @param  array<array-key, mixed>  $choices
+     * @return array<array-key, mixed>
+     */
     private function validateChoices(array $groups, array $choices): array
     {
         if (array_diff_key($choices, $groups)) {
