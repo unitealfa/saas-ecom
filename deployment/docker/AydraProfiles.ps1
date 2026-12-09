@@ -191,7 +191,7 @@ function Initialize-AydraDevGmailSecret([string]$Directory,[string]$Repo,[switch
     if ($password) { $password = $password.Replace(' ', '') }
     while ([string]::IsNullOrWhiteSpace($password) -or $password -match '[\r\n\x00]') {
         if ([Console]::IsInputRedirected) { throw 'Mot de passe Gmail absent ; une console interactive est nécessaire.' }
-        $secure = Read-Host 'Mot de passe d’application Gmail' -AsSecureString
+        $secure = Read-Host 'Mot de passe Gmail (mot de passe application)' -AsSecureString
         $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
         try { $password = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr).Replace(' ', '') }
         finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr); $secure.Dispose() }
