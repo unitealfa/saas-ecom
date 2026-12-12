@@ -1,0 +1,28 @@
+{
+  "id": "contrast",
+  "family": "footer",
+  "name": "Contraste",
+  "description": "Style sombre, moderne et affirmé.",
+  "version": 1,
+  "schema_version": 1,
+  "enabled": true,
+  "thumbnail": true,
+  "sections": [
+    "brand",
+    "contacts",
+    "addresses",
+    "description",
+    "social",
+    "admin"
+  ],
+  "style": {
+    "width": "wide",
+    "spacing": "normal",
+    "alignment": "left",
+    "colour": "dark",
+    "font": "sans",
+    "logo_size": "medium",
+    "footer_layout": "columns",
+    "frame": "none"
+  }
+}

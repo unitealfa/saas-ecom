@@ -1,0 +1,28 @@
+{
+  "id": "editorial",
+  "family": "footer",
+  "name": "Éditorial",
+  "description": "Présentation élégante, aérée et centrée.",
+  "version": 1,
+  "schema_version": 1,
+  "enabled": true,
+  "thumbnail": true,
+  "sections": [
+    "brand",
+    "description",
+    "social",
+    "contacts",
+    "addresses",
+    "admin"
+  ],
+  "style": {
+    "width": "wide",
+    "spacing": "spacious",
+    "alignment": "center",
+    "colour": "light",
+    "font": "serif",
+    "logo_size": "large",
+    "footer_layout": "stack",
+    "frame": "border"
+  }
+}

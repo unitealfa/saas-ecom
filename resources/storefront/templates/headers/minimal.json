@@ -1,0 +1,25 @@
+{
+  "id": "minimal",
+  "family": "header",
+  "name": "Minimal",
+  "description": "Design clair, compact et épuré.",
+  "version": 1,
+  "schema_version": 1,
+  "enabled": true,
+  "thumbnail": true,
+  "sections": [
+    "brand",
+    "navigation"
+  ],
+  "style": {
+    "width": "narrow",
+    "spacing": "compact",
+    "alignment": "left",
+    "colour": "light",
+    "font": "sans",
+    "logo_size": "small",
+    "navigation": "horizontal",
+    "mobile_menu": "closed",
+    "frame": "none"
+  }
+}

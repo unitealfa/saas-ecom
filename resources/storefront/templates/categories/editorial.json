@@ -1,0 +1,33 @@
+{
+  "id": "editorial",
+  "family": "category",
+  "name": "Éditorial",
+  "description": "Présentation élégante, aérée et centrée.",
+  "version": 1,
+  "schema_version": 1,
+  "enabled": true,
+  "thumbnail": true,
+  "sections": [
+    "title",
+    "images",
+    "body",
+    "products",
+    "pagination"
+  ],
+  "style": {
+    "width": "wide",
+    "spacing": "spacious",
+    "alignment": "center",
+    "colour": "light",
+    "font": "serif",
+    "columns": 2,
+    "columns_mobile": 1,
+    "columns_tablet": 2,
+    "image_ratio": "wide",
+    "image_height": "large",
+    "card": "bordered",
+    "radius": "large",
+    "price_style": "emphasized",
+    "pagination_alignment": "center"
+  }
+}

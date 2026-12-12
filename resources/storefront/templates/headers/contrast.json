@@ -1,0 +1,26 @@
+{
+  "id": "contrast",
+  "family": "header",
+  "name": "Contraste",
+  "description": "Style sombre, moderne et affirmé.",
+  "version": 1,
+  "schema_version": 1,
+  "enabled": true,
+  "thumbnail": true,
+  "sections": [
+    "brand",
+    "navigation"
+  ],
+  "style": {
+    "width": "wide",
+    "spacing": "normal",
+    "alignment": "left",
+    "colour": "dark",
+    "font": "sans",
+    "logo_size": "medium",
+    "logo_position": "right",
+    "navigation": "horizontal",
+    "mobile_menu": "open",
+    "frame": "shadow"
+  }
+}
