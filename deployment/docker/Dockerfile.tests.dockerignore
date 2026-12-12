@@ -35,6 +35,12 @@
 !package.json
 !package-lock.json
 !phpunit.xml
+!phpstan.neon
+!phpstan/
+phpstan/**
+!phpstan/stubs/
+phpstan/stubs/**
+!phpstan/stubs/laravel-passkey.stub
 !vite.config.js
 **/.env
 **/.env.*

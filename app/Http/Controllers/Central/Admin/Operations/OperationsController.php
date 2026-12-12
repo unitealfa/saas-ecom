@@ -27,8 +27,10 @@ class OperationsController extends Controller
 
     public function reconcileSubscriptions(ReconcileOperationsRequest $request): RedirectResponse
     {
-        return to_route('central.operations.index')->with('operations_result',
-            $this->reconciliation->subscriptions($this->centralActor(), $request->validated('cursor')));
+        $result = $this->reconciliation->subscriptions($this->centralActor(), $request->validated('cursor'));
+        $request->session()->flash('operations_result', $result);
+
+        return to_route('central.operations.index');
     }
 
     public function reconcilePayments(ReconcileOperationsRequest $request): RedirectResponse

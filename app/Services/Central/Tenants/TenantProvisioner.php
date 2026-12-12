@@ -108,6 +108,7 @@ class TenantProvisioner
             $this->migrate($tenant, $targetVersion);
             tenancy()->initialize($tenant);
             $this->assertVersion($targetVersion);
+            app(ShopProfilePermissionSeeder::class)->run();
             $tenant->schema_version = $targetVersion;
             $tenant->save();
         } finally {

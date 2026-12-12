@@ -67,9 +67,30 @@ test('subscription reconciliation applies expired transitions and shop quotas id
         provisionQuotaFixture($shop);
     }
 
-    $this->actingAs($actor, 'central')->post(route('central.operations.subscriptions.reconcile'))
-        ->assertSessionHasNoErrors()->assertRedirect(route('central.operations.index'))
-        ->assertSessionHas('operations_result', fn (array $result): bool => $result['processed'] === 1 && $result['failed'] === 0);
+    config(['session.driver' => 'database', 'session.connection' => 'mysql']);
+    app('session')->forgetDrivers();
+    $response = $this->actingAs($actor, 'central')->post(route('central.operations.subscriptions.reconcile'))
+        ->assertRedirect(route('central.operations.index'));
+    $session = request()->session();
+    expect($session->get('errors'))->toBeNull()
+        ->and($session->get('operations_result.processed'))->toBe(1)
+        ->and($session->get('operations_result.failed'))->toBe(0);
+    $payload = DB::connection('mysql')->table('sessions')->where('id', $session->getId())->value('payload');
+    expect($payload)->not->toBeNull();
+    $stored = json_decode(base64_decode($payload, true), true, 512, JSON_THROW_ON_ERROR);
+    expect($stored['operations_result']['processed'])->toBe(1)
+        ->and($stored['operations_result']['failed'])->toBe(0);
+    $cookie = $response->getCookie(config('session.cookie'), decrypt: false);
+    expect($cookie)->not->toBeNull();
+    app('session')->forgetDrivers();
+    app()->forgetInstance('session.store');
+    $this->withUnencryptedCookie(config('session.cookie'), $cookie->getValue())
+        ->actingAs($actor, 'central')->get(route('central.operations.index'))->assertOk()
+        ->assertSee('Résultat du lot')->assertSee('Comptes traités : 1. Échecs : 0.');
+    app('session')->forgetDrivers();
+    app()->forgetInstance('session.store');
+    $this->actingAs($actor, 'central')->get(route('central.operations.index'))->assertOk()
+        ->assertDontSee('Résultat du lot');
     expect($subscription->refresh()->status)->toBe(SubscriptionStatus::ACTIVE)
         ->and($staffSubscription->refresh()->status)->toBe(SubscriptionStatus::ACTIVE)
         ->and(Subscription::where('user_id', $owner->id)->where('status', SubscriptionStatus::ACTIVE)->count())->toBe(1)
@@ -77,9 +98,11 @@ test('subscription reconciliation applies expired transitions and shop quotas id
         ->and(DB::table('merchant_quota_choices')->where('user_id', $owner->id)->exists())->toBeTrue()
         ->and(Activity::forSubject($owner)->where('event', 'operations_subscription_reconciled')->count())->toBe(1);
     confirmQuotaFixture($owner, $shops->take(2)->pluck('uuid')->all());
+    expect(tenancy()->initialized)->toBeFalse();
     expect($subscription->refresh()->status)->toBe(SubscriptionStatus::EXPIRED)
         ->and(Tenant::where('user_id', $owner->id)->where('status', TenantStatus::OVER_QUOTA)->count())->toBe(1);
-    $this->post(route('central.operations.subscriptions.reconcile'))->assertSessionHasNoErrors();
+    $this->actingAs($actor, 'central')->post(route('central.operations.subscriptions.reconcile'))->assertRedirect(route('central.operations.index'));
+    expect(request()->session()->get('errors'))->toBeNull();
     expect(Subscription::where('user_id', $owner->id)->count())->toBe(2);
 });
 

@@ -1,11 +1,20 @@
 #Requires -Version 5.1
 [CmdletBinding()]
 param(
-    [Parameter(Position=0)][ValidateSet('install','dev','stable','test','status','stop','validate','backup','recover-dev','smtp','help')][string]$Command='help',
+    [Parameter(Position=0)][ValidateSet('install','dev','stable','test','status','stop','validate','backup','recover-dev','recover-maintenance','smtp','plan','maintain','help')][string]$Command='help',
     [Parameter(Position=1)][ValidateSet('dev','stable','all')][string]$Mode,
     [ValidateRange(0,65535)][int]$StablePort=0,
     [string]$HistoricalDirectory,
-    [switch]$NoWatch
+    [switch]$NoWatch,
+    [string[]]$TestFiles,
+    [switch]$Prepare,
+    [switch]$ApproveDataChanges,
+    [switch]$RecordDataSnapshot,
+    [switch]$Rehearse,
+    [switch]$Apply,
+    [switch]$SeedCountry,
+    [switch]$SeedAdditive,
+    [switch]$SeedPending
 )
 $ErrorActionPreference='Stop'
 $script:AydraRepo=$PSScriptRoot
@@ -54,7 +63,7 @@ try {
         @'
 AYDRA (local Docker Desktop Linux)
   .\aydra.ps1 install dev [-HistoricalDirectory <actual historical secret folder>]
-  .\aydra.ps1 dev [-NoWatch]
+  .\aydra.ps1 dev [-NoWatch]  # A9: stopped DEV SQL preflight; maintenance only after confirmation
   .\aydra.ps1 install stable [-StablePort 18083]
   .\aydra.ps1 stable [-StablePort 18083]
   # STABLE checks for updates automatically.
@@ -64,7 +73,11 @@ AYDRA (local Docker Desktop Linux)
   .\aydra.ps1 validate
   .\aydra.ps1 backup dev
   .\aydra.ps1 recover-dev
+  .\aydra.ps1 recover-maintenance
   .\aydra.ps1 smtp dev
+  .\aydra.ps1 plan dev
+  .\aydra.ps1 plan dev -Prepare
+  .\aydra.ps1 maintain dev [-Rehearse|-Apply] [-SeedCountry|-SeedAdditive|-SeedPending]
 DEV sync requires Python 3.10+ and runs in the foreground.
 Ctrl+C requests graceful shutdown of the active DEV or STABLE session.
 -NoWatch starts the stack without synchronization.
@@ -72,7 +85,19 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
 '@ | Write-Host
         return
     }
-    if ($Mode -and $Command -notin @('install','stop','backup','smtp')) { throw 'Mode parameter not valid for this command.' }
+    if ($Mode -and $Command -notin @('install','stop','backup','smtp','plan','maintain')) { throw 'Mode parameter not valid for this command.' }
+    if (($Rehearse -or $Apply -or $SeedCountry -or $SeedAdditive -or $SeedPending) -and $Command -cne 'maintain') { throw 'Maintenance switches require maintain dev.' }
+    if (($SeedAdditive -and ($SeedCountry -or $SeedPending)) -or ($SeedPending -and $SeedCountry)) { throw 'Select only one seeding mode.' }
+    if ($Command -ceq 'maintain' -and ($Mode -cne 'dev' -or $StablePort -or $NoWatch -or $TestFiles -or $Prepare -or $ApproveDataChanges -or $RecordDataSnapshot -or ($Rehearse -and $Apply))) { throw 'Invalid maintenance arguments.' }
+    if ($RecordDataSnapshot -and ($Command -ne 'plan' -or $Mode -ne 'dev' -or -not $Prepare -or $ApproveDataChanges)) { throw 'RecordDataSnapshot requires plan dev -Prepare without ApproveDataChanges.' }
+    if ($ApproveDataChanges -and ($Command -ne 'plan' -or $Mode -ne 'dev' -or -not $Prepare)) { throw 'ApproveDataChanges requires plan dev -Prepare.' }
+    if ($Prepare -and $Command -ne 'plan') { throw 'Prepare requires plan dev.' }
+    if ($Command -eq 'plan') {
+        if ($Mode -ne 'dev' -or $StablePort -or $NoWatch -or $TestFiles) { throw 'Invalid DEV plan arguments.' }
+        . (Join-Path $dockerDir 'AydraDevPlan.ps1')
+        Invoke-AydraDevPlan -Root $root -Repo $PSScriptRoot -HistoricalDirectory $HistoricalDirectory -Prepare:$Prepare -ApproveDataChanges:$ApproveDataChanges -RecordDataSnapshot:$RecordDataSnapshot
+        return
+    }
     if ($StablePort -and -not ($Command -eq 'stable' -or ($Command -eq 'install' -and $Mode -eq 'stable'))) {
         throw 'StablePort requires stable or install stable.'
     }
@@ -108,6 +133,9 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
             }
         }
         Show-AydraDevSyncState $root
+        if (Test-Path -LiteralPath (Join-Path $root 'a6-maintenance-incomplete.json')) {
+            Write-Warning 'DEV maintenance incomplete. No automatic rollback. Inspect private marker and recorded backup before any restart.'
+        }
 
         if (Test-Path -LiteralPath (Join-Path $root 'stable-update-incomplete.json')) {
             Write-Host 'STABLE update incomplete: recovery required.' -ForegroundColor Yellow
@@ -122,6 +150,7 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
         Set-AydraPrivateDirectory $root
     }
     if ($Command -eq 'recover-dev') {
+        Assert-AydraNoMaintenanceIncident $root
         $python=Get-Command python.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
         & $python.Source (Join-Path $dockerDir 'AydraSyncDev.py') --repo $PSScriptRoot --recover
         if ($LASTEXITCODE -ne 0) { throw 'DEV recovery refused or failed; marker retained.' }
@@ -132,6 +161,15 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
     if (Test-Path -LiteralPath $lockPath) { $null=Get-AydraPrivateFile $lockPath }
     try { $lock=[IO.File]::Open($lockPath,[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None) }
     catch { throw 'Another Aydra operation or Watch session is active. Stop it first.' }
+    if ($Command -ceq 'recover-maintenance') {
+        if ($NoWatch -or $TestFiles -or $HistoricalDirectory) { throw 'Invalid recovery inspection arguments.' }
+        Assert-AydraNoDevWatcher $root
+        $python=Get-Command python.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
+        & $python.Source -B (Join-Path $dockerDir 'AydraMaintenanceRecovery.py') --root $root
+        if ($LASTEXITCODE -ne 0) { throw 'Maintenance inspection refused. Do not remove any marker.' }
+        Write-Host 'Read-only inspection. No restart, restoration or marker removal authorized.'
+        return
+    }
     $requiresStableLock = (
         $Command -eq 'stable' -or
         ($Command -eq 'install' -and $Mode -eq 'stable') -or
@@ -155,7 +193,21 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
         }
     }
 
+    if ($TestFiles -and $Command -ne 'test') { throw 'TestFiles requires the test command.' }
     if ($Command -eq 'test') {
+        $selectedTests = @()
+        foreach ($path in $TestFiles) {
+            $relative = $path.Replace('\', '/')
+            if ($relative -cnotmatch '^tests/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+Test\.php$') { throw 'Invalid test file path.' }
+            $current = $PSScriptRoot
+            foreach ($segment in $relative.Split('/')) {
+                $current = Join-Path $current $segment
+                $item = Get-Item -LiteralPath $current -Force -ErrorAction Stop
+                if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Test paths cannot contain links.' }
+            }
+            if ($item.PSIsContainer) { throw 'Test file must be a file.' }
+            $selectedTests += $relative
+        }
         $testFile=Join-Path $dockerDir 'compose.tests.yml'
         $vars=Join-Path $root 'test.env'
         if (-not (Test-Path -LiteralPath $vars)) { Write-AydraText $vars "# disposable test configuration`n" -New }
@@ -175,7 +227,7 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
         Invoke-AydraDocker -Arguments ($testArgs+@('build','tests')) -Timeout 3600 -Interactive
         try {
             Invoke-AydraDocker -Arguments ($testArgs+@('up','-d','--wait','--wait-timeout','240','mysql','redis')) -Timeout 600 -Interactive
-            Invoke-AydraDocker -Arguments ($testArgs+@('run','--rm','--no-deps','-T','tests','php','artisan','test','--compact')) -Timeout 7200 -Interactive
+            Invoke-AydraDocker -Arguments ($testArgs+@('run','--rm','--no-deps','-T','tests','php','artisan','test','--compact')+$selectedTests) -Timeout 7200 -Interactive
         } finally { $null=Invoke-AydraDocker -Arguments ($testArgs+@('stop','-t','120','mysql','redis')) -Timeout 300 }
         return
     }
@@ -257,7 +309,7 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
     }
     if ($Command -eq 'stop') {
         if(-not $Mode){throw 'Specify stop dev, stable or all.'}
-        if($Mode -in @('dev','all')){Assert-AydraNoDevWatcher $root}
+        if($Mode -in @('dev','all')){Assert-AydraNoDevWatcher $root; Assert-AydraNoMaintenanceIncident $root}
         foreach($p in @($profiles | Where-Object {$Mode -eq 'all' -or $_.Mode -eq $Mode})){Stop-AydraProfile $p}
         Write-Host 'Requested managed services stopped; data retained.' -ForegroundColor Green
         return
@@ -587,6 +639,14 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
     Assert-AydraProfileSet $profiles $inventory $HistoricalDirectory
     if($HistoricalDirectory){if(Test-Path -LiteralPath $historyFile){$null=Get-AydraPrivateFile $historyFile};Write-AydraText $historyFile $HistoricalDirectory}
     if($Command -eq 'validate'){Write-Host 'Effective Compose and private profile checks passed. No containers started.' -ForegroundColor Green;return}
+    if ($Command -ceq 'maintain') {
+        Assert-AydraNoMaintenanceIncident $root
+        $dev = @($profiles | Where-Object Mode -ceq 'dev')
+        if ($dev.Count -ne 1 -or -not $dev[0].Initialized) { throw 'Initialized DEV profile required.' }
+        . (Join-Path $dockerDir 'AydraMaintenance.ps1')
+        Invoke-AydraMaintenance -Profile $dev[0] -Root $root -Repo $PSScriptRoot -Rehearse:$Rehearse -Apply:$Apply -SeedCountry:$SeedCountry -SeedAdditive:$SeedAdditive -SeedPending:$SeedPending
+        return
+    }
     $selected=if($Command -eq 'backup'){$Mode}else{$Command}
     if($selected -notin @('dev','stable')){throw 'Select one mode.'}
     $profile=$profiles | Where-Object Mode -eq $selected
@@ -595,7 +655,7 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
         if ($Mode -cne 'dev') {
             throw 'Manual backup is available for DEV only. STABLE backups are automatic.'
         }
-        if($selected -eq 'dev'){Assert-AydraNoDevWatcher $root}
+        if($selected -eq 'dev'){Assert-AydraNoDevWatcher $root; Assert-AydraNoMaintenanceIncident $root}
         if((Read-Host 'Stop this stack and create a private cold backup? Type BACKUP') -cne 'BACKUP'){return}
         Stop-AydraProfile $profile
         $null=Backup-AydraProfile $profile
@@ -941,7 +1001,10 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
             throw 'An interactive console is required.'
         }
 
-        Start-AydraProfile -Profile $profile -Build:(Test-AydraDevBuildNeeded $profile)
+        # A9: reuse the existing operation lock, never invoke the launcher recursively.
+        . (Join-Path $dockerDir 'AydraStartup.ps1')
+        $startupProof = Invoke-AydraStartupMaintenance -Profile $profile -Root $root -Repo $PSScriptRoot
+        Start-AydraProfile -Profile $profile -Build:(Test-AydraDevBuildNeeded $profile) -StartupProof $startupProof
         if(-not $NoWatch){
             # Python acquires operation.lock then dev-watch.lock itself. Never hold the
             # same lock in the parent. An intervening operation causes a fail-closed check.
@@ -984,6 +1047,8 @@ public static class AydraProcessConsoleRelay
 "@
             }
 
+            $reconciliationAttempts = 0
+            while ($true) {
             $previousCtrlMode = [Console]::TreatControlCAsInput
             $syncProcess = New-Object Diagnostics.Process
             $started = $false
@@ -995,14 +1060,16 @@ public static class AydraProcessConsoleRelay
                 $start = New-Object Diagnostics.ProcessStartInfo
                 $start.FileName = $python.Source
 
-                $start.Arguments = (@(
+                $syncArguments = @(
                     '-u',
                     $syncScript,
                     '--repo',
                     $PSScriptRoot,
                     '--with-workers',
                     '--managed-stop'
-                ) | ForEach-Object {
+                )
+                if ($reconciliationAttempts -gt 0) { $syncArguments += '--expect-clean' }
+                $start.Arguments = ($syncArguments | ForEach-Object {
                     ConvertTo-AydraArgument $_
                 }) -join ' '
 
@@ -1054,6 +1121,19 @@ public static class AydraProcessConsoleRelay
 
                 $syncProcess.WaitForExit()
 
+                if ($syncProcess.ExitCode -eq 42 -and -not $stopRequested) {
+                    $reconciliationAttempts++
+                    $lock = Wait-AydraOperationLock $lockPath
+                    Assert-AydraNoDevWatcher $root
+                    Assert-AydraNoInterruptedSync $root
+                    if ($reconciliationAttempts -gt 2) { Stop-AydraProfile $profile; throw 'DEV reconciliation retry limit reached; DEV stopped.' }
+                    [Console]::TreatControlCAsInput = $previousCtrlMode
+                    Write-Host 'Reconciling DEV sources with a fresh A9 preflight and cached rebuild.' -ForegroundColor Yellow
+                    Repair-AydraDevSources $profile $profiles $root $HistoricalDirectory
+                    $lock.Dispose(); $lock = $null
+                    continue
+                }
+
                 $syncFailed = ($syncProcess.ExitCode -ne 0)
                 $unexpectedExit = (-not $stopRequested)
 
@@ -1097,6 +1177,8 @@ public static class AydraProcessConsoleRelay
                     throw 'DEV stopped after synchronization incident. Inspect status and recovery marker.'
                 }
 
+                break
+
             } finally {
                 try {
                     if ($started -and -not $syncProcess.HasExited) {
@@ -1107,6 +1189,7 @@ public static class AydraProcessConsoleRelay
                     $syncProcess.Dispose()
                     [Console]::TreatControlCAsInput = $previousCtrlMode
                 }
+            }
             }
         }
         return

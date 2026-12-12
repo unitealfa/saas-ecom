@@ -75,13 +75,37 @@ function Initialize-AydraDatabase($Profile) {
     Invoke-AydraCompose -Profile $Profile -Arguments @('run','--rm','--no-deps','provisioning','php','artisan','db:seed','--class=Database\Seeders\Central\DockerInitialSeeder','--force') -Timeout 1800 -Interactive
     Write-AydraText (Join-Path $Profile.Directory 'initialized.json') (@{mode=$mode;created_at=[DateTime]::UtcNow.ToString('o')} | ConvertTo-Json) -New
 }
-function Start-AydraProfile($Profile,[switch]$Build,[switch]$ValidateCandidate) {
+function Start-AydraProfile($Profile,[switch]$Build,[switch]$ValidateCandidate,$StartupProof) {
+    if ($null -ne $StartupProof) {
+        if ($Profile.Mode -cne 'dev') { throw 'A9 proof is DEV-only.' }
+        Assert-AydraStartupProof $StartupProof (Split-Path -Parent $Profile.Directory) $script:AydraRepo
+    }
+    if ($Profile.Mode -ceq 'dev') { Assert-AydraNoMaintenanceIncident (Split-Path -Parent $Profile.Directory) }
+    if ($Profile.Mode -ceq 'dev' -and (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $Profile.Directory) 'a6-prepare-incomplete.json'))) { throw 'Interrupted A6 consultation. Run plan dev -Prepare to recover before starting DEV.' }
     Assert-AydraPorts $Profile
     if (-not $Profile.Initialized) { throw 'Initial installation not completed.' }
     if ($Build -and $Profile.Mode -eq 'dev') {
+        $python = Get-Command python.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $python) { throw 'Python is required to verify the DEV rebuild.' }
+        $root = Split-Path -Parent $Profile.Directory
+        Assert-AydraNoInterruptedSync $root
+        $marker = New-AydraDevRebuildMarker $root
+        Stop-AydraDevCodeServices $Profile
         Write-Host 'Build missing/changed development images (Docker layer cache reused)' -ForegroundColor Cyan
-        Invoke-AydraCompose -Profile $Profile -Arguments @('build') -Timeout 3600 -Interactive
+        $services = @('nginx','php-fpm','vite','scheduler','horizon','provisioning')
+        Invoke-AydraCompose -Profile $Profile -Arguments (@('build') + $services) -Timeout 3600 -Interactive
+        Assert-AydraDevDataReview $root
+        # The reconstruction marker belongs to this build. Source/receipt check is read-only.
+        if ($null -ne $StartupProof) {
+            Assert-AydraStartupInputs $script:AydraRepo $StartupProof.inputs
+            if ((Get-AydraDevDataFingerprint) -cne $StartupProof.data_fingerprint) { throw 'A9 data sources changed during rebuild.' }
+        }
+        Invoke-AydraCompose -Profile $Profile -Arguments @('up','-d','--wait','--wait-timeout','240','--no-build','mysql','redis') -Timeout 600 -Interactive
+        Invoke-AydraCompose -Profile $Profile -Arguments (@('up','-d','--wait','--wait-timeout','240','--no-build','--no-deps','--force-recreate') + $services) -Timeout 600 -Interactive
         Save-AydraDevBuildFingerprint $Profile
+        Complete-AydraDevRebuild $root $marker $python.Source
+        Show-AydraReady $Profile
+        return
     }
     if ($ValidateCandidate) {
 
@@ -455,6 +479,123 @@ function Get-AydraRestoreMetadata {
     return $metadata
 }
 
+# A6_DEV_PORTABLE_BACKUP_V1
+function Get-AydraDevBackupImageRoles($Metadata) {
+    if ($Metadata.mode -cne 'dev') { throw 'Portable image backup restricted to DEV.' }
+    $roles = [ordered]@{
+        worker = [string]$Metadata.archive_worker.image_id
+        mysql = [string]$Metadata.engines.mysql.image_id
+        redis = [string]$Metadata.engines.redis.image_id
+    }
+    foreach ($role in $roles.Keys) {
+        if ($roles[$role] -cnotmatch '^sha256:[0-9a-f]{64}$') { throw 'Invalid DEV backup image ID.' }
+    }
+    return $roles
+}
+function Get-AydraDevBackupImageTag([string]$Directory,[string]$Role) {
+    $name = Split-Path $Directory -Leaf
+    if ($name -cnotmatch '^backup-[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$' -or $Role -cnotin @('worker','mysql','redis')) { throw 'Invalid DEV image archive identity.' }
+    return "aydra-backup-retained:${name}-${Role}"
+}
+function Find-AydraDevBackupImage([string]$Reference) {
+    # Missing image inspection is expected after Docker reset. Any subsequent
+    # save/load or exact-ID verification must still succeed or fail closed.
+    try { $id = (Invoke-AydraDocker @('image','inspect',$Reference,'--format','{{.Id}}')).Trim() }
+    catch { return $null }
+    if ($id -cnotmatch '^sha256:[0-9a-f]{64}$') { throw 'Unexpected Docker image identity.' }
+    return $id
+}
+function Export-AydraDevBackupImages([string]$Directory,$Metadata) {
+    $roles = Get-AydraDevBackupImageRoles $Metadata
+    $tags = @()
+    $archive = Join-Path $Directory 'docker-images.tar'
+    if (Test-Path -LiteralPath $archive) { throw 'DEV image archive already exists.' }
+    foreach ($role in $roles.Keys) {
+        $id = $roles[$role]
+        if ((Find-AydraDevBackupImage $id) -cne $id) { throw 'Exact DEV backup image missing.' }
+        $tag = Get-AydraDevBackupImageTag $Directory $role
+        $existing = Find-AydraDevBackupImage $tag
+        if ($existing -and $existing -cne $id) { throw 'DEV backup tag collision.' }
+        $null = Invoke-AydraDocker @('image','tag',$id,$tag)
+        if ((Find-AydraDevBackupImage $tag) -cne $id) { throw 'DEV backup tag verification failed.' }
+        $tags += $tag
+    }
+    Write-Host 'Exporting exact DEV backup images...' -ForegroundColor Cyan
+    $null = Invoke-AydraDocker -Arguments (@('image','save','--output',$archive) + $tags) -Timeout 1800
+    $private = Get-AydraPrivateFile $archive
+    if ((Get-Item -LiteralPath $private.Path).Length -le 0) { throw 'DEV image archive empty.' }
+    foreach ($role in $roles.Keys) {
+        if ((Find-AydraDevBackupImage (Get-AydraDevBackupImageTag $Directory $role)) -cne $roles[$role]) { throw 'DEV backup image changed during export.' }
+    }
+    Write-Host '[PASS] A6_DEV_BACKUP_IMAGES_EXPORTED' -ForegroundColor Green
+}
+function Import-AydraDevBackupImages([string]$Directory,$Metadata,$Manifest) {
+    $roles = Get-AydraDevBackupImageRoles $Metadata
+    $missing = @($roles.Keys | Where-Object { (Find-AydraDevBackupImage $roles[$_]) -cne $roles[$_] })
+    if (-not $missing.Count) { return }
+    # Called only after Assert-AydraBackupIntegrity. Legacy backups remain
+    # usable with exact local images, but are never silently substituted.
+    $entry = @($Manifest.files | Where-Object { $_.path -ceq 'docker-images.tar' })
+    if ($entry.Count -ne 1) { throw 'Exact DEV image missing and no verified embedded image archive.' }
+    $archive = (Get-AydraPrivateFile (Join-Path $Directory 'docker-images.tar')).Path
+    if ((Get-Item -LiteralPath $archive).Length -ne [long]$entry[0].bytes -or (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ine $entry[0].sha256) { throw 'DEV image archive integrity mismatch.' }
+    foreach ($role in $roles.Keys) {
+        $tag = Get-AydraDevBackupImageTag $Directory $role
+        $existing = Find-AydraDevBackupImage $tag
+        if ($existing -and $existing -cne $roles[$role]) { throw 'DEV restore tag collision; refusing image load.' }
+    }
+    Write-Host 'Loading verified DEV backup images...' -ForegroundColor Cyan
+    $null = Invoke-AydraDocker -Arguments @('image','load','--input',$archive) -Timeout 1800
+    foreach ($role in $roles.Keys) {
+        if ((Find-AydraDevBackupImage $roles[$role]) -cne $roles[$role] -or (Find-AydraDevBackupImage (Get-AydraDevBackupImageTag $Directory $role)) -cne $roles[$role]) { throw 'Exact DEV image unavailable after load.' }
+    }
+    Write-Host '[PASS] A6_DEV_BACKUP_IMAGES_RELOADED' -ForegroundColor Green
+}
+
+# A8: capture the maintenance evidence with a cold DEV backup, not after it.
+function Backup-AydraDevHistory($Profile,[string]$Directory) {
+    if ($Profile.Mode -cne 'dev') { throw 'DEV history capture only.' }
+    $source = $Profile.Directory
+    $root = Split-Path -Parent $source
+    foreach ($marker in @('dev-sync-incomplete.json','a6-prepare-incomplete.json','a6-maintenance-incomplete.json')) {
+        if (Test-Path -LiteralPath (Join-Path $root $marker)) { throw 'Cannot capture history during an unresolved incident.' }
+    }
+    $dest = Join-Path $Directory 'maintenance-history'
+    if (Test-Path -LiteralPath $dest) { throw 'Backup history directory already exists.' }
+    Set-AydraPrivateDirectory $dest
+    $names = @()
+    $starts = @(Get-ChildItem -LiteralPath $source -File -Filter 'maintenance-*-started.json')
+    foreach ($item in $starts) {
+        if ($item.Name -cnotmatch '^maintenance-[0-9a-f]{32}-started\.json$') { throw 'Invalid maintenance intent filename.' }
+        $done = $item.Name.Replace('-started.json','-completed.json')
+        if (-not (Test-Path -LiteralPath (Join-Path $source $done) -PathType Leaf)) { throw 'Incomplete maintenance journal; backup history capture refused.' }
+    }
+    foreach ($item in @(Get-ChildItem -LiteralPath $source -File -Filter 'maintenance-*-completed.json')) {
+        if ($item.Name -cnotmatch '^(maintenance-[0-9a-f]{32}-)completed\.json$') { throw 'Invalid completion filename.' }
+        $prefix = $Matches[1]
+        foreach ($suffix in @('started.json','completed.json','plan.json','clone.json','runner.php')) { $names += "$prefix$suffix" }
+    }
+    foreach ($item in @(Get-ChildItem -LiteralPath $source -File -Filter 'data-snapshot-*.json')) {
+        if ($item.Name -cnotmatch '^data-snapshot-[0-9]{8}-[0-9]{6}-[0-9a-f]{32}\.json$') { throw 'Invalid snapshot filename.' }
+        $names += $item.Name
+    }
+    foreach ($name in @('migration-history.json','data-source-review.txt')) {
+        if (Test-Path -LiteralPath (Join-Path $source $name)) { $names += $name }
+    }
+    $names = @($names | Sort-Object -Unique)
+    foreach ($name in $names) {
+        $from = (Get-AydraPrivateFile (Join-Path $source $name)).Path
+        $to = Join-Path $dest $name
+        $hash = (Get-FileHash -LiteralPath $from).Hash
+        [IO.File]::Copy($from,$to,$false)
+        $null = Get-AydraPrivateFile $to
+        if ((Get-FileHash -LiteralPath $to).Hash -cne $hash -or (Get-FileHash -LiteralPath $from).Hash -cne $hash) { throw 'History changed during backup.' }
+    }
+    $index = [ordered]@{version=1;kind='dev_backup_history';mode='dev';backup=(Split-Path $Directory -Leaf);files=@($names);recorded_at=[DateTime]::UtcNow.ToString('o')}
+    Write-AydraText (Join-Path $dest 'history-index.json') ($index | ConvertTo-Json -Depth 5 -Compress) -New
+    Write-Host '[PASS] A8_DEV_HISTORY_CAPTURED_IN_BACKUP' -ForegroundColor Green
+}
+
 function Backup-AydraProfile($Profile) {
     # Cold physical backup: no application or database processes may write these volumes.
     $project='aydra-'+$Profile.Mode
@@ -502,31 +643,129 @@ function Backup-AydraProfile($Profile) {
         (Join-Path $directory 'restore-metadata.json') `
         ($restoreMetadata | ConvertTo-Json -Depth 12) -New
 
+    if ($Profile.Mode -ceq 'dev') { Export-AydraDevBackupImages $directory $restoreMetadata }
+    if ($Profile.Mode -ceq 'dev') { Backup-AydraDevHistory $Profile $directory }
     $hashes=@(Get-ChildItem -LiteralPath $directory -Recurse -File | ForEach-Object { @{path=$_.FullName.Substring($directory.Length+1);sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash;bytes=$_.Length} })
-    Write-AydraText (Join-Path $directory 'backup-manifest.json') (@{schema=2;mode=$Profile.Mode;images=$Profile.Images;files=$hashes} | ConvertTo-Json -Depth 8) -New
+    $backupManifest = @{schema=2;mode=$Profile.Mode;images=$Profile.Images;files=$hashes}
+    if ($Profile.Mode -ceq 'dev') { $backupManifest['portable_images'] = $true }
+    Write-AydraText (Join-Path $directory 'backup-manifest.json') ($backupManifest | ConvertTo-Json -Depth 8) -New
     Write-Host "Cold backup created: $directory" -ForegroundColor Green
     Write-Host 'Archive listing and hashes checked; actual restore has not been tested.'
     return $directory
 }
 
+# A6_DATA_SOURCE_REVIEW_V1
+function Get-AydraDevDataFingerprint {
+    $python = Get-Command python.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
+    $result = @(& $python.Source -B (Join-Path $script:AydraRepo 'deployment/docker/AydraDataReview.py') --repo $script:AydraRepo)
+    if ($LASTEXITCODE -ne 0 -or $result.Count -ne 1 -or $result[0] -cnotmatch '^[A-F0-9]{64}$') { throw 'DEV data source fingerprint unavailable.' }
+    return $result[0]
+}
+function Assert-AydraDevDataReview([string]$Root) {
+    $record = Join-Path $Root 'dev/data-source-review.txt'
+    if (-not (Test-Path -LiteralPath $record)) { throw 'DEV data source review missing. Stop DEV; run plan dev -Prepare -ApproveDataChanges.' }
+    $approved = [IO.File]::ReadAllText((Get-AydraPrivateFile $record).Path).Trim()
+    if ($approved -cnotmatch '^[A-F0-9]{64}$' -or $approved -cne (Get-AydraDevDataFingerprint)) { throw 'DEV data sources changed. Stop DEV; run plan dev -Prepare -ApproveDataChanges.' }
+}
+
 function Get-AydraDevBuildFingerprint {
-    $files=@('composer.json','composer.lock','package.json','package-lock.json','vite.config.js','deployment/docker/Dockerfile.alpine','deployment/docker/Dockerfile.alpine.dockerignore','deployment/docker/aydra-with-secrets.sh','deployment/docker/nginx-local.conf')
-    $parts=foreach($file in $files){(Get-FileHash -LiteralPath (Join-Path $script:AydraRepo $file) -Algorithm SHA256).Hash}
-    return ($parts -join ':')
+    $python=Get-Command python.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
+    $result=@(& $python.Source (Join-Path $script:AydraRepo 'deployment/docker/AydraSyncDev.py') --repo $script:AydraRepo --build-fingerprint)
+    if($LASTEXITCODE -ne 0 -or $result.Count -ne 1 -or $result[0] -cnotmatch '^[A-F0-9]{64}$'){throw 'Unable to verify DEV build inputs.'}
+    return $result[0]
+}
+function Get-AydraDevDeletedFingerprint {
+    $deleted = @(& git -C $script:AydraRepo ls-files --deleted -- app routes resources)
+    if ($LASTEXITCODE -ne 0) { throw 'Git deletion inventory unavailable.' }
+    $bytes = [Text.Encoding]::UTF8.GetBytes(($deleted -join "`n"))
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return ([BitConverter]::ToString($sha.ComputeHash($bytes))).Replace('-', '') }
+    finally { $sha.Dispose() }
 }
 function Save-AydraDevBuildFingerprint($Profile) {
     $file=Join-Path $Profile.Directory 'build-fingerprint.txt'
     if(Test-Path -LiteralPath $file){$null=Get-AydraPrivateFile $file}
     Write-AydraText $file (Get-AydraDevBuildFingerprint)
+    $deletedFile=Join-Path $Profile.Directory 'deleted-fingerprint.txt'
+    if(Test-Path -LiteralPath $deletedFile){$null=Get-AydraPrivateFile $deletedFile}
+    Write-AydraText $deletedFile (Get-AydraDevDeletedFingerprint)
 }
 function Test-AydraDevBuildNeeded($Profile) {
     $file=Join-Path $Profile.Directory 'build-fingerprint.txt'
     if(-not(Test-Path -LiteralPath $file)){return $true}
     if([IO.File]::ReadAllText((Get-AydraPrivateFile $file).Path) -cne (Get-AydraDevBuildFingerprint)){return $true}
+    $deletedFile=Join-Path $Profile.Directory 'deleted-fingerprint.txt'
+    if(-not(Test-Path -LiteralPath $deletedFile)){return $true}
+    if([IO.File]::ReadAllText((Get-AydraPrivateFile $deletedFile).Path) -cne (Get-AydraDevDeletedFingerprint)){return $true}
     foreach($ref in @($Profile.Images.web,$Profile.Images.worker,$Profile.Images.nginx,'aydra-dev-vite:local')) {
         try{$null=Invoke-AydraDocker @('image','inspect',$ref,'--format','{{.Id}}')}catch{return $true}
     }
+    $running = @((Invoke-AydraDocker @('ps','--format','{{.Names}}','--filter','label=com.docker.compose.project=aydra-dev')) -split '\r?\n' | Where-Object { $_ })
+    $required = @('php-fpm','vite','horizon','provisioning','scheduler')
+    if (@($required | Where-Object { $running -notcontains "aydra-dev-$_-1" }).Count -eq 0) {
+        $python = Get-Command python.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($python) {
+            $previousPreference = $ErrorActionPreference
+            try {
+                $ErrorActionPreference = 'Continue'
+                & $python.Source -u (Join-Path $script:AydraRepo 'deployment/docker/AydraSyncDev.py') --repo $script:AydraRepo --detect-extra 2>$null
+                $exitCode = $LASTEXITCODE
+            } finally { $ErrorActionPreference = $previousPreference }
+            if ($exitCode -eq 42) { return $true }
+            if ($exitCode -ne 0) { throw 'DEV source inventory failed; reconciliation refused.' }
+        }
+    }
     return $false
+}
+
+function Stop-AydraDevCodeServices($Profile) {
+    if ($Profile.Mode -cne 'dev') { throw 'Source reconciliation is restricted to DEV.' }
+    $inventory = Get-AydraInventory
+    Assert-AydraVolumeOwners $inventory 'aydra-dev'
+    $services = @('nginx','php-fpm','vite','scheduler','horizon','provisioning')
+    foreach ($service in $services) {
+        $ids = @((Invoke-AydraDocker @('ps','-q','--filter','label=com.docker.compose.project=aydra-dev', '--filter',"label=com.docker.compose.service=$service")) -split '\r?\n' | Where-Object { $_ })
+        if ($ids.Count -gt 1) { throw 'Multiple DEV containers for a service.' }
+        if ($ids.Count -eq 1) {
+            if ($ids[0] -notmatch '^[0-9a-f]{12,64}$') { throw 'Invalid DEV container identity.' }
+            $name = (Invoke-AydraDocker @('inspect',$ids[0],'--format','{{.Name}}')).TrimStart('/').Trim()
+            if ($name -cne "aydra-dev-$service-1") { throw 'Unexpected DEV container identity.' }
+            $stopArgs = @('stop','--timeout','-1')
+            if ($service -in @('horizon','scheduler','provisioning')) { $stopArgs += @('--signal','SIGTERM') }
+            Invoke-AydraDocker -Arguments ($stopArgs + @($ids[0])) -Timeout 0 -Interactive
+            if ($service -in @('horizon','scheduler','provisioning')) {
+                $state = (Invoke-AydraDocker @('inspect',$ids[0],'--format','{{json .State}}')) | ConvertFrom-Json
+                if ($state.Running -or $state.OOMKilled -or $state.ExitCode -ne 0) { throw "DEV worker shutdown not graceful: $service" }
+            }
+        }
+    }
+}
+
+function New-AydraDevRebuildMarker([string]$Root) {
+    $marker = Join-Path $Root 'dev-sync-incomplete.json'
+    $batch = @{mode='dev';pid=$PID;started_at=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds();batch_id=[guid]::NewGuid().ToString('N');phase='reconstruction';services=@('php-fpm','vite','scheduler','horizon','provisioning')}
+    Write-AydraText $marker ($batch | ConvertTo-Json -Compress) -New
+    return $marker
+}
+
+function Complete-AydraDevRebuild([string]$Root,[string]$Marker,[string]$Python) {
+    if ($Marker -cne (Join-Path $Root 'dev-sync-incomplete.json')) { throw 'Invalid DEV reconstruction marker.' }
+    & $Python -u (Join-Path $script:AydraRepo 'deployment/docker/AydraSyncDev.py') --repo $script:AydraRepo --verify-rebuilt
+    if ($LASTEXITCODE -ne 0) { throw 'DEV reconstruction verification failed; marker retained.' }
+    $null = Get-AydraPrivateFile $Marker
+    Remove-Item -LiteralPath $Marker -Force -ErrorAction Stop
+}
+
+function Repair-AydraDevSources($Profile,$Profiles,[string]$Root,[string]$HistoricalDirectory) {
+    if (Test-Path -LiteralPath (Join-Path $Root 'a6-prepare-incomplete.json')) { throw 'Interrupted A6 consultation. Recover before rebuilding DEV.' }
+    if ($Profile.Mode -cne 'dev') { throw 'Source reconciliation is restricted to DEV.' }
+    Assert-AydraNoInterruptedSync $Root
+    $inventory = Get-AydraInventory
+    Assert-AydraProfileSet $Profiles $inventory $HistoricalDirectory
+    # Full stop is required for a fresh independent SQL inventory. No implicit maintenance.
+    Stop-AydraProfile $Profile
+    $proof = Invoke-AydraStartupMaintenance -Profile $Profile -Root $Root -Repo $script:AydraRepo -ReadOnly
+    Start-AydraProfile -Profile $Profile -Build -StartupProof $proof
 }
 
 function Assert-AydraNoDevWatcher([string]$Root) {
@@ -537,7 +776,12 @@ function Assert-AydraNoDevWatcher([string]$Root) {
     }
 }
 
+# A6_MAINTENANCE_INCIDENT_V1
+function Assert-AydraNoMaintenanceIncident([string]$Root) {
+    if (Test-Path -LiteralPath (Join-Path $Root 'a6-maintenance-incomplete.json')) { throw 'Interrupted DEV maintenance. Inspect status, private marker and backup; automatic retry/rollback refused.' }
+}
 function Assert-AydraNoInterruptedSync([string]$Root) {
+    Assert-AydraNoMaintenanceIncident $Root
     if(Test-Path -LiteralPath (Join-Path $Root 'dev-sync-incomplete.json')) {
         throw 'Previous DEV sync batch did not complete. Inspect status and reconcile sources before starting DEV. Do not remove the marker blindly.'
     }
@@ -680,6 +924,11 @@ function Assert-AydraBackupIntegrity {
 
         $required += 'restore-metadata.json'
         $required += 'compose.env'
+    }
+
+    if ($null -ne $manifest.PSObject.Properties['portable_images']) {
+        if ($manifest.portable_images -ne $true -or $manifest.schema -ne 2 -or $Profile.Mode -cne 'dev') { throw 'Invalid portable backup manifest.' }
+        $required += 'docker-images.tar'
     }
 
     if ($Profile.Mode -eq 'stable') {
@@ -884,6 +1133,7 @@ function Restore-AydraBackupToNewVolumes {
         )).Path
     ) | ConvertFrom-Json
 
+    if ($Profile.Mode -ceq 'dev') { Import-AydraDevBackupImages $directory $metadata $manifest }
     $worker = $metadata.archive_worker.image_id
 
     # Require the exact recorded images locally.

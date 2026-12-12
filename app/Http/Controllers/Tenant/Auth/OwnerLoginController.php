@@ -21,7 +21,10 @@ class OwnerLoginController extends Controller
             return to_route('tenant.dashboard');
         }
 
-        return view('tenant.pages.auth.login', ['shopName' => $profiles->shop()->shop_name]);
+        return view('tenant.pages.auth.login', [
+            'shopName' => $profiles->shop()->shop_name,
+            'ownerAccessUrl' => route('owner.shops.access', ['tenant' => tenant()->uuid]),
+        ]);
     }
 
     public function start(Request $request): RedirectResponse

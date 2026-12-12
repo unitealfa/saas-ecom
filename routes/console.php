@@ -4,14 +4,36 @@ use App\Models\Central\Users\User;
 use App\Services\Central\Billing\SaasDocumentDeliveryService;
 use App\Services\Central\Subscriptions\DefaultSubscription;
 use App\Services\ReferenceCacheGeneration;
+use App\Services\Tenant\Storefront\TemplateRegistry;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
+use Illuminate\Validation\ValidationException;
 use Laravel\Horizon\Contracts\MasterSupervisorRepository;
 use Laravel\Horizon\Contracts\SupervisorRepository;
 use Laravel\Horizon\MasterSupervisor;
 
 Schedule::useCache(config('cache.scheduler_store'));
+
+Artisan::command('aydra:storefront-templates:validate', function (): int {
+    try {
+        $registry = app(TemplateRegistry::class);
+        foreach (['header', 'footer', 'home', 'category'] as $family) {
+            $registry->forFamily($family);
+        }
+    } catch (ValidationException $exception) {
+        $this->error('Templates invalides : '.implode(' ', $exception->errors()['template'] ?? ['vérifier les schémas et les fichiers.']));
+
+        return 1;
+    } catch (Throwable) {
+        $this->error('Impossible de vérifier les templates storefront.');
+
+        return 1;
+    }
+    $this->info('Templates storefront valides.');
+
+    return 0;
+})->purpose('Valider les templates storefront et leurs schémas');
 
 Artisan::command('aydra:horizon-health', function (): int {
     $basename = MasterSupervisor::basename();

@@ -44,6 +44,18 @@ final class TenantAccess
         }
     }
 
+    public static function canInitializeStorefront(User $user): bool
+    {
+        foreach (['shop.storefront.templates.update', 'shop.storefront.header.update', 'shop.storefront.footer.update',
+            'shop.storefront.content.update', 'shop.storefront.media.update'] as $permission) {
+            if (self::allows($user, $permission)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public static function isOwner(User $user): bool
     {
         $tenant = tenancy()->tenant;

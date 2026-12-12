@@ -56,7 +56,9 @@ class OperationsReconciliation
                             ->whereIn('status', [StatusEnum::ACTIVE, StatusEnum::TRIAL])->orderByDesc('id')
                             ->lockForUpdate()->first();
                         $current = $this->subscriptions->ensure($locked, $actor);
-                        if ($previous?->id === $current->id) {
+                        $pending = DB::table('merchant_quota_choices')->where('user_id', $locked->id)
+                            ->where('source_subscription_id', $current->id)->exists();
+                        if ($previous?->id === $current->id && ! $pending) {
                             $this->tenants->applySubscriptionQuota($locked, $current, $actor);
                         }
                         activity('central')->causedBy($actor)->performedOn($locked)->event('operations_subscription_reconciled')

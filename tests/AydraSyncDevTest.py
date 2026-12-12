@@ -3,6 +3,7 @@ import importlib.util
 import contextlib
 import io
 import json
+import subprocess
 import tarfile
 import tempfile
 import unittest
@@ -17,6 +18,79 @@ spec.loader.exec_module(sync)
 
 
 class AydraSyncDevTest(unittest.TestCase):
+    def test_build_cache_detects_changes_and_full_hash_revalidates_metadata(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            folder = repo / 'config'
+            folder.mkdir()
+            source = folder / 'one.php'
+            source.write_text('one', encoding='utf-8')
+            cache = {}
+            with patch.object(sync, 'BUILD_INPUTS', ()), patch.object(sync, 'git', return_value=b'config/one.php\0'):
+                original = sync.fingerprint(repo, cache)
+                source.write_text('two', encoding='utf-8')
+                cache['config/one.php'] = ((source.stat().st_mtime_ns, source.stat().st_ctime_ns,
+                                            source.stat().st_size), original[0][1])
+                self.assertEqual(original, sync.fingerprint(repo, cache))
+                self.assertNotEqual(original, sync.fingerprint(repo))
+
+    def test_build_fingerprint_tracks_creation_modification_deletion_and_rename(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            folder = repo / 'config'
+            folder.mkdir()
+            first = folder / 'one.php'
+            first.write_text('one', encoding='utf-8')
+            with patch.object(sync, 'BUILD_INPUTS', ()), patch.object(sync, 'git', return_value=b'config/one.php\0'):
+                initial = sync.build_fingerprint(repo)
+                first.write_text('two', encoding='utf-8')
+                self.assertNotEqual(initial, sync.build_fingerprint(repo))
+                first.unlink()
+                deleted = sync.build_fingerprint(repo)
+                self.assertNotEqual(initial, deleted)
+            (folder / 'two.php').write_text('one', encoding='utf-8')
+            with patch.object(sync, 'BUILD_INPUTS', ()), patch.object(sync, 'git', return_value=b'config/two.php\0'):
+                self.assertNotEqual(initial, sync.build_fingerprint(repo))
+                self.assertNotEqual(deleted, sync.build_fingerprint(repo))
+
+    def test_build_fingerprint_rejects_secret_paths(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(sync, 'BUILD_INPUTS', ()), \
+                patch.object(sync, 'git', return_value=b'config/.env.production\0'):
+            with self.assertRaises(sync.SyncError):
+                sync.fingerprint(Path(directory))
+
+    def test_deleted_tracked_file_and_renamed_file_require_reconciliation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            (repo / 'app').mkdir()
+            (repo / 'app' / 'New.php').write_text('<?php', encoding='utf-8')
+            with patch.object(sync, 'git', return_value=b'app/Old.php\0app/New.php\0'):
+                manifest = sync.source_manifest(repo)
+            self.assertEqual(set(manifest), {'app/New.php'})
+            with self.assertRaises(sync.ReconciliationRequired):
+                sync.check_remote_extras('php-fpm', {'app/Old.php', 'app/New.php'}, manifest)
+
+    def test_remote_security_error_does_not_request_reconciliation(self):
+        with self.assertRaises(sync.SyncError) as error:
+            sync.check_remote_extras('php-fpm', {'app/../secret.php'}, {})
+        self.assertNotIsInstance(error.exception, sync.ReconciliationRequired)
+
+    def test_rebuilt_manifest_must_match_before_resuming(self):
+        manifest = {'app/Example.php': (None, 'expected')}
+        sync.verify_clean_manifest('php-fpm', {'app/Example.php': 'expected'}, manifest, True)
+        with self.assertRaises(sync.SyncError):
+            sync.verify_clean_manifest('php-fpm', {'app/Example.php': 'stale'}, manifest, True)
+
+    def test_failed_rebuild_verification_keeps_interruption_marker(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            marker = root / 'dev-sync-incomplete.json'
+            marker.write_text('{}', encoding='utf-8')
+            with patch.object(sync, 'recovery_snapshot', side_effect=sync.SyncError('rebuild failed')):
+                with self.assertRaises(sync.SyncError):
+                    sync.verify_rebuilt(root, root)
+            self.assertTrue(marker.exists())
+
     def test_worker_health_uses_verified_identity_and_requires_horizon_healthcheck(self):
         containers = {'horizon': ('id', 'image')}
         with patch.object(sync, 'inspect_service', return_value=('id', 'image', {'Health': {'Status': 'healthy'}})) as inspect:
@@ -25,6 +99,52 @@ class AydraSyncDevTest(unittest.TestCase):
         with patch.object(sync, 'inspect_service', return_value=('id', 'image', {})):
             with self.assertRaises(sync.SyncError):
                 sync.wait_workers(containers, ['horizon'])
+
+    def test_recovery_refuses_data_incidents_inside_locks(self):
+        for name in ('a6-prepare-incomplete.json', 'a6-maintenance-incomplete.json'):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                marker = root / 'dev-sync-incomplete.json'
+                marker.write_text('{}', encoding='utf-8')
+                @contextlib.contextmanager
+                def lock(path):
+                    if path.name == 'dev-watch.lock':
+                        (root / name).touch()
+                    yield
+                with patch.object(sync, 'exclusive_lock', side_effect=lock), \
+                     patch.object(sync, 'recovery_snapshot') as verify, \
+                     patch('builtins.input') as confirmation:
+                    with self.assertRaises(sync.SyncError):
+                        sync.recover_dev(root, root)
+                verify.assert_not_called()
+                confirmation.assert_not_called()
+                self.assertEqual(marker.read_text(encoding='utf-8'), '{}')
+
+    def test_recovery_refuses_incident_created_during_confirmation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            marker = root / 'dev-sync-incomplete.json'
+            marker.write_text('{}', encoding='utf-8')
+            def confirm(_):
+                (root / 'a6-maintenance-incomplete.json').touch()
+                return 'RECOVER'
+            with patch.object(sync, 'exclusive_lock', side_effect=lambda _: contextlib.nullcontext()), \
+                 patch.object(sync, 'recovery_snapshot', return_value=({'batch_id': 'a' * 32}, {}, {})) as verify, \
+                 patch('builtins.input', side_effect=confirm):
+                with self.assertRaises(sync.SyncError):
+                    sync.recover_dev(root, root)
+            self.assertEqual(verify.call_count, 1)
+            self.assertTrue(marker.exists())
+            self.assertFalse((root / ('dev-sync-recovered-' + 'a' * 32 + '.json')).exists())
+
+    def test_rebuild_refuses_data_incident_before_docker_checks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'a6-prepare-incomplete.json').touch()
+            with patch.object(sync, 'recovery_snapshot') as verify:
+                with self.assertRaises(sync.SyncError):
+                    sync.verify_rebuilt(root, root)
+            verify.assert_not_called()
 
     def test_recovery_archives_only_after_confirmation_and_recheck(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -95,14 +215,15 @@ class AydraSyncDevTest(unittest.TestCase):
     def test_recovery_ignores_files_outside_managed_scope(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            subprocess.run(['git', 'init', '--quiet', str(root)], check=True, capture_output=True)
             marker = root / 'dev-sync-incomplete.json'
             marker.write_text(json.dumps({'mode': 'dev', 'pid': 1, 'started_at': 1,
                                          'batch_id': 'a' * 32, 'phase': 'copie', 'services': []}), encoding='utf-8')
             record = root / 'record'
-            expected = ':'.join(sync.hashlib.sha256(b'content').hexdigest().upper() for _ in sync.BUILD_RECORD_INPUTS)
-            record.write_text(expected, encoding='utf-8')
             source = root / 'source'
             source.write_bytes(b'content')
+            with patch.object(sync, 'safe_local', return_value=source):
+                record.write_text(sync.build_fingerprint(root), encoding='utf-8')
             response = unittest.mock.MagicMock()
             response.__enter__.return_value.status = 200
             opener = unittest.mock.Mock()
@@ -116,6 +237,11 @@ class AydraSyncDevTest(unittest.TestCase):
                 data, _, _ = sync.recovery_snapshot(root, root, marker)
             self.assertEqual(data['mode'], 'dev')
             self.assertTrue(marker.exists())
+
+    def test_build_fingerprint_rejects_non_git_repository(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(sync.SyncError):
+                sync.build_fingerprint(Path(directory))
 
     def test_settle_groups_consecutive_saves(self):
         first = {'app/Example.php': ('first', 'one')}

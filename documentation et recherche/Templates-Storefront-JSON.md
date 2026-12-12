@@ -1,0 +1,11 @@
+# Templates de vitrine
+
+Les définitions se trouvent sous `resources/storefront/templates/headers`, `footers`, `home` et `categories`. Copier le fichier `classic.json` de la famille, choisir un identifiant unique et modifier les valeurs autorisées par les schémas dans `resources/storefront/schemas`. Les sections sont des composants fermés et doivent toutes être présentes une seule fois ; leur ordre détermine le rendu. Les styles acceptent uniquement les valeurs prédéfinies par le schéma commun.
+
+Déployer les fichiers avec le code et redémarrer les processus PHP persistants pour actualiser le registre en mémoire. Les contenus et les données métier restent dans les bases des boutiques. Un modèle sélectionné devenu indisponible est affiché avec le modèle Classique, sans modifier la sélection enregistrée.
+
+Pour une miniature propre au modèle, définir `thumbnail` à `true` et fournir `public/images/storefront/templates/<famille>/<identifiant>.webp`, où la famille est `headers`, `footers`, `home` ou `categories` ; sinon, la miniature générique est utilisée. Aucun chemin libre n'est accepté dans le JSON.
+
+Exécuter `php artisan aydra:storefront-templates:validate` pour vérifier les fichiers ; cette commande est aussi exécutée en CI. Le validateur traite uniquement les mots-clés utilisés dans ces schémas et refuse tout autre mot-clé, notamment `$ref` et les références externes ; il ne constitue pas un moteur JSON Schema complet. Une bibliothèque dédiée comme Opis JSON Schema couvrirait davantage du standard mais n'est pas installée : son ajout nécessite une décision sur les dépendances et une migration du validateur. Les miniatures personnalisées et certains réglages détaillés restent à développer.
+
+Le futur backend peut fournir un tableau `promotion` facultatif : `applied` et `requires_code` booléens, `promotional_price` décimal sous forme de chaîne, puis facultativement `old_price` ou `normal_price`, `discount_percentage`, `discount_amount`, `label`, `conditions` et `code` public. Le prix déjà appliqué doit correspondre à `product.price`. Une offre avec code reste présentée comme conditionnelle. Le backend reste responsable de l'éligibilité, des montants et de leur cohérence ; le catalogue actuel ne fournit aucune promotion.

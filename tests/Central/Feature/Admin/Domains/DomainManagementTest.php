@@ -21,6 +21,8 @@ use App\Services\Central\Domains\DomainService;
 use App\Services\Central\Domains\DomainVerificationService;
 use App\Services\Central\Roles\CentralRoleCatalog;
 use App\Services\Tenant\Shop\ShopProfileCatalog;
+use App\Services\Tenant\Storefront\AppearanceService;
+use App\Services\Tenant\Storefront\PublicCatalog;
 use Database\Seeders\Central\AuthorizationSeeder;
 use Database\Seeders\Central\DomainPermissionSeeder;
 use Database\Seeders\Central\DomainQuotaFeatureSeeder;
@@ -493,19 +495,30 @@ test('review rejects malformed domain values with validation errors rather than 
 
 test('review preserves the no-self-redirect rule with a stale primary flag', function (): void {
     $domain = domainAddress(domainShop(), 'self-redirect.example.com', true);
+    $shop = $domain->tenant;
+    $database = $shop->database();
+    $created = false;
     $snapshot = clone $domain;
     $snapshot->forceFill(['is_primary' => false]);
     $previous = DomainTenantResolver::$currentDomain;
     DomainTenantResolver::$currentDomain = $snapshot;
     try {
+        $database->manager()->createDatabase($shop);
+        $created = true;
+        tenancy()->initialize($shop);
+        $this->artisan('migrate', ['--database' => 'tenant', '--path' => database_path('migrations/tenant'), '--realpath' => true, '--no-interaction' => true])->assertSuccessful();
         $request = Request::create('https://self-redirect.example.com/', 'GET', [], [], [], ['REMOTE_ADDR' => '203.0.113.10']);
         $controller = app(StorefrontController::class);
         $catalog = Mockery::mock(ShopProfileCatalog::class);
         $catalog->shouldReceive('publicProfile')->once()->andReturn(['locale' => 'fr', 'shop_name' => 'Boutique', 'logo_url' => null, 'description' => null]);
-        $response = $controller($request, $catalog);
+        $response = $controller($request, $catalog, app(AppearanceService::class), app(PublicCatalog::class));
         expect($response->getStatusCode())->toBe(200);
         expect($response->headers->has('Location'))->toBeFalse();
     } finally {
+        tenancy()->end();
+        if ($created) {
+            \Tests\TestCase::dropIsolatedMysqlDatabase($database->getName());
+        }
         DomainTenantResolver::$currentDomain = $previous;
     }
 });

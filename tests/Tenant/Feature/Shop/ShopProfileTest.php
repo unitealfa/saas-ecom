@@ -10,6 +10,7 @@ use App\Models\Tenant\Shop\Shop;
 use App\Models\Tenant\Users\User;
 use App\Services\Tenant\Shop\ShopProfileCatalog;
 use App\Services\Tenant\Shop\ShopProfileService;
+use App\Services\Tenant\Storefront\TemplateRegistry;
 use Database\Seeders\Tenant\ShopProfilePermissionSeeder;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\UploadedFile;
@@ -57,6 +58,49 @@ function profilePayload(Shop $shop): array
         'cart_lifetime_days' => $shop->cart_lifetime_days,
     ];
 }
+
+test('classic templates resolve only within registered families', function (): void {
+    $registry = app(TemplateRegistry::class);
+    foreach (['header', 'footer', 'home', 'category'] as $family) {
+        $template = $registry->resolve($family, 'classic');
+        expect($template['family'])->toBe($family)->and($template['version'])->toBe(1)
+            ->and(view()->exists($template['view']))->toBeTrue();
+    }
+    expect(fn () => $registry->resolve('home', '../headers/classic'))->toThrow(ValidationException::class);
+    expect(fn () => $registry->resolve('unknown', 'classic'))->toThrow(ValidationException::class);
+});
+
+test('classic category template renders an empty category without unsafe links', function (): void {
+    $this->withoutVite();
+    $this->view('storefront.layouts.app', [
+        'family' => 'category', 'templates' => [],
+        'data' => ['profile' => ['shop_name' => 'Boutique', 'locale' => 'fr'],
+            'category' => ['name' => '<script>'], 'categories' => [], 'images' => [], 'products' => []],
+    ])->assertSee("Aucun produit dans cette catégorie pour l'instant.", false)
+        ->assertSee('&lt;script&gt;', false)->assertDontSee('<script>', false);
+});
+
+test('public home displays the shop name and available public contact details without a logo', function (): void {
+    $profile = [
+        'locale' => 'fr', 'shop_name' => '<Boutique>', 'logo_url' => null,
+        'description' => null, 'contact_email' => 'shop@example.test',
+        'contact_phone' => null, 'contact_whatsapp' => null,
+        'addresses' => [['label' => 'Magasin', 'payload' => ['address' => 'Adresse publique']]],
+        'social_links' => [
+            ['label' => 'Lien sûr', 'payload' => ['url' => 'https://example.test']],
+            ['label' => 'Lien interdit', 'payload' => ['url' => 'javascript:alert(1)']],
+        ],
+    ];
+
+    $this->view('storefront.home', ['profile' => $profile])
+        ->assertSee('Bienvenue dans &lt;Boutique&gt;', false)
+        ->assertSee('shop@example.test')
+        ->assertSee('Adresse publique')
+        ->assertSee('Lien sûr')
+        ->assertDontSee('Lien interdit')
+        ->assertDontSee('<Boutique>', false)
+        ->assertDontSee('alt="Logo de', false);
+});
 
 test('shop profile is isolated; name stays central and public cache changes only after commit', function (): void {
     $first = Tenant::factory()->create();

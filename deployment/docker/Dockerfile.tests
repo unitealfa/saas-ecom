@@ -27,6 +27,7 @@ RUN npm run build
 
 FROM php-base AS tests
 COPY --from=dependencies /app/ /app/
+RUN test -f phpstan.neon && test -f phpstan/stubs/laravel-passkey.stub && test -f vendor/bin/phpstan
 COPY --from=assets /app/public/build/ /app/public/build/
 RUN mkdir -p bootstrap/cache storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs storage/app/private storage/app/public \
     && touch /app/.env.testing \

@@ -23,4 +23,7 @@
         <button class="w-full rounded border p-2">Se connecter à cette boutique</button>
     </form>
     <a class="underline text-sm" href="{{ route('tenant.password.request', absolute: false) }}">Mot de passe oublié ?</a>
+    @if (isset($ownerAccessUrl))
+        <a class="underline text-sm" href="{{ $ownerAccessUrl }}">Propriétaire : se connecter avec mon compte Aydra</a>
+    @endif
 </x-tenant::layouts.auth>
