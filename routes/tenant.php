@@ -69,6 +69,7 @@ Route::middleware([
     require __DIR__.'/tenant/admin/shop-profile.php';
 
     Route::middleware(['auth:tenant', EnsureActiveTenantAccount::class])->group(function (): void {
+        require __DIR__.'/tenant/admin/storefront.php';
         Route::patch('admin/products/{product}/publication', ProductPublicationController::class)->whereUuid('product')->name('admin.products.publication');
         Route::get('admin/products/{product}/images', [ProductImageController::class, 'index'])->whereUuid('product')->name('admin.products.images');
         Route::post('admin/products/{product}/images', [ProductImageController::class, 'store'])->whereUuid('product')->name('admin.products.images.store');

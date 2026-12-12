@@ -92,9 +92,47 @@ Les 192 liens FK couvrent toutes les colonnes marquées FK. Les 73 liens POLY so
 
 Les comptes, pivots, médias et audits utilisent seulement les modèles de cette boutique. Les alias des tables typées imposent leur rôle : catégorie/étiquette, adresse/lien social, contenu/page de vente, axe/valeur, type de tarif ou règlement. Les UUID centraux visibles ne recopient pas les tables centrales et ne donnent aucun accès à leurs comptes. Le stop desk garde l’UUID et le snapshot du bureau accepté.
 
+Une future suppression définitive de catégorie devra, dans sa transaction autorisée, verrouiller les apparences concernées, retirer leurs liens et pages de catégorie, invalider leurs versions et conserver les médias référencés ailleurs. Aucun parcours de suppression définitive n'est ajouté ici.
+
 ```mermaid
 erDiagram
     direction LR
+
+storefront_appearances {
+  u64 id PK "AUTO_INCREMENT ; interne"
+  uuid uuid UK "UUID v4 ; public"
+  u8 state UK
+  u64 version
+  varchar header_template
+  varchar footer_template
+  varchar home_template
+  varchar category_template
+  timestamp created_at "?"
+  timestamp updated_at "?"
+}
+
+storefront_appearance_pages {
+  u64 id PK "AUTO_INCREMENT ; interne"
+  uuid uuid UK "UUID v4 ; public"
+  u64 appearance_id FK
+  u64 category_id FK "?"
+  u8 category_record_type "?"
+  varchar page_key
+  varchar template "?"
+  varchar title "?"
+  text body "?"
+  timestamp created_at "?"
+  timestamp updated_at "?"
+}
+
+storefront_appearance_media {
+  u64 id PK "AUTO_INCREMENT ; interne"
+  u64 page_id FK
+  u64 media_id FK
+  u32 position
+  timestamp created_at "?"
+  timestamp updated_at "?"
+}
 
 shop {
   u64 id PK "AUTO_INCREMENT ; interne"
@@ -1170,6 +1208,7 @@ users {
   text two_factor_secret "?"
   text two_factor_recovery_codes "?"
   timestamp two_factor_confirmed_at "?"
+  datetime quota_disabled_at "?"
 }
 
 permissions {
@@ -1197,6 +1236,7 @@ roles {
   u64 permission_version
   timestamp created_at "?"
   timestamp updated_at "?"
+  datetime quota_disabled_at "?"
 }
 
 role_has_permissions {
@@ -1233,6 +1273,7 @@ team_invitations {
   datetime revoked_at "?"
   timestamp created_at "?"
   timestamp updated_at "?"
+  datetime quota_disabled_at "?"
 }
 
 contact_verifications {
@@ -3210,7 +3251,7 @@ Les scénarios d’invitation, réactivation, concurrence et isolation propres a
 
 ## Complément de schéma
 
-Les passkeys de boutique appartiennent à un utilisateur local (suppression en cascade) ; leur UUID et leur identifiant de credential sont uniques. `tenant_authorization_state` est un singleton id=1, sans auto-incrément ; individual_only vaut false par défaut et converted_at reste nullable.
+Les passkeys de boutique appartiennent à un utilisateur local (suppression en cascade) ; leur UUID et leur identifiant de credential sont uniques. `tenant_authorization_state` est un singleton id=1, sans auto-incrément ; individual_only vaut false par défaut et converted_at reste nullable. `storefront_owner_upgraded` marque la mise à niveau unique des droits Apparence et évite son rejeu après révocation.
 
 ```mermaid
 erDiagram
@@ -3228,6 +3269,7 @@ passkeys {
 tenant_authorization_state {
   u8 id PK
   boolean individual_only
+  boolean storefront_owner_upgraded
   datetime converted_at "?"
   timestamp created_at "?"
   timestamp updated_at "?"

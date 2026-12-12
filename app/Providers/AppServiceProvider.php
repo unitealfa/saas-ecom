@@ -11,6 +11,7 @@ use App\Events\Tenant\Users\TeamInvitationMailRequested;
 use App\Events\Tenant\Users\TeamInvitationMailResent;
 use App\Events\Tenant\Users\WelcomeEmployeeMailRequested;
 use App\Http\Middleware\Central\Auth\EnsureActiveCentralAccount;
+use App\Http\Middleware\StartRequestSession;
 use App\Listeners\Central\Auth\SendAccountInvitation;
 use App\Listeners\Central\Auth\SendAccountVerification;
 use App\Listeners\Tenant\Auth\SendEmployeePasswordReset;
@@ -102,10 +103,13 @@ use App\Services\ReferenceCacheMySqlConnection;
 use App\Services\SchemaBlueprint;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Scheduling\EventMutex;
+use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
+use Illuminate\Session\Middleware\StartSession;
+use Illuminate\Session\SessionManager;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -159,6 +163,9 @@ class AppServiceProvider extends ServiceProvider
 
     public function register(): void
     {
+        $this->app->singleton(StartSession::class, fn ($app) => new StartRequestSession(
+            $app->make(SessionManager::class), fn () => $app->make(CacheFactory::class),
+        ));
         Connection::resolverFor('mysql', static fn ($pdo, $database, $prefix, array $config): ReferenceCacheMySqlConnection => new ReferenceCacheMySqlConnection($pdo, $database, $prefix, $config));
         $this->app->bind(Blueprint::class, SchemaBlueprint::class);
         if (config('cache.scheduler_store') === 'redis-locks') {

@@ -35,6 +35,23 @@
                 @endif
 
                 @php
+                    $appearanceActor = auth('tenant')->user();
+                @endphp
+                @if ($appearanceActor && \App\Services\Tenant\Authorization\TenantAccess::allows($appearanceActor, 'shop.storefront.view'))
+                    <flux:sidebar.group heading="Apparence du site" icon="swatch" expandable :expanded="request()->routeIs('tenant.admin.storefront.*')">
+                        <flux:sidebar.item :href="route('tenant.admin.storefront.index', absolute: false)">Vue de la boutique</flux:sidebar.item>
+                        <flux:sidebar.item :href="route('tenant.admin.storefront.templates', absolute: false)">Templates</flux:sidebar.item>
+                        <flux:sidebar.item :href="route('tenant.admin.storefront.categories', absolute: false)">Pages catégories</flux:sidebar.item>
+                        @if (\App\Services\Tenant\Authorization\TenantAccess::allows($appearanceActor, 'shop.storefront.header.update'))
+                            <flux:sidebar.item :href="route('tenant.admin.storefront.header', absolute: false)">En-tête</flux:sidebar.item>
+                        @endif
+                        @if (\App\Services\Tenant\Authorization\TenantAccess::allows($appearanceActor, 'shop.storefront.footer.update'))
+                            <flux:sidebar.item :href="route('tenant.admin.storefront.footer', absolute: false)">Pied de page</flux:sidebar.item>
+                        @endif
+                    </flux:sidebar.group>
+                @endif
+
+                @php
                     $actor = auth('tenant')->user();
                     $showPersonnel = $actor && (
                         $actor->can('viewAny', \App\Models\Tenant\Roles\Role::class)

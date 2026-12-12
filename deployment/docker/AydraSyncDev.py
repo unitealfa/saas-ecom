@@ -27,6 +27,7 @@ SERVICES = {'php-fpm': 'aydra-dev-web:local', 'vite': 'aydra-dev-vite:local'}
 WORKERS = {s: 'aydra-dev-worker:local' for s in ('horizon', 'provisioning', 'scheduler')}
 BUILD_INPUTS = ('composer.json', 'composer.lock', 'package.json', 'package-lock.json', 'vite.config.js', 'deployment/docker/Dockerfile.alpine', 'deployment/docker/Dockerfile.alpine.dockerignore', 'deployment/docker/aydra-with-secrets.sh', 'deployment/docker/compose.dev.yml', 'deployment/docker/compose.dev-isolation.yml', 'deployment/docker/compose.final.yml', 'deployment/docker/compose.smtp.yml', 'deployment/docker/nginx-local.conf')
 BUILD_RECORD_INPUTS = ('composer.json', 'composer.lock', 'package.json', 'package-lock.json', 'vite.config.js', 'deployment/docker/Dockerfile.alpine', 'deployment/docker/Dockerfile.alpine.dockerignore', 'deployment/docker/aydra-with-secrets.sh', 'deployment/docker/nginx-local.conf')
+BUILD_ROOTS = ('database/migrations', 'database/seeders', 'database/data', 'config', 'bootstrap', 'public')
 # Windows-compatible UTF-8 names, including Livewire single-file component names.
 RESERVED_NAMES = re.compile(r'(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]|CONIN\$|CONOUT\$)', re.IGNORECASE)
 FORBIDDEN_CHARS = set('\\:*?"<>|')
@@ -60,6 +61,9 @@ def configure_logging(root):
     LOGGER.propagate = False
 
 class SyncError(Exception):
+    pass
+
+class ReconciliationRequired(SyncError):
     pass
 
 def run(args, data=None, timeout=120):
@@ -121,6 +125,24 @@ def allowed(rel):
         return False
     return not any(part.startswith('.') or 'credentials' in part.lower() or part.lower() in ('node_modules', 'vendor', 'storage', 'secrets', 'private') for part in p.parts)
 
+def check_remote_extras(service, remote, current):
+    for rel in remote:
+        validate_rel(rel)
+    extra = {rel for rel in remote if allowed(rel)} - set(current)
+    if extra:
+        raise ReconciliationRequired(f'{service}: {len(extra)} fichiers distants obsoletes. Reconciliation controlee requise.')
+
+def remote_paths(cid):
+    script = ('set -eu; cd /app; if find app routes resources -type l -print -quit '
+              '| grep -q .; then exit 1; fi; find app routes resources -type f -print0')
+    return set(docker('exec', '--user', '82:82', cid, 'sh', '-ec', script, timeout=180)
+               .decode('utf-8', 'strict').split('\0')) - {''}
+
+def verify_clean_manifest(service, known, current, reload_workers):
+    required = (rel for rel in current if not reload_workers or service not in WORKERS or worker_path(rel))
+    if any(known.get(rel) != current[rel][1] for rel in required):
+        raise SyncError(f'{service}: empreintes incorrectes apres reconstruction.')
+
 def source_manifest(repo, cache=None):
     cache = cache or {}
     raw = git(repo, 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', *ROOTS)
@@ -130,8 +152,8 @@ def source_manifest(repo, cache=None):
             continue
         p = safe_local(repo, rel)
         if p is None:
-            # A tracked deletion cannot be reproduced silently.
-            raise SyncError(f'Fichier source manquant: {rel}. Suppression non automatique.')
+            # The build context excludes missing tracked files; never delete in-place.
+            continue
         st = p.stat()
         stamp = (st.st_mtime_ns, st.st_size, st.st_ctime_ns)
         if st.st_size > 16 * 1024 * 1024:
@@ -141,14 +163,39 @@ def source_manifest(repo, cache=None):
         result[rel] = (stamp, digest)
     return result
 
-def fingerprint(repo):
+def fingerprint(repo, cache=None):
+    raw = git(repo, 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', *BUILD_ROOTS)
+    paths = set(raw.decode('utf-8', 'strict').split('\0')) - {''}
+    paths = {rel for rel in paths if not (rel.startswith('bootstrap/cache/') or
+             rel.startswith('public/build/') or rel == 'public/hot' or
+             rel == 'public/storage' or rel.startswith('public/storage/'))}
     result = []
-    for rel in BUILD_INPUTS:
+    for rel in sorted(paths | set(BUILD_INPUTS)):
+        parts = validate_rel(rel)
+        if any(part.startswith('.env') or 'credentials' in part.lower() or
+               part.lower() in ('secrets', 'private') or
+               part.lower().endswith(('.pem', '.key', '.p12', '.pfx')) for part in parts):
+            raise SyncError('Fichier sensible dans les entrees de build.')
         p = safe_local(repo, rel)
         if p is None:
-            raise SyncError(f'Entree de build absente: {rel}')
-        result.append(hashlib.sha256(p.read_bytes()).hexdigest())
+            if rel in BUILD_INPUTS:
+                raise SyncError(f'Entree de build absente: {rel}')
+            continue
+        info = p.stat()
+        stamp = (info.st_mtime_ns, info.st_ctime_ns, info.st_size)
+        cached = cache.get(rel) if cache is not None else None
+        digest = cached[1] if cached and cached[0] == stamp else hashlib.sha256(p.read_bytes()).hexdigest()
+        if cache is not None:
+            cache[rel] = (stamp, digest)
+        result.append((rel, digest))
+    if cache is not None:
+        for rel in set(cache) - {item[0] for item in result}:
+            del cache[rel]
     return tuple(result)
+
+def build_fingerprint(repo):
+    encoded = json.dumps(fingerprint(repo), ensure_ascii=True, separators=(',', ':')).encode('ascii')
+    return hashlib.sha256(encoded).hexdigest().upper()
 
 def inspect_service(service, expected_id=None, running=True, include_state=False):
     name = f'aydra-dev-{service}-1'
@@ -508,7 +555,7 @@ def recovery_snapshot(repo, root, marker):
     record = safe_local(root, 'dev/build-fingerprint.txt')
     if record is None:
         raise SyncError('Empreinte de build absente.')
-    expected = ':'.join(hashlib.sha256(safe_local(repo, rel).read_bytes()).hexdigest().upper() for rel in BUILD_RECORD_INPUTS)
+    expected = build_fingerprint(repo)
     if record.read_text(encoding='utf-8').strip() != expected:
         raise SyncError('Entrees de build modifiees : reconstruction controlee requise.')
     local = source_manifest(repo)
@@ -545,23 +592,42 @@ def recovery_snapshot(repo, root, marker):
     return data, local, containers
 
 
+def assert_no_data_incident(root):
+    # Called inside the official lock protocol, including direct Python entrypoints.
+    for name in ('a6-prepare-incomplete.json', 'a6-maintenance-incomplete.json'):
+        try:
+            (root / name).lstat()
+        except FileNotFoundError:
+            continue
+        raise SyncError('Incident de donnees non resolu: ' + name)
+
+
 def recover_dev(repo, root):
     marker = root / 'dev-sync-incomplete.json'
     with exclusive_lock(root / 'operation.lock'), exclusive_lock(root / 'dev-watch.lock'):
+        assert_no_data_incident(root)
         data, local, containers = recovery_snapshot(repo, root, marker)
         print(f"Lot {data['batch_id']} : sources et {len(containers)} conteneurs verifies ; aucune ecriture effectuee.", flush=True)
         if input('Archiver le marqueur apres un nouveau controle ? Taper RECOVER : ').strip() != 'RECOVER':
             print('Annule : marqueur conserve.', flush=True)
             return
+        assert_no_data_incident(root)
         new_data, new_local, new_containers = recovery_snapshot(repo, root, marker)
         if new_data != data or new_local != local or new_containers != containers:
             raise SyncError('Etat modifie pendant la confirmation ; marqueur conserve.')
         archive = root / ('dev-sync-recovered-' + data['batch_id'] + '.json')
         if archive.exists() or archive.is_symlink():
             raise SyncError('Archive existante ; marqueur conserve.')
+        assert_no_data_incident(root)
         marker.rename(archive)
         print('Marqueur archive ; aucune donnee ni aucun conteneur modifie.', flush=True)
 
+
+def verify_rebuilt(repo, root):
+    assert_no_data_incident(root)
+    marker = root/'dev-sync-incomplete.json'
+    if recovery_snapshot(repo, root, marker) != recovery_snapshot(repo, root, marker):
+        raise SyncError('Sources ou conteneurs modifies pendant la verification.')
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -572,6 +638,10 @@ def main():
     modes.add_argument('--with-workers', action='store_true', help='Pilote complet app/routes/resources avec arret gracieux des workers')
     modes.add_argument('--check-only', action='store_true', help='Inventaire local sans Docker, sans verrou et sans transfert')
     modes.add_argument('--recover', action='store_true', help='Controle et archivage explicite du marqueur DEV')
+    modes.add_argument('--verify-rebuilt', action='store_true', help=argparse.SUPPRESS)
+    modes.add_argument('--detect-extra', action='store_true', help=argparse.SUPPRESS)
+    modes.add_argument('--build-fingerprint', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--expect-clean', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
 
     if args.managed_stop:
@@ -593,6 +663,9 @@ def main():
     repo = args.repo.resolve(strict=True)
     if Path(git(repo, 'rev-parse', '--show-toplevel').decode().strip()).resolve() != repo or not (repo/'aydra.ps1').is_file():
         raise SyncError('Racine du projet Aydra non confirmee.')
+    if args.build_fingerprint:
+        print(build_fingerprint(repo))
+        return
     if args.check_only:
         manifest = source_manifest(repo)
         fingerprint(repo)
@@ -605,17 +678,32 @@ def main():
             print('Exemple: ' + ascii(rel))
         print('CHECK OK - aucun transfert, aucune modification.', flush=True)
         return
+    if args.detect_extra:
+        current = source_manifest(repo)
+        if not current:
+            raise SyncError('Aucune source autorisee trouvee.')
+        for service in {**SERVICES, **WORKERS}:
+            cid, image = inspect_service(service)
+            check_remote_extras(service, remote_paths(cid), current)
+            if inspect_service(service, cid) != (cid, image):
+                raise SyncError('Identite du conteneur modifiee pendant le controle.')
+        return
     root = Path(os.environ['LOCALAPPDATA']) / 'AydraDocker'
     if not (root/'dev'/'initialized.json').is_file():
         raise SyncError('Profil DEV non initialise.')
     if args.recover:
         recover_dev(repo, root)
         return
+    if args.verify_rebuilt:
+        verify_rebuilt(repo, root)
+        print('Reconstruction DEV verifiee.', flush=True)
+        return
     # Hold operation lock while acquiring watch lock, then release operation lock.
     # The watch lock remains held for the entire session.
     with contextlib.ExitStack() as stack:
         with exclusive_lock(root/'operation.lock'):
             stack.enter_context(exclusive_lock(root/'dev-watch.lock'))
+            assert_no_data_incident(root)
         configure_logging(root)
         LOGGER.info('session=%s pid=%s resultat=demarrage', os.urandom(16).hex(), os.getpid())
         marker = root/'dev-sync-incomplete.json'
@@ -625,6 +713,9 @@ def main():
         selected = {**SERVICES, **WORKERS} if reload_workers else SERVICES
         containers = {s: inspect_service(s) for s in selected}
         build = fingerprint(repo)
+        record = safe_local(root, 'dev/build-fingerprint.txt')
+        if record is None or record.read_text(encoding='utf-8').strip() != build_fingerprint(repo):
+            raise SyncError('Entrees de build modifiees ou empreinte ancienne : revue et reconstruction explicites requises.')
         def scan(cache=None):
             return source_manifest(repo, cache)
         current = scan()
@@ -632,35 +723,17 @@ def main():
             raise SyncError('Aucune source autorisee trouvee.')
         known = {}
         for service, (cid, _) in containers.items():
-            script = (
-                'set -eu; cd /app; '
-                'if find app routes resources -type l -print -quit '
-                '| grep -q .; then exit 1; fi; '
-                'find app routes resources -type f -print0'
-            )
-            remote = set(
-                docker(
-                    'exec', '--user', '82:82', cid,
-                    'sh', '-ec', script, timeout=180
-                ).decode('utf-8', 'strict').split('\0')
-            ) - {''}
-
-            for rel in remote:
-                validate_rel(rel)
-
-            extra = {rel for rel in remote if allowed(rel)} - set(current)
-
-            if extra:
-                raise SyncError(
-                    f'{service}: {len(extra)} fichiers distants obsoletes. '
-                    'Reconciliation controlee requise avant synchronisation.'
-                )
+            check_remote_extras(service, remote_paths(cid), current)
             known[service] = hashes(cid, sorted(rel for rel in current if not reload_workers or service not in WORKERS or worker_path(rel)))
+            if args.expect_clean:
+                verify_clean_manifest(service, known[service], current, reload_workers)
         def sync(manifest):
             sync_with_marker(repo, containers, known, manifest, reload_workers, marker)
         print(f'Initialisation: {len(current)} fichiers autorises; services: {", ".join(selected)}.', flush=True)
         if STOP_REQUESTED:
             return
+        if fingerprint(repo) != build:
+            raise SyncError('Entrees de build modifiees. Arret pour revue/rebuild explicite.')
         sync(current)
         if STOP_REQUESTED:
             return
@@ -670,13 +743,14 @@ def main():
         else:
             print('Pilote: pas de suppression, pas de reload workers, pas de config/public/database.', flush=True)
         iteration = 0
+        build_cache = {}
         while not STOP_REQUESTED:
             time.sleep(args.interval)
             if STOP_REQUESTED:
                 break
-            if fingerprint(repo) != build:
-                raise SyncError('Entrees de build modifiees. Arret pour revue/rebuild explicite.')
             iteration += 1
+            if fingerprint(repo, None if iteration % 30 == 0 else build_cache) != build:
+                raise SyncError('Entrees de build modifiees. Arret pour revue/rebuild explicite.')
             latest = scan(None if iteration % 30 == 0 else current)
             if latest != current:
                 latest = settle_manifest(scan, latest)
@@ -684,7 +758,7 @@ def main():
                     raise SyncError('Entrees de build modifiees. Arret pour revue/rebuild explicite.')
             removed = set(current) - set(latest)
             if removed:
-                raise SyncError(f'{len(removed)} fichier(s) retire(s). Suppression automatique interdite.')
+                raise ReconciliationRequired(f'{len(removed)} fichier(s) retire(s). Reconstruction requise.')
             # Les identites sont recontrolees dans sync_batch avant toute ecriture.
             # Aucun appel Docker n'est necessaire lorsque rien ne doit etre copie.
             if STOP_REQUESTED:
@@ -702,6 +776,9 @@ if __name__ == '__main__':
         main()
     except KeyboardInterrupt:
         print('\nSynchronisation arretee. Conteneurs conserves.', flush=True)
+    except ReconciliationRequired as exc:
+        print('RECONCILIATION DEV REQUISE: ' + str(exc).encode('ascii', 'backslashreplace').decode('ascii'), file=sys.stderr)
+        sys.exit(42)
     except (SyncError, OSError, ValueError, KeyError, UnicodeError) as exc:
         message = str(exc) if isinstance(exc, SyncError) else type(exc).__name__
         print('AYDRA SYNC ARRETE: ' + message.encode('ascii', 'backslashreplace').decode('ascii'), file=sys.stderr)

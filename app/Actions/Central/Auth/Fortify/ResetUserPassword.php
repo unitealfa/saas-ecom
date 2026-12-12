@@ -6,6 +6,7 @@ use App\Concerns\PasswordValidationRules;
 use App\Models\Central\Audit\Activity;
 use App\Models\User;
 use Illuminate\Auth\Events\Verified;
+use Illuminate\Auth\Passwords\PasswordBroker;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -30,7 +31,8 @@ class ResetUserPassword implements ResetsUserPasswords
             $current = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
             $email = strtolower(trim($input['email'] ?? ''));
             $ownsEmail = $current->email === $email;
-            if (! $ownsEmail || ! Password::broker('central')->tokenExists($current, $input['token'] ?? '')) {
+            $broker = Password::broker('central');
+            if (! $ownsEmail || ! $broker instanceof PasswordBroker || ! $broker->tokenExists($current, $input['token'] ?? '')) {
                 throw ValidationException::withMessages(['email' => 'Ce lien est invalide ou a expiré.']);
             }
             $invited = $email === $current->email && ! $current->hasVerifiedEmail() && Activity::forSubject($current)
@@ -40,7 +42,7 @@ class ResetUserPassword implements ResetsUserPasswords
                 $current->email_verified_at = now();
             }
             $current->save();
-            Password::broker('central')->deleteToken($current);
+            $broker->deleteToken($current);
             $user->setRawAttributes($current->getAttributes(), true);
             if ($invited) {
                 activity()->performedOn($current)->event('account_invitation_accepted')

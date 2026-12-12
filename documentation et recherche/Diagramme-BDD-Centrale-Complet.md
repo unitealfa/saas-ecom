@@ -4,6 +4,8 @@
 
 **Architecture centrale revue :** abonnements dans `subscriptions`, échéances dans `subscription_installments`, demandes dans `subscription_requests`. Le référentiel et l'historique des factures restent conservés.
 
+L'apparence des boutiques et le marqueur de mise à niveau des droits du propriétaire sont conservés dans chaque base boutique ; aucune table centrale supplémentaire n'est créée.
+
 La migration qui sépare abonnements et échéances est présente dans le checkout
 `fix-enum`, mais sa présence ne prouve pas son application ou sa validation sur
 une base réelle. Voir la [procédure de validation](Proposition-separation-echeances-SaaS.md).
@@ -1432,6 +1434,8 @@ Le catalogue commun des bureaux officiels des transporteurs, avec leur adresse, 
 | `deleted_at` | La date d’archivage ; les commandes antérieures gardent leur snapshot. |
 
 ## 5. Décisions et contrôles de cette version
+
+L’apparence de vitrine est stockée uniquement dans chaque base boutique ; aucune table centrale supplémentaire n’est créée pour ce module.
 
 Module 16 : pickup_points est administrée dans Central/Shipping, avec six permissions Spatie distinctes. Création/import inactifs, activation dédiée, édition de la présentation et archivage logique sans effacement des snapshots tenant. Identité transporteur/code/wilaya/commune stable et contraintes existantes conservées. Import CSV avec aperçu puis confirmation atomique, sans création de source officielle fictive. Voir architecture §49.
 

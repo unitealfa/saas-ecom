@@ -7,6 +7,14 @@ use App\Models\Tenant\Permissions\Permission;
 final class TenantPermissionCatalog
 {
     public const array ALL = [
+        'shop.storefront.view' => 'Consulter l’apparence de la boutique',
+        'shop.storefront.preview' => 'Prévisualiser le brouillon de la vitrine',
+        'shop.storefront.templates.update' => 'Modifier les templates des pages',
+        'shop.storefront.content.update' => 'Modifier le contenu de la vitrine',
+        'shop.storefront.media.update' => 'Modifier les médias de la vitrine',
+        'shop.storefront.header.update' => 'Modifier le template de l’en-tête',
+        'shop.storefront.footer.update' => 'Modifier le template du pied de page',
+        'shop.storefront.publish' => 'Publier la vitrine',
         'shop.products.create' => 'Créer un produit physique',
         'shop.products.update' => 'Modifier un produit physique',
         'shop.products.options.update' => 'Définir les options et leurs valeurs',

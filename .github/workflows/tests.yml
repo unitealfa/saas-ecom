@@ -63,6 +63,9 @@ jobs:
           npm ci
           npm run build
 
+      - name: Validate storefront templates
+        run: php artisan aydra:storefront-templates:validate
+
       - name: Run CI Checks
         run: composer ci:check
   publish-stable:
@@ -120,7 +123,7 @@ jobs:
           python3 - <<'PY'
           import hashlib, json, os, pathlib, subprocess
           root = pathlib.Path(os.environ['RELEASE_DIR'])
-          files = subprocess.check_output(['git','ls-files','-z','database/migrations','database/seeders','config/tenancy.php']).split(b'\0')
+          files = subprocess.check_output(['git','ls-files','-z','database/migrations','database/seeders','database/data','config/tenancy.php']).split(b'\0')
           schema = hashlib.sha256()
           for name in sorted(x for x in files if x):
               schema.update(name+b'\0'+hashlib.sha256(pathlib.Path(os.fsdecode(name)).read_bytes()).digest())

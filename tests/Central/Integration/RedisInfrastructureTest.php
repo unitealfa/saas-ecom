@@ -139,21 +139,59 @@ test('Redis cleanup resumes successive scan pages and keeps active entries', fun
     $this->useIsolatedRedis();
     config(['central.reference_cache.deployment' => 'test-'.bin2hex(random_bytes(12))]);
     $cache = ReferenceCacheGeneration::shared();
+    $redis = Redis::connection('catalogs');
     $id = hash('sha256', 'many-entries');
+    $ttl = 3600;
+    $started = hrtime(true);
     $old = $cache->generation($id);
     for ($i = 0; $i < 350; $i++) {
-        $cache->rememberRedis($id, 'item-'.$i, 60, fn () => ['old']);
+        $cache->rememberRedis($id, 'item-'.$i, $ttl, fn () => ['old']);
     }
     $token = $cache->begin($id);
     expect($cache->finish($id, $token))->toBeTrue();
-    $cache->rememberRedis($id, 'active', 60, fn () => ['active']);
+    $current = $cache->generation($id);
+    expect($current)->not->toBe($old);
+    $activeKey = 'entry:'.$id.':'.$current.':'.hash('sha256', 'active');
+    $cache->rememberRedis($id, 'active', $ttl, fn () => ['active']);
+    $this->assertSame('["active"]', $redis->get($activeKey), 'Active entry was not published before pruning.');
+    expect($redis->ttl($activeKey))->toBeGreaterThan(3500);
     $removed = 0;
     for ($i = 0; $i < 100; $i++) {
         $removed += $cache->pruneRedisScope($id, false);
+        $elapsed = (hrtime(true) - $started) / 1_000_000_000;
+        $this->assertSame('["active"]', $redis->get($activeKey), sprintf(
+            'Active entry missing or changed after prune pass %d (elapsed %.3f s, TTL %d).',
+            $i + 1, $elapsed, $redis->ttl($activeKey),
+        ));
     }
-    expect($removed)->toBe(350)
-        ->and($cache->rememberRedis($id, 'active', 60, fn () => ['unexpected']))->toBe(['active'])
-        ->and(Redis::connection('catalogs')->exists('entry:'.$id.':'.$old.':'.hash('sha256', 'item-0')))->toBe(0);
+    expect((hrtime(true) - $started) / 1_000_000_000)->toBeLessThan(3500)
+        ->and($removed)->toBe(350)
+        ->and($cache->generation($id))->toBe($current)
+        ->and($redis->ttl($activeKey))->toBeGreaterThan(0);
+    for ($i = 0; $i < 350; $i++) {
+        $oldKey = 'entry:'.$id.':'.$old.':'.hash('sha256', 'item-'.$i);
+        expect($redis->exists($oldKey))->toBe(0);
+    }
+    $this->assertSame('["active"]', $redis->get($activeKey), 'Active entry missing before final cache read.');
+    expect($cache->rememberRedis($id, 'active', $ttl, fn () => ['unexpected']))->toBe(['active']);
+});
+
+test('Redis expiration rebuilds an entry without rotating the generation', function (): void {
+    $this->useIsolatedRedis();
+    config(['central.reference_cache.deployment' => 'test-'.bin2hex(random_bytes(12))]);
+    $cache = ReferenceCacheGeneration::shared();
+    $redis = Redis::connection('catalogs');
+    $id = hash('sha256', 'explicit-expiration');
+    $generation = $cache->generation($id);
+    $key = 'entry:'.$id.':'.$generation.':'.hash('sha256', 'item');
+    expect($cache->rememberRedis($id, 'item', 3600, fn () => ['old']))->toBe(['old'])
+        ->and($redis->get($key))->toBe('["old"]')
+        ->and($redis->ttl($key))->toBeGreaterThan(3500);
+    $redis->expire($key, 0);
+    expect($redis->exists($key))->toBe(0);
+    expect($cache->rememberRedis($id, 'item', 3600, fn () => ['fresh']))->toBe(['fresh'])
+        ->and($redis->get($key))->toBe('["fresh"]')
+        ->and($cache->generation($id))->toBe($generation);
 });
 
 test('Horizon is restricted to a verified central root even in local mode', function (): void {

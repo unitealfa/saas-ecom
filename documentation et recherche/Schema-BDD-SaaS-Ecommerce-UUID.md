@@ -1647,6 +1647,10 @@ Ce même modèle est migré dans chaque BDD tenant. Aucun `tenant_id` n’est aj
 
 ### T1 — Profil public
 
+L’apparence est stockée dans chaque base boutique. Les configurations brouillon et publiée sont distinctes. La lecture publique sans configuration renvoie les modèles Classique sans écriture ; l’initialisation explicite crée les deux états sous verrou. La publication, les autorisations et les contrôles de propriété des médias sont implémentés dans les services Storefront. La publication exige une permission dédiée et une version de brouillon valide.
+
+Contraintes : état unique limité à 1 ou 2 ; clés uniques `(appearance_id, page_key)`, `(appearance_id, category_id)` et `(page_id, media_id)` ; références locales vers configuration, catégories et médias avec suppression restreinte. La clé `home` désigne uniquement l’accueil et ne porte pas de template ; celui-ci est global. Une catégorie utilise une autre clé et son template facultatif prend priorité sur le modèle global des catégories. La clé étrangère composite `(category_id, category_record_type)` limite les pages aux catégories de type 1. Le service vérifie et incrémente atomiquement la version pour les modifications de templates. Une catégorie désactivée ou archivée conserve sa configuration mais ne doit pas être résolue publiquement. Les références médias bloquent leur suppression physique ou archivage logique ; remplacer une image devra préserver celle encore référencée par l’autre état. Les services vérifient l’appartenance des médias à la boutique, leur collection, leur stockage privé et leur intégrité. La diffusion publique exige une référence dans la configuration publiée et, pour une page de catégorie, une catégorie active non archivée. Le retour arrière de la migration supprime ces tables et leurs données.
+
 **`shop` — La fiche publique de la boutique : son nom affiché, son logo, ses contacts et sa présentation. Exemple : les informations que les visiteurs voient sur le site de Karim.**
 
 **`shop_addresses` — Les adresses publiques et les liens sociaux de cette boutique : une ligne ADDRESS est un lieu, une ligne SOCIAL est un lien. Un lien peut concerner toute la boutique ou une adresse précise.**
@@ -1656,6 +1660,39 @@ Ce même modèle est migré dans chaque BDD tenant. Aucun `tenant_id` n’est aj
 ```mermaid
 erDiagram
     direction TB
+    storefront_appearances {
+        bigint_unsigned id PK "AUTO_INCREMENT ; interne"
+        uuid uuid UK "UUID v4 ; public"
+        tinyint_unsigned state UK "1 brouillon ; 2 publié"
+        bigint_unsigned version
+        varchar header_template
+        varchar footer_template
+        varchar home_template
+        varchar category_template
+        timestamp created_at "nullable"
+        timestamp updated_at "nullable"
+    }
+    storefront_appearance_pages {
+        bigint_unsigned id PK "AUTO_INCREMENT ; interne"
+        uuid uuid UK "UUID v4 ; public"
+        bigint_unsigned appearance_id FK "storefront_appearances.id"
+        bigint_unsigned category_id FK "nullable ; categories.id"
+        tinyint_unsigned category_record_type "generated STORED ; 1 si category_id non NULL, sinon NULL"
+        varchar page_key
+        varchar template "nullable"
+        varchar title "nullable"
+        text body "nullable"
+        timestamp created_at "nullable"
+        timestamp updated_at "nullable"
+    }
+    storefront_appearance_media {
+        bigint_unsigned id PK "AUTO_INCREMENT ; interne"
+        bigint_unsigned page_id FK "storefront_appearance_pages.id"
+        bigint_unsigned media_id FK "media.id"
+        u32 position
+        timestamp created_at "nullable"
+        timestamp updated_at "nullable"
+    }
     shop {
         bigint_unsigned id PK "AUTO_INCREMENT ; interne"
         uuid uuid UK "UUID v4 ; public"
@@ -4400,7 +4437,8 @@ erDiagram
         text two_factor_secret "nullable"
         text two_factor_recovery_codes "nullable"
         timestamp two_factor_confirmed_at "nullable"
-    }
+        datetime quota_disabled_at "nullable"
+}
     permissions {
         bigint_unsigned id PK "AUTO_INCREMENT ; interne"
         uuid uuid UK "UUID v4 ; public"
@@ -4425,7 +4463,8 @@ erDiagram
         char(64) permission_signature UK "NOT NULL ; SHA-256 permissions+durees ; UNIQUE guard_name+signature"
         timestamp created_at "nullable"
         timestamp updated_at "nullable"
-    }
+        datetime quota_disabled_at "nullable"
+}
     role_has_permissions {
         bigint_unsigned permission_id PK,FK "permissions.id"
         bigint_unsigned role_id PK,FK "roles.id"
@@ -4458,7 +4497,8 @@ erDiagram
         datetime revoked_at "nullable"
         timestamp created_at "nullable"
         timestamp updated_at "nullable"
-    }
+        datetime quota_disabled_at "nullable"
+}
     contact_verifications {
         bigint_unsigned id PK "AUTO_INCREMENT ; interne"
         uuid uuid UK "UUID v4 ; public"
@@ -6089,7 +6129,7 @@ Les caches centraux restent distincts des données publiques propres à chaque b
 
 ### Tables boutique complémentaires
 
-Les passkeys de boutique appartiennent à un utilisateur local (suppression en cascade) ; leur UUID et leur identifiant de credential sont uniques. `tenant_authorization_state` est un singleton id=1, sans auto-incrément ; individual_only vaut false par défaut et converted_at reste nullable.
+Les passkeys de boutique appartiennent à un utilisateur local (suppression en cascade) ; leur UUID et leur identifiant de credential sont uniques. `tenant_authorization_state` est un singleton id=1, sans auto-incrément ; individual_only vaut false par défaut et converted_at reste nullable. `storefront_owner_upgraded` marque la mise à niveau unique des droits Apparence et évite son rejeu après révocation.
 
 ```mermaid
 erDiagram
@@ -6107,6 +6147,7 @@ passkeys {
 tenant_authorization_state {
   u8 id PK
   boolean individual_only
+  boolean storefront_owner_upgraded
   datetime converted_at "nullable"
   timestamp created_at "nullable"
   timestamp updated_at "nullable"

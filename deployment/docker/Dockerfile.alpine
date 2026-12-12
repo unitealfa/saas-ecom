@@ -61,10 +61,13 @@ FROM dev-runtime AS dev-worker
 CMD ["php", "-v"]
 FROM nginx AS dev-nginx
 # Nginx master remains root, public storage remains read-only.
-FROM assets AS dev-vite
-COPY app/ app/
-COPY routes/ routes/
-RUN mkdir -p /app/vite-state && touch /app/vite-state/.keep && chown -R 82:82 /app
+FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS dev-vite
+WORKDIR /app
+COPY --from=assets --chown=82:82 /app/ /app/
+COPY --chown=82:82 app/ app/
+COPY --chown=82:82 routes/ routes/
+RUN mkdir -p /app/vite-state && touch /app/vite-state/.keep \
+    && chown 82:82 /app /app/vite-state /app/vite-state/.keep
 USER 82:82
 ENV AYDRA_VITE_DEV=1 HOME=/tmp npm_config_cache=/tmp/.npm
 CMD ["npm", "run", "dev"]

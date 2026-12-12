@@ -190,7 +190,10 @@ test('tenant administration provisions isolated databases rebalances dated quota
         foreach ([1 => 'First name', 2 => 'Latest name'] as $version => $name) {
             $this->actingAs($admin, 'central')->put(route('central.tenants.update', $shops[0]), [
                 'shop_name' => $name, 'internal_label' => 'Central label', 'expected_profile_version' => $version,
-            ])->assertSessionHasNoErrors();
+            ])->assertRedirect(route('central.tenants.show', $shops[0]));
+            expect(request()->session()->get('errors.default.messages', []))->toBeEmpty()
+                ->and($shops[0]->fresh()->shop_name)->toBe($name)
+                ->and($shops[0]->fresh()->profile_version)->toBe($version + 1);
         }
         expect(DB::table('jobs')->count())->toBe(2);
         Artisan::call('queue:work', ['connection' => 'central-provisioning', '--memory' => 512, '--stop-when-empty' => true, '--no-interaction' => true]);

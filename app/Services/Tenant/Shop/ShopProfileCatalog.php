@@ -23,7 +23,7 @@ class ShopProfileCatalog
         $tenant = $this->assertTenant();
         $read = $this->read(...);
 
-        $cached = ReferenceCacheGeneration::catalog((new Shop)->getConnection(), 'shop-profile', 'public', $read, function () use ($read): array {
+        $cached = ReferenceCacheGeneration::catalog((new Shop)->getConnection(), 'shop-profile', 'public-v2', $read, function () use ($read): array {
             $cache = Cache::store('file');
             $version = (string) $cache->get($this->versionKey(), 'initial');
 
@@ -72,6 +72,7 @@ class ShopProfileCatalog
 
         return [
             'shop_name' => $shop->shop_name,
+            'currency' => $shop->currency,
             'description' => $shop->description,
             'about' => $shop->about,
             'business_type' => $shop->business_type,
@@ -111,7 +112,7 @@ class ShopProfileCatalog
         $tenant = $this->assertTenant();
         $connection = (new Shop)->getConnection();
 
-        return 'public-shop-profile:v1:'.hash('sha256', json_encode([
+        return 'public-shop-profile:v2:'.hash('sha256', json_encode([
             $tenant->uuid, $connection->getConfig('host'), $connection->getConfig('port'), $connection->getDatabaseName(),
         ], JSON_THROW_ON_ERROR));
     }

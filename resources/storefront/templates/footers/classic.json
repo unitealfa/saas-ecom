@@ -1,0 +1,1 @@
+{"id":"classic","family":"footer","name":"Classique","description":"Coordonnées publiques","version":1,"schema_version":1,"enabled":true,"sections":["brand","description","contacts","addresses","social","admin"],"style":{"width":"wide","spacing":"normal","alignment":"left","colour":"light"}}

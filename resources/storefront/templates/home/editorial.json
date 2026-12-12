@@ -1,0 +1,25 @@
+{
+  "id": "editorial",
+  "family": "home",
+  "name": "Éditorial",
+  "description": "Présentation élégante, aérée et centrée.",
+  "version": 1,
+  "schema_version": 1,
+  "enabled": true,
+  "thumbnail": true,
+  "sections": [
+    "title",
+    "images",
+    "body"
+  ],
+  "style": {
+    "width": "wide",
+    "spacing": "spacious",
+    "alignment": "center",
+    "colour": "light",
+    "font": "serif",
+    "image_ratio": "wide",
+    "image_height": "large",
+    "frame": "none"
+  }
+}

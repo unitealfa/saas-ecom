@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object", "additionalProperties": false,
+  "required": ["id", "family", "name", "description", "version", "schema_version", "enabled", "sections", "style"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,63}$"},
+    "family": {"type": "string", "enum": ["header", "footer", "home", "category"]},
+    "name": {"type": "string", "minLength": 1, "maxLength": 100},
+    "description": {"type": "string", "minLength": 1, "maxLength": 500},
+    "version": {"type": "integer", "minimum": 1, "maximum": 9999},
+    "schema_version": {"type": "integer", "enum": [1]},
+    "enabled": {"type": "boolean"},
+    "thumbnail": {"type": "boolean"},
+    "sections": {"type": "array", "uniqueItems": true, "minItems": 1, "maxItems": 8, "items": {"type": "string"}},
+    "style": {"type": "object", "additionalProperties": false,
+      "required": ["width", "spacing", "alignment", "colour"],
+      "properties": {
+        "width": {"type": "string", "enum": ["narrow", "wide"]},
+        "spacing": {"type": "string", "enum": ["compact", "normal", "spacious"]},
+        "alignment": {"type": "string", "enum": ["left", "center"]},
+        "colour": {"type": "string", "enum": ["light", "dark"]},
+        "columns": {"type": "integer", "enum": [2, 3, 4]},
+        "columns_mobile": {"type": "integer", "enum": [1, 2]},
+        "columns_tablet": {"type": "integer", "enum": [2, 3]},
+        "logo_size": {"type": "string", "enum": ["small", "medium", "large"]},
+        "navigation": {"type": "string", "enum": ["horizontal", "vertical"]},
+        "mobile_menu": {"type": "string", "enum": ["open", "closed"]},
+        "image_ratio": {"type": "string", "enum": ["natural", "square", "wide"]},
+        "font": {"type": "string", "enum": ["sans", "serif"]},
+        "card": {"type": "string", "enum": ["plain", "bordered", "shadow"]},
+        "radius": {"type": "string", "enum": ["none", "medium", "large"]},
+        "footer_layout": {"type": "string", "enum": ["stack", "columns"]},
+        "price_style": {"type": "string", "enum": ["normal", "emphasized"]},
+        "logo_position": {"type": "string", "enum": ["left", "right"]},
+        "frame": {"type": "string", "enum": ["none", "border", "shadow"]},
+        "image_height": {"type": "string", "enum": ["auto", "small", "large"]},
+        "pagination_alignment": {"type": "string", "enum": ["left", "center", "right"]},
+        "promotion_badge_position": {"type": "string", "enum": ["before", "after"]},
+        "promotion_badge_colour": {"type": "string", "enum": ["red", "blue", "neutral"]},
+        "promotion_badge_format": {"type": "string", "enum": ["label", "percentage", "amount"]},
+        "promotion_price_colour": {"type": "string", "enum": ["default", "red", "green"]},
+        "promotion_old_price": {"type": "string", "enum": ["strike", "hidden"]},
+        "promotion_show_conditions": {"type": "boolean"},
+        "promotion_show_code": {"type": "boolean"}
+      }
+    }
+  }
+}
