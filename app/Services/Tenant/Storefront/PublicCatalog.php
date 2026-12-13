@@ -93,6 +93,7 @@ final class PublicCatalog
             $selectedPromotion = $minimum['promotion'];
             $items[] = [
                 'name' => $product->name, 'price' => $minimum['price'], 'currency' => $currency,
+                'reviews_url' => route('tenant.storefront.reviews', $product->uuid, absolute: false),
                 'multiple_prices' => ! BigDecimal::of($minimum['price'])->isEqualTo($maximum['price']),
                 'promotion' => $selectedPromotion !== null && BigDecimal::of($minimum['price'])->isLessThan($minimum['base']) ? [
                     'requires_code' => false, 'applied' => true, 'promotional_price' => $minimum['price'],

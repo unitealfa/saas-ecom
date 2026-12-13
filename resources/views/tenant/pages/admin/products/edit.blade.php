@@ -7,6 +7,7 @@
                 @can('options', \App\Models\Tenant\Products\Product::class)<flux:button :href="route('tenant.admin.products.options', $product->uuid, false)">Options</flux:button>@endcan
                 @can('variants', \App\Models\Tenant\Products\Product::class)<flux:button :href="route('tenant.admin.products.variants', $product->uuid, false)">Variantes et prix</flux:button>@endcan
                 @can('promotions', \App\Models\Tenant\Products\Product::class)<flux:button :href="route('tenant.admin.products.promotions', $product->uuid, false)">Promotions</flux:button>@endcan
+                @can('reviews', \App\Models\Tenant\Products\Product::class)<flux:button :href="route('tenant.admin.products.reviews', $product->uuid, false)">Avis</flux:button>@endcan
                 @can('publish', \App\Models\Tenant\Products\Product::class)
                     @if ($product->status !== \App\Enums\Tenant\Products\PublicationStatusEnum::ARCHIVED)
                         <form method="POST" action="{{ route('tenant.admin.products.publication', $product->uuid, false) }}">@csrf @method('PATCH')

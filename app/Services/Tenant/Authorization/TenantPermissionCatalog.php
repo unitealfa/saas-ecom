@@ -22,6 +22,7 @@ final class TenantPermissionCatalog
         'shop.products.images.update' => 'Associer les images aux produits et variantes',
         'shop.products.publish' => 'Publier ou retirer un produit',
         'shop.products.promotions.update' => 'Configurer les promotions automatiques',
+        'shop.products.reviews.moderate' => 'Consulter et modérer les avis produits',
         'shop.categories.view' => 'Consulter les catégories',
         'shop.categories.create' => 'Créer une catégorie',
         'shop.categories.update' => 'Modifier et organiser les catégories',
