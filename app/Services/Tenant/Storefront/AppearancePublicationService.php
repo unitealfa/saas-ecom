@@ -154,15 +154,16 @@ final class AppearancePublicationService
         }
     }
 
-    public function applyTemplate(User $actor, int $expectedVersion, int $expectedPublishedVersion, string $field, ?string $template, ?string $categoryUuid = null): void
+    public function applyTemplate(User $actor, int $expectedVersion, int $expectedPublishedVersion, string $field, ?string $template, ?string $categoryUuid = null, bool $replaceDraft = false): void
     {
         $families = ['header_template' => 'header', 'footer_template' => 'footer', 'home_template' => 'home', 'category_template' => 'category', 'category_override' => 'category'];
         abort_unless(isset($families[$field]) && ($field === 'category_override' || $template !== null), 422);
+        abort_if($replaceDraft && ! in_array($field, ['header_template', 'footer_template'], true), 422);
         if ($template !== null) {
             $this->templates->resolve($families[$field], $template);
         }
         abort_unless(tenancy()->initialized && tenant() !== null, 403);
-        DB::connection('tenant')->transaction(function () use ($actor, $expectedVersion, $expectedPublishedVersion, $field, $template, $categoryUuid): void {
+        DB::connection('tenant')->transaction(function () use ($actor, $expectedVersion, $expectedPublishedVersion, $field, $template, $categoryUuid, $replaceDraft): void {
             $shop = Shop::where('singleton', 1)->lockForUpdate()->sole();
             abort_unless($shop->tenant_uuid === tenant()->uuid, 403);
             $actor = User::whereKey($actor->id)->where('uuid', $actor->uuid)->lockForUpdate()->firstOrFail();
@@ -180,6 +181,7 @@ final class AppearancePublicationService
             if ($draft->version !== $expectedVersion || $published->version !== $expectedPublishedVersion) {
                 throw ValidationException::withMessages(['version' => 'Cette configuration a été modifiée. Rechargez la page.']);
             }
+            $previousDraftTemplate = null;
             if ($field === 'category_override') {
                 Validator::make(['category' => $categoryUuid], ['category' => ['required', 'uuid']])->validate();
                 $category = Category::where('uuid', $categoryUuid)->where('record_type', 1)->where('is_active', true)->lockForUpdate()->firstOrFail();
@@ -196,16 +198,17 @@ final class AppearancePublicationService
                     $page->forceFill(['template' => $template])->save();
                 }
             } else {
-                if ($draft->{$field} !== $published->{$field}) {
+                if ($draft->{$field} !== $published->{$field} && ! $replaceDraft) {
                     throw ValidationException::withMessages(['template' => 'Le brouillon de ce template diffère de la version publiée.']);
                 }
+                $previousDraftTemplate = $draft->{$field};
                 $draft->forceFill([$field => $template]);
                 $published->forceFill([$field => $template]);
             }
             $draft->forceFill(['version' => $draft->version + 1])->save();
             $published->forceFill(['version' => $published->version + 1])->save();
             activity()->causedBy($actor)->performedOn($published)->event('storefront_template_applied')
-                ->withProperties(['field' => $field, 'category_uuid' => $categoryUuid, 'template' => $template])->log('Template appliqué.');
+                ->withProperties(['field' => $field, 'category_uuid' => $categoryUuid, 'template' => $template, 'previous_draft_template' => $previousDraftTemplate, 'replace_draft_confirmed' => $replaceDraft])->log('Template appliqué.');
         }, 3);
     }
 

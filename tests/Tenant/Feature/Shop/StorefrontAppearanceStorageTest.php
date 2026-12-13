@@ -164,6 +164,32 @@ test('applying a template requires publication permission and preserves unrelate
     });
 });
 
+test('a layout draft conflict requires explicit confirmation and does not publish other changes', function (): void {
+    $tenant = Tenant::factory()->create();
+    $tenant->run(function (): void {
+        $appearance = app(AppearanceService::class);
+        $appearance->initialize();
+        TenantPermissionCatalog::seed();
+        DB::table('tenant_authorization_state')->where('id', 1)->update(['individual_only' => true]);
+        $actor = User::factory()->create(['status' => StatusEnum::ACTIVE, 'membership_status' => MembershipStatusEnum::ACTIVE,
+            'joined_at' => now(), 'email_verified_at' => now()]);
+        $actor->givePermissionTo(['shop.storefront.header.update', 'shop.storefront.footer.update', 'shop.storefront.content.update', 'shop.storefront.publish']);
+        $appearance->updateDraftTemplates($actor, 1, ['header_template' => 'minimal', 'footer_template' => 'minimal']);
+        $appearance->updateDraftContent($actor, 2, null, 'Contenu privé', null);
+        $service = app(AppearancePublicationService::class);
+        expect(fn () => $service->applyTemplate($actor, 3, 1, 'header_template', 'contrast'))->toThrow(ValidationException::class);
+        $service->applyTemplate($actor, 3, 1, 'header_template', 'contrast', replaceDraft: true);
+        expect($appearance->published()['header'])->toBe('contrast')
+            ->and($appearance->published()['footer'])->toBe('classic')
+            ->and($appearance->published()['title'])->toBeNull();
+        $draft = Appearance::where('state', AppearanceState::DRAFT->value)->sole();
+        expect($draft->footer_template)->toBe('minimal')->and($draft->pages()->sole()->title)->toBe('Contenu privé');
+        expect(fn () => $service->applyTemplate($actor, 3, 1, 'footer_template', 'contrast', replaceDraft: true))->toThrow(ValidationException::class);
+        $service->applyTemplate($actor, 4, 2, 'footer_template', 'contrast', replaceDraft: true);
+        expect($appearance->published()['footer'])->toBe('contrast')->and($appearance->published()['header'])->toBe('contrast');
+    });
+});
+
 test('each template family applies only its published field and category inheritance', function (): void {
     $tenant = Tenant::factory()->create();
     $tenant->run(function (): void {
