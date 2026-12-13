@@ -63,7 +63,7 @@ final class AppearanceMediaService
         });
     }
 
-    /** @return list<array{uuid: string, position: int}> */
+    /** @return list<array{uuid: string, position: int, name: string, width: ?int, height: ?int}> */
     public function draftImages(User $actor, string $pageUuid): array
     {
         $shop = $this->shop();
@@ -75,7 +75,8 @@ final class AppearanceMediaService
         return array_values($page->images()->with('media')->get()->map(function (AppearanceMedia $link) use ($shop): array {
             $this->assertMedia($shop, $link->media);
 
-            return ['uuid' => $link->media->uuid, 'position' => (int) $link->position];
+            return ['uuid' => $link->media->uuid, 'position' => (int) $link->position,
+                'name' => $link->media->original_name, 'width' => $link->media->width, 'height' => $link->media->height];
         })->all());
     }
 

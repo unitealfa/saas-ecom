@@ -33,7 +33,9 @@ function Invoke-AydraDevPlan([string]$Root,[string]$Repo,[string]$HistoricalDire
     try {
         $planLock = [IO.File]::Open($lockPath,[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
         Assert-AydraNoDevWatcher $Root
-        Assert-AydraNoInterruptedSync $Root
+        if ($Prepare -and -not $ApproveDataChanges -and -not $RecordDataSnapshot -and (Test-Path -LiteralPath (Join-Path $Root 'a6-prepare-incomplete.json'))) {
+            Assert-AydraNoMaintenanceIncident $Root
+        } else { Assert-AydraNoInterruptedSync $Root }
         Assert-AydraEngine
         $inventory = Get-AydraInventory
         $profiles = @(foreach ($m in @('dev','stable')) { $p = Get-AydraProfile $m $Root $Repo; if ($p) { $p } })

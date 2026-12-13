@@ -139,3 +139,13 @@ Les fichiers privés sont dans `%LOCALAPPDATA%\AydraDocker\dev`, notamment `appl
 - [Vérification du cache](<documentation et recherche/Verification-Cache-Windows-Docker.md>)
 
 Les anciennes procédures Herd et workers Windows concernent des installations historiques et ne doivent pas être combinées sans revue avec le nouveau lanceur.
+
+### Dépannage DEV : récupération au démarrage
+
+Herd, Laragon et MySQL Windows ne sont pas requis. Docker Desktop Linux, Python et PowerShell suffisent pour le lancement local (Git pour le dépôt).
+
+- Avant de fermer Windows/Docker Desktop, appuyer sur `Ctrl+C` dans le terminal DEV et attendre `DEV stopped. Data retained.`. Sans session active, utiliser `./aydra.ps1 stop all` puis `./aydra.ps1 status`. Ne pas fermer brutalement le terminal.
+- `./aydra.ps1 dev` réessaie les sauvegardes locales concurrentes pendant la préparation d'un lot et reconstruit un lot interrompu admissible. Si le code reste instable, il reporte le transfert. Un incident de données non résolu reste bloquant.
+- MySQL DEV arrêté avec code 137 sans OOM : le lancement conserve une archive physique de l'état incident (non qualifiée comme sauvegarde restaurable), démarre seulement MySQL pour la récupération InnoDB et les vérifications A9. Un échec d'intégrité, de santé, d'identité ou de continuité reste bloquant. Ne jamais utiliser `innodb_force_recovery` automatiquement.
+- `./aydra.ps1 status` : état des huit services, verrou DEV et marqueurs. Le journal privé est `%LOCALAPPDATA%\AydraDocker\dev-sync.log`. Ne jamais effacer les marqueurs ni les volumes pour démarrer.
+- Pour les diagnostics détaillés et les limites : [guide Docker](<documentation et recherche/Guide-Docker-DEV-STABLE-TEST.md>).

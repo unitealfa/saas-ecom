@@ -18,6 +18,7 @@ param(
 )
 $ErrorActionPreference='Stop'
 $script:AydraRepo=$PSScriptRoot
+$script:AydraSyncRecoveryHash=$null
 $dockerDir=Join-Path $PSScriptRoot 'deployment/docker'
 . (Join-Path $dockerDir 'AydraIsolation.ps1')
 . (Join-Path $dockerDir 'AydraRuntime.ps1')
@@ -310,7 +311,9 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
     if ($Command -eq 'stop') {
         if(-not $Mode){throw 'Specify stop dev, stable or all.'}
         if($Mode -in @('dev','all')){Assert-AydraNoDevWatcher $root; Assert-AydraNoMaintenanceIncident $root}
-        foreach($p in @($profiles | Where-Object {$Mode -eq 'all' -or $_.Mode -eq $Mode})){Stop-AydraProfile $p}
+        $targets = @($profiles | Where-Object {$Mode -eq 'all' -or $_.Mode -eq $Mode})
+        foreach ($p in $targets) { Stop-AydraProfile $p }
+        foreach ($p in $targets) { Assert-AydraStoppedDataServices $p }
         Write-Host 'Requested managed services stopped; data retained.' -ForegroundColor Green
         return
     }
@@ -988,7 +991,7 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
     }
     if($Command -eq 'dev'){
         Assert-AydraNoDevWatcher $root
-        Assert-AydraNoInterruptedSync $root
+        Assert-AydraNoMaintenanceIncident $root
         if(-not $NoWatch){
             $python=Get-Command python.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
             if(-not $python){throw 'Python 3.10+ is required for DEV synchronization. Install Python or use dev -NoWatch.'}
@@ -1003,8 +1006,29 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
 
         # A9: reuse the existing operation lock, never invoke the launcher recursively.
         . (Join-Path $dockerDir 'AydraStartup.ps1')
-        $startupProof = Invoke-AydraStartupMaintenance -Profile $profile -Root $root -Repo $PSScriptRoot
-        Start-AydraProfile -Profile $profile -Build:(Test-AydraDevBuildNeeded $profile) -StartupProof $startupProof
+        $recovering = Test-Path -LiteralPath (Join-Path $root 'dev-sync-incomplete.json')
+        if ($recovering) {
+            $null = Get-AydraPrivateFile (Join-Path $root 'dev-sync-incomplete.json')
+            $recoveryPython = Get-Command python.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
+            $digest = @(& $recoveryPython.Source -B (Join-Path $dockerDir 'AydraStartup.py') --root $root --inspect-sync-marker)
+            if ($LASTEXITCODE -ne 0 -or $digest.Count -ne 1 -or $digest[0] -cnotmatch '^[0-9a-f]{64}$') { throw 'DEV recovery marker invalid or data incident unresolved. Marker retained.' }
+            $script:AydraSyncRecoveryHash = $digest[0]
+            Assert-AydraNoInterruptedSync $root
+            Write-Host 'DEV interrupted batch: controlled rebuild; original marker retained until verification.' -ForegroundColor Yellow
+            Stop-AydraProfile $profile
+        }
+        try {
+            $startupProof = Invoke-AydraStartupMaintenance -Profile $profile -Root $root -Repo $PSScriptRoot -ReadOnly:$recovering
+            Start-AydraProfile -Profile $profile -Build:($recovering -or (Test-AydraDevBuildNeeded $profile)) -StartupProof $startupProof
+        } catch {
+            if ($recovering) {
+                Write-Warning 'Recovery failed. Marker retained. Attempting graceful DEV shutdown.'
+                Stop-AydraProfile $profile
+            }
+            throw
+        } finally {
+            $script:AydraSyncRecoveryHash = $null
+        }
         if(-not $NoWatch){
             # Python acquires operation.lock then dev-watch.lock itself. Never hold the
             # same lock in the parent. An intervening operation causes a fail-closed check.

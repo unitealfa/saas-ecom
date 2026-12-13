@@ -89,7 +89,10 @@ function Start-AydraProfile($Profile,[switch]$Build,[switch]$ValidateCandidate,$
         if (-not $python) { throw 'Python is required to verify the DEV rebuild.' }
         $root = Split-Path -Parent $Profile.Directory
         Assert-AydraNoInterruptedSync $root
-        $marker = New-AydraDevRebuildMarker $root
+        $marker = if ($script:AydraSyncRecoveryHash) {
+            if ($null -eq $StartupProof) { throw 'Recovery requires fresh A9 proof.' }
+            Join-Path $root 'dev-sync-incomplete.json'
+        } else { New-AydraDevRebuildMarker $root }
         Stop-AydraDevCodeServices $Profile
         Write-Host 'Build missing/changed development images (Docker layer cache reused)' -ForegroundColor Cyan
         $services = @('nginx','php-fpm','vite','scheduler','horizon','provisioning')
@@ -103,8 +106,9 @@ function Start-AydraProfile($Profile,[switch]$Build,[switch]$ValidateCandidate,$
         Invoke-AydraCompose -Profile $Profile -Arguments @('up','-d','--wait','--wait-timeout','240','--no-build','mysql','redis') -Timeout 600 -Interactive
         Invoke-AydraCompose -Profile $Profile -Arguments (@('up','-d','--wait','--wait-timeout','240','--no-build','--no-deps','--force-recreate') + $services) -Timeout 600 -Interactive
         Save-AydraDevBuildFingerprint $Profile
-        Complete-AydraDevRebuild $root $marker $python.Source
         Show-AydraReady $Profile
+        if ($null -ne $StartupProof) { Assert-AydraStartupInputs $script:AydraRepo $StartupProof.inputs }
+        Complete-AydraDevRebuild $root $marker $python.Source
         return
     }
     if ($ValidateCandidate) {
@@ -753,7 +757,18 @@ function Complete-AydraDevRebuild([string]$Root,[string]$Marker,[string]$Python)
     & $Python -u (Join-Path $script:AydraRepo 'deployment/docker/AydraSyncDev.py') --repo $script:AydraRepo --verify-rebuilt
     if ($LASTEXITCODE -ne 0) { throw 'DEV reconstruction verification failed; marker retained.' }
     $null = Get-AydraPrivateFile $Marker
-    Remove-Item -LiteralPath $Marker -Force -ErrorAction Stop
+    if ($script:AydraSyncRecoveryHash) {
+        Assert-AydraNoInterruptedSync $Root
+        $data = [IO.File]::ReadAllText($Marker) | ConvertFrom-Json -ErrorAction Stop
+        if ($data.batch_id -cnotmatch '^[0-9a-f]{32}$') { throw 'Invalid recovery batch identity.' }
+        $archive = Join-Path $Root ('dev-sync-recovered-'+$data.batch_id+'.json')
+        if (Test-Path -LiteralPath $archive) { throw 'Recovery archive already exists.' }
+        [IO.File]::Move($Marker,$archive)
+        $script:AydraSyncRecoveryHash = $null
+        Write-Host '[PASS] DEV_SYNC_RECOVERY_COMPLETED' -ForegroundColor Green
+    } else {
+        Remove-Item -LiteralPath $Marker -Force -ErrorAction Stop
+    }
 }
 
 function Repair-AydraDevSources($Profile,$Profiles,[string]$Root,[string]$HistoricalDirectory) {
@@ -782,8 +797,12 @@ function Assert-AydraNoMaintenanceIncident([string]$Root) {
 }
 function Assert-AydraNoInterruptedSync([string]$Root) {
     Assert-AydraNoMaintenanceIncident $Root
-    if(Test-Path -LiteralPath (Join-Path $Root 'dev-sync-incomplete.json')) {
-        throw 'Previous DEV sync batch did not complete. Inspect status and reconcile sources before starting DEV. Do not remove the marker blindly.'
+    $marker = Join-Path $Root 'dev-sync-incomplete.json'
+    if ($script:AydraSyncRecoveryHash) {
+        $file = Get-AydraPrivateFile $marker
+        if ((Get-FileHash -LiteralPath $file.Path -Algorithm SHA256).Hash.ToLowerInvariant() -cne $script:AydraSyncRecoveryHash) { throw 'DEV recovery marker changed; recovery refused.' }
+    } elseif (Test-Path -LiteralPath $marker) {
+        throw 'Previous DEV sync batch did not complete. Run dev for controlled recovery. Do not remove the marker blindly.'
     }
 }
 function Show-AydraDevSyncState([string]$Root) {
@@ -1880,5 +1899,17 @@ ORDER BY TABLE_SCHEMA,TABLE_NAME;
         Write-Warning 'Restoration resources retained for diagnosis.'
 
         throw
+    }
+}
+
+# Inspect critical engines even if Docker already stopped them.
+function Assert-AydraStoppedDataServices($Profile) {
+    if (-not $Profile.Initialized) { return }
+    $project = 'aydra-'+$Profile.Mode
+    foreach ($service in @('mysql','redis','scheduler','horizon','provisioning')) {
+        $ids = @((Invoke-AydraDocker @('ps','-aq','--no-trunc','--filter',"label=com.docker.compose.project=$project",'--filter',"label=com.docker.compose.service=$service")) -split '\r?\n' | Where-Object { $_ })
+        if ($ids.Count -ne 1 -or $ids[0] -cnotmatch '^[0-9a-f]{64}$') { throw "Cannot verify stopped $project $service." }
+        $state = (Invoke-AydraDocker @('inspect',$ids[0],'--format','{{json .State}}')) | ConvertFrom-Json
+        if ($state.Status -cne 'exited' -or $state.ExitCode -ne 0 -or $state.OOMKilled) { throw "Data retained, but prior shutdown abnormal: $project $service (exit $($state.ExitCode)). Run status; DEV MySQL recovery is handled by dev." }
     }
 }

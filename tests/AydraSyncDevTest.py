@@ -363,5 +363,45 @@ class AydraSyncDevTest(unittest.TestCase):
         self.assertFalse(any(call[0] in ('stop', 'cp', 'start') for call in calls))
 
 
+class SourceRetryTest(unittest.TestCase):
+    def test_changed_source_aborts_without_docker_mutation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            marker = root / 'dev-sync-incomplete.json'
+            manifest = {'app/A.php': ((1, 2, 3), 'old')}
+            with patch.object(sync, 'read_payload', side_effect=sync.SourceChanged('app/A.php')), patch.object(sync, 'docker') as docker:
+                with self.assertRaises(sync.SourceChanged):
+                    sync.sync_with_marker(root, {'php-fpm': ('id', 'image')}, {'php-fpm': {}}, manifest, True, marker)
+                docker.assert_not_called()
+            self.assertFalse(marker.exists())
+            self.assertEqual(len(list(root.glob('dev-sync-aborted-*.json'))), 1)
+
+    def test_fresh_manifest_retry(self):
+        before = {'app/A.php': ((1, 2, 3), 'old')}
+        after = {'app/A.php': ((2, 2, 3), 'new')}
+        with tempfile.TemporaryDirectory() as directory, patch.object(sync, 'fingerprint', return_value=()), \
+                patch.object(sync, 'source_manifest', return_value=after), patch.object(sync, 'settle_manifest', return_value=after), \
+                patch.object(sync, 'sync_with_marker', side_effect=[sync.SourceChanged('edit'), None]) as batch, patch.object(sync.time, 'sleep'):
+            result = sync.retry_source_batch(Path(directory), {}, {}, before, True, Path(directory)/'marker', ())
+            self.assertEqual(result, after)
+            self.assertEqual(batch.call_count, 2)
+            self.assertEqual(batch.call_args.args[3], after)
+
+    def test_security_failure_still_blocks(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(sync, 'fingerprint', return_value=()), \
+                patch.object(sync, 'sync_with_marker', side_effect=sync.SyncError('unsafe path')) as batch:
+            with self.assertRaises(sync.SyncError):
+                sync.retry_source_batch(Path(directory), {}, {}, {}, True, Path(directory)/'marker', ())
+            self.assertEqual(batch.call_count, 1)
+
+    def test_continuous_edits_are_bounded(self):
+        manifest = {'app/A.php': ((1, 2, 3), 'old')}
+        with tempfile.TemporaryDirectory() as directory, patch.object(sync, 'fingerprint', return_value=()), \
+                patch.object(sync, 'source_manifest', return_value=manifest), patch.object(sync, 'settle_manifest', return_value=manifest), \
+                patch.object(sync, 'sync_with_marker', side_effect=sync.SourceChanged('edit')) as batch, patch.object(sync.time, 'sleep'):
+            self.assertIsNone(sync.retry_source_batch(Path(directory), {}, {}, manifest, True, Path(directory)/'marker', ()))
+            self.assertEqual(batch.call_count, 4)
+
+
 if __name__ == '__main__':
     unittest.main()

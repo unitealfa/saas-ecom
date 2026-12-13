@@ -22,7 +22,8 @@ function Invoke-AydraDevPrepare($Profile,[string]$Root,[string]$Repo,[string]$Fi
         if ($nets.Count -ne 1 -or $nets[0] -cne $network -or ($c.HostConfig.PortBindings -and @($c.HostConfig.PortBindings.PSObject.Properties).Count -gt 0)) { throw 'DEV MySQL network mismatch.' }
     }
     Assert-PrepareMysql $before
-    if (-not $recover -and ($before.State.Status -cne 'exited' -or $before.State.ExitCode -ne 0 -or $before.State.OOMKilled)) { throw 'Clean MySQL shutdown not confirmed.' }
+    $crashRecovery = (-not $recover -and $StartupInspection -and $before.State.Status -ceq 'exited' -and $before.State.ExitCode -eq 137 -and -not $before.State.OOMKilled)
+    if (-not $recover -and -not $crashRecovery -and ($before.State.Status -cne 'exited' -or $before.State.ExitCode -ne 0 -or $before.State.OOMKilled)) { throw 'Clean MySQL shutdown not confirmed. Only a verified non-OOM exit 137 is automatically recoverable.' }
     $consumers = @((Invoke-AydraDocker @('ps','-aq','--no-trunc','--filter',"volume=$volume")) -split '\r?\n' | Where-Object { $_ })
     if ($consumers.Count -ne 1 -or $consumers[0] -cne $id) { throw 'Unexpected DEV volume consumer.' }
     $v = @((Invoke-AydraDocker @('volume','inspect',$volume)) | ConvertFrom-Json)[0]
@@ -55,6 +56,24 @@ function Invoke-AydraDevPrepare($Profile,[string]$Root,[string]$Repo,[string]$Fi
         Remove-PrepareMarker $markerText
         Write-Host '[PASS] A6_PREPARE_RECOVERED' -ForegroundColor Green
         return
+    }
+    if ($crashRecovery) {
+        # No app or worker is running. Preserve the crash-state bytes before InnoDB recovery.
+        $effective = Get-AydraComposeConfiguration $Profile
+        $mysqlRef = $effective.services.mysql.image
+        if ($before.Config.Image -cne $mysqlRef -or $before.Image -cne (Invoke-AydraDocker @('image','inspect',$mysqlRef,'--format','{{.Id}}')).Trim()) { throw 'MySQL crash recovery image mismatch.' }
+        $backup = Join-Path $Profile.Directory ('mysql-incident-'+[guid]::NewGuid().ToString('N'))
+        Set-AydraPrivateDirectory $backup
+        if ($backup.Contains(',')) { throw 'Unsupported incident backup path.' }
+        $helper = (Invoke-AydraDocker @('image','inspect',$Profile.Images.worker,'--format','{{.Id}}')).Trim()
+        if ($helper -cnotmatch '^sha256:[0-9a-f]{64}$') { throw 'Incident backup helper identity invalid.' }
+        if ((Invoke-AydraDocker @('ps','-q','--filter',"volume=$volume")).Trim()) { throw 'Incident volume in use.' }
+        $null = Invoke-AydraDocker -Arguments @('run','--rm','--network','none','--security-opt','no-new-privileges:true','--user','0:0','--entrypoint','tar','--mount',"type=volume,src=$volume,dst=/data,readonly",'--mount',"type=bind,src=$backup,dst=/backup",$helper,'-C','/data','-cf','/backup/mysql-crash.tar','.') -Timeout 1800
+        $null = Invoke-AydraDocker -Arguments @('run','--rm','--network','none','--security-opt','no-new-privileges:true','--user','0:0','--entrypoint','tar','--mount',"type=bind,src=$backup,dst=/backup,readonly",$helper,'-tf','/backup/mysql-crash.tar') -Timeout 1800
+        $archive = Join-Path $backup 'mysql-crash.tar'
+        if ((Get-Item -LiteralPath $archive).Length -le 0) { throw 'Empty incident archive.' }
+        Write-AydraText (Join-Path $backup 'incident.json') (@{kind='mysql_unclean_physical_copy';mode='dev';container_id=$id;image=$before.Image;volume=$volume;sha256=(Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash;verified_restore=$false} | ConvertTo-Json -Compress) -New
+        Write-Host "MySQL exit 137: crash-state archive retained at $backup (not a validated backup)." -ForegroundColor Yellow
     }
     if ($RecordDataSnapshot) { Assert-AydraDevDataReview $Root }
     $snapshotRows = @()
@@ -166,7 +185,11 @@ function Invoke-AydraDevPrepare($Profile,[string]$Root,[string]$Repo,[string]$Fi
         }
         if ($requested) {
             Assert-PrepareStopped
-            Remove-PrepareMarker $markerText
+            if (-not $crashRecovery -or ($complete -and $blockers.Count -eq 0)) {
+                Remove-PrepareMarker $markerText
+            } else {
+                Write-Warning 'Crash recovery SQL incomplete; consultation marker retained.'
+            }
         }
         if ((Invoke-AydraDocker @('ps','-q','--filter','label=com.docker.compose.project=aydra-dev')).Trim()) { throw 'DEV still running; inspect before continuing.' }
     }

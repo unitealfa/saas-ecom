@@ -39,6 +39,7 @@ function Invoke-AydraMaintenancePhp($Profile,$Plan,[string]$PlanPath,[string]$Re
 
 function Invoke-AydraMaintenance($Profile,[string]$Root,[string]$Repo,[switch]$Rehearse,[switch]$Apply,[switch]$SeedCountry,[switch]$SeedAdditive,[switch]$SeedPending,[hashtable]$StartupState) {
     $startup = $null -ne $StartupState
+    if ($script:AydraSyncRecoveryHash -and (-not $startup -or -not $StartupState.read_only)) { throw 'Sync recovery cannot execute maintenance.' }
     if ($startup) {
         if (-not $Apply -or -not $SeedPending -or $Rehearse -or $SeedCountry -or $SeedAdditive -or $StartupState.status -cne 'cancelled') { throw 'Invalid A9 maintenance arguments.' }
         Assert-AydraStartupInputs $Repo $StartupState.inputs
@@ -99,7 +100,9 @@ function Invoke-AydraMaintenance($Profile,[string]$Root,[string]$Repo,[switch]$R
             if (Test-Path -LiteralPath $history) {
                 $null = Get-AydraPrivateFile $history
                 $raw = $snapshot | ConvertTo-Json -Depth 25 -Compress
-                $check = @($raw | & $a7Python.Source -B (Join-Path $Repo 'deployment/docker/AydraStartup.py') --repo $Repo --root $Root --server $snapshot.server_uuid --check-snapshot)
+                $checkArgs = @('--repo',$Repo,'--root',$Root,'--server',$snapshot.server_uuid,'--check-snapshot')
+                if ($script:AydraSyncRecoveryHash) { $checkArgs += @('--sync-recovery-sha',$script:AydraSyncRecoveryHash) }
+                $check = @($raw | & $a7Python.Source -B (Join-Path $Repo 'deployment/docker/AydraStartup.py') @checkArgs)
                 if ($LASTEXITCODE -ne 0 -or $check.Count -ne 1 -or $check[0] -cne $StartupState.inputs) { throw 'A9 prior migration history check refused.' }
             }
             if ((Get-AydraStartupInputs $Repo $Root $snapshot.server_uuid) -cne $StartupState.inputs -or (Get-AydraDevDataFingerprint) -cne $snapshot.data_fingerprint) { throw 'A9 final source or history check refused.' }

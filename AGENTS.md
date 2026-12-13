@@ -307,3 +307,7 @@ Rules:
 - Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
 - After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
 - A committed graphify-out/graph.json is rewritten whole on every build, so a large diff to it in a pull request is expected. Do not flag it as churn or suggest skipping the graph rebuild or its hooks.
+
+## Docker DEV — diagnostic et récupération
+
+Avant de modifier l'infrastructure, lire le [guide Docker DEV/STABLE/TEST](<documentation et recherche/Guide-Docker-DEV-STABLE-TEST.md>) et le README. Vérifier `aydra.ps1 status`, les marqueurs privés, les verrous et le journal ciblé (aucun secret). Conserver l'architecture image, l'isolation, Redis TCP, Horizon, Scheduler et le provisioning MySQL. Ne pas lancer les workers d'un lot incohérent pour contourner le marqueur ; la récupération DEV passe par A9 en lecture seule, le rebuild et les contrôles existants, avec empreinte exacte du marqueur. Ne pas considérer une archive MySQL issue d'un arrêt brutal comme une sauvegarde validée. Les incidents A6 et STABLE restent distincts. Ne pas modifier les historiques, exécuter de seeders non qualifiés, supprimer de volumes, ni annoncer des tests non exécutés.

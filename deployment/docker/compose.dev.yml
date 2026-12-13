@@ -1,6 +1,10 @@
 # Apply after compose.final.yml and compose.dev-isolation.yml.
 # Compose >= 2.39.0 (initial_sync). No source bind mounts.
 services:
+  mysql:
+    stop_grace_period: 330s
+  redis:
+    stop_grace_period: 330s
   php-fpm:
     build:
       target: dev-web

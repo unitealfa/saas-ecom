@@ -5,6 +5,7 @@ function Get-AydraStartupInputs([string]$Repo,[string]$Root,[string]$Server) {
     $argsList = @('-B',(Join-Path $Repo 'deployment/docker/AydraStartup.py'),'--repo',$Repo)
     if ($Root) { $argsList += @('--root',$Root) }
     if ($Server) { $argsList += @('--server',$Server) }
+    if ($Root -and $script:AydraSyncRecoveryHash) { $argsList += @('--sync-recovery-sha',$script:AydraSyncRecoveryHash) }
     $result = @(& $python.Source @argsList)
     if ($LASTEXITCODE -ne 0 -or $result.Count -ne 1 -or $result[0] -cnotmatch '^[0-9a-f]{64}$') { throw 'A9 startup checks refused. Review sources or recover-maintenance.' }
     return $result[0]
@@ -20,6 +21,7 @@ function Assert-AydraStartupProof($Proof,[string]$Root,[string]$Repo) {
 }
 function Invoke-AydraStartupMaintenance($Profile,[string]$Root,[string]$Repo,[switch]$ReadOnly) {
     if ($Profile.Mode -cne 'dev' -or -not $Profile.Initialized) { throw 'A9 requires initialized DEV.' }
+    if ($script:AydraSyncRecoveryHash -and -not $ReadOnly) { throw 'DEV sync recovery allows read-only A9 only.' }
     Assert-AydraNoDevWatcher $Root
     Assert-AydraNoInterruptedSync $Root
     if ((Invoke-AydraDocker @('ps','-q','--filter','label=com.docker.compose.project=aydra-dev')).Trim()) { throw 'A9 requires stopped DEV. Use stop dev, then dev again.' }
