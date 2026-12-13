@@ -10,7 +10,7 @@ final class ProductPolicy
 {
     public function viewAny(User $actor): bool
     {
-        return $this->update($actor) || $this->options($actor) || $this->variants($actor) || $this->images($actor) || $this->publish($actor);
+        return $this->update($actor) || $this->options($actor) || $this->variants($actor) || $this->images($actor) || $this->publish($actor) || $this->promotions($actor);
     }
 
     public function create(User $actor): bool
@@ -47,5 +47,11 @@ final class ProductPolicy
     {
         return (TenantAccess::active($actor) && TenantAuthorizationMode::individualOnly() && TenantAccess::isOwner($actor))
             || TenantAccess::allows($actor, 'shop.products.publish');
+    }
+
+    public function promotions(User $actor): bool
+    {
+        return (TenantAccess::active($actor) && TenantAuthorizationMode::individualOnly() && TenantAccess::isOwner($actor))
+            || TenantAccess::allows($actor, 'shop.products.promotions.update');
     }
 }

@@ -8,11 +8,15 @@ use App\Models\Tenant\Catalog\Category;
 use App\Models\Tenant\Media\Media;
 use App\Models\Tenant\Products\Product;
 use App\Models\Tenant\Products\ProductVariant;
+use App\Models\Tenant\Products\ProductPromotion;
+use App\Services\Tenant\Products\PromotionPrice;
+use Brick\Math\BigDecimal;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
 
 final class PublicCatalog
 {
+    public function __construct(private readonly PromotionPrice $promotionPrice) {}
     /** @return list<array<string, mixed>> */
     public function navigation(): array
     {
@@ -54,14 +58,15 @@ final class PublicCatalog
     /** @return LengthAwarePaginator<int, array<string, mixed>> */
     public function products(Category $category, string $currency): LengthAwarePaginator
     {
-        $active = fn (Builder $query) => $query->where('is_active', true);
         $products = $this->visibleProducts()->where('category_id', $category->id)
             ->select(['products.id', 'products.uuid', 'products.name'])
-            ->withMin(['variants as minimum_price' => $active], 'sale_price')
-            ->withMax(['variants as maximum_price' => $active], 'sale_price')
             ->orderBy('id')->paginate(24, ['id', 'uuid', 'name']);
         $ids = $products->getCollection()->pluck('id');
-        $variants = ProductVariant::whereIn('product_id', $ids)->where('is_active', true)->pluck('product_id', 'id');
+        $variantRows = ProductVariant::whereIn('product_id', $ids)->where('is_active', true)->get(['id', 'product_id', 'sale_price']);
+        $variants = $variantRows->pluck('product_id', 'id');
+        $promotions = ProductPromotion::whereIn('product_id', $ids)->where('is_active', true)
+            ->where(fn ($query) => $query->whereNull('started_at')->orWhere('started_at', '<=', now()))
+            ->where(fn ($query) => $query->whereNull('ended_at')->orWhere('ended_at', '>', now()))->get()->groupBy('product_id');
         $productType = (new Product)->getMorphClass();
         $variantType = (new ProductVariant)->getMorphClass();
         $media = Media::where('collection_name', 'gallery')->where('visibility', MediaVisibilityEnum::PUBLIC->value)
@@ -80,11 +85,21 @@ final class PublicCatalog
         /** @var list<array<string, mixed>> $items */
         $items = [];
         foreach ($products->getCollection() as $product) {
-            $minimum = $product->getAttribute('minimum_price');
-            $maximum = $product->getAttribute('maximum_price');
+            $priced = $variantRows->where('product_id', $product->id)->map(function ($variant) use ($promotions): array {
+                return ['base' => $variant->sale_price, ...$this->promotionPrice->calculate($variant->sale_price, $variant->id, 1, $promotions->get($variant->product_id, collect()))];
+            })->sort(fn ($a, $b) => BigDecimal::of($a['price'])->compareTo($b['price']))->values();
+            $minimum = $priced->first();
+            $maximum = $priced->last();
+            $selectedPromotion = $minimum['promotion'];
             $items[] = [
-                'name' => $product->name, 'price' => $minimum, 'currency' => $currency,
-                'multiple_prices' => (string) $minimum !== (string) $maximum,
+                'name' => $product->name, 'price' => $minimum['price'], 'currency' => $currency,
+                'multiple_prices' => ! BigDecimal::of($minimum['price'])->isEqualTo($maximum['price']),
+                'promotion' => $selectedPromotion !== null && BigDecimal::of($minimum['price'])->isLessThan($minimum['base']) ? [
+                    'requires_code' => false, 'applied' => true, 'promotional_price' => $minimum['price'],
+                    'old_price' => $minimum['base'], 'label' => $selectedPromotion->name,
+                    'discount_percentage' => (int) $selectedPromotion->discount_type === 1 ? $selectedPromotion->value : null,
+                    'discount_amount' => (string) BigDecimal::of($minimum['base'])->minus($minimum['price'])->toScale(2),
+                ] : null,
                 'images' => isset($images[$product->id]) ? [$images[$product->id]] : [['url' => '/images/storefront/product-placeholder.svg', 'alt' => 'Image du produit indisponible']],
             ];
         }
