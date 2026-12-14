@@ -9,7 +9,9 @@
             <form method="POST" action="{{ route('tenant.admin.products.variants.update', [$product->uuid, $variant->uuid], false) }}" class="space-y-4 rounded-xl border border-indigo-200 p-5 dark:border-indigo-800">
                 @csrf @method('PUT')
                 <input type="hidden" name="expected_state" value="{{ $editor->state($variant) }}">
-                <div><flux:heading>{{ $variant->label }}</flux:heading><flux:text>SKU : {{ $variant->sku }} · {{ $variant->is_active ? 'Active' : 'Inactive' }}</flux:text></div>
+                <div><flux:heading>{{ $variant->label }}</flux:heading><flux:text>SKU : {{ $variant->sku }} · {{ $variant->is_active ? 'Active' : 'Inactive' }}</flux:text>
+                    @can('viewAny', \App\Models\Tenant\Products\ProductVariant::class)<a class="text-sm text-indigo-700 underline dark:text-indigo-300" href="{{ route('tenant.admin.stock.show', $variant->uuid, false) }}">Voir le stock et ses mouvements</a>@endcan
+                </div>
                 <div class="grid gap-4 sm:grid-cols-2">
                     <flux:input name="sale_price" label="Prix de vente *" type="number" min="0" step="0.01" :value="$variant->sale_price" required />
                     <flux:input name="unit_cost" label="Coût unitaire *" type="number" min="0" step="0.01" :value="$variant->unit_cost" required />
