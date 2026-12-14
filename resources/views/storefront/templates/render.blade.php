@@ -72,6 +72,7 @@
                             @include('storefront.components.images', ['images' => $product['images'] ?? [], 'imageClass' => $imageClass])
                             <h2 class="font-semibold">{{ $product['name'] }}</h2>
                             @include('storefront.components.product-price', ['product' => $product, 'priceClass' => $priceClass, 'promotionStyle' => $style])
+                            @if (! empty($product['reviews_url']))<a class="mt-3 inline-block underline" href="{{ $product['reviews_url'] }}">Voir et écrire un avis</a>@endif
                         </article>
                         @if ($loop->last)</div>@endif
                     @empty

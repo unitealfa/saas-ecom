@@ -16,6 +16,8 @@
                         <flux:table.cell><flux:dropdown position="bottom" align="end"><flux:button variant="ghost" size="sm" icon="bars-3" aria-label="Actions" /><flux:menu>@can('update', \App\Models\Tenant\Products\Product::class)<flux:menu.item :href="route('tenant.admin.products.edit', $product->uuid, false)">Modifier</flux:menu.item>@endcan
                             @can('options', \App\Models\Tenant\Products\Product::class)<flux:menu.item :href="route('tenant.admin.products.options', $product->uuid, false)">Options et valeurs</flux:menu.item>@endcan
                             @can('variants', \App\Models\Tenant\Products\Product::class)<flux:menu.item :href="route('tenant.admin.products.variants', $product->uuid, false)">Variantes et prix</flux:menu.item>@endcan
+                            @can('promotions', \App\Models\Tenant\Products\Product::class)<flux:menu.item :href="route('tenant.admin.products.promotions', $product->uuid, false)">Promotions</flux:menu.item>@endcan
+                            @can('reviews', \App\Models\Tenant\Products\Product::class)<flux:menu.item :href="route('tenant.admin.products.reviews', $product->uuid, false)">Avis</flux:menu.item>@endcan
                             @can('images', \App\Models\Tenant\Products\Product::class)<flux:menu.item :href="route('tenant.admin.products.edit', $product->uuid, false).'#images'">Images</flux:menu.item>@endcan
                             @can('publish', \App\Models\Tenant\Products\Product::class)
                                 @if ($product->status !== \App\Enums\Tenant\Products\PublicationStatusEnum::ARCHIVED)

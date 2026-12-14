@@ -5,6 +5,8 @@ use App\Http\Controllers\Tenant\Admin\Catalog\CategoryController;
 use App\Http\Controllers\Tenant\Admin\Catalog\TagController;
 use App\Http\Controllers\Tenant\Admin\Dashboard\DashboardController;
 use App\Http\Controllers\Tenant\Admin\Products\ProductController;
+use App\Http\Controllers\Tenant\Admin\Products\ProductPromotionController;
+use App\Http\Controllers\Tenant\Admin\Products\ProductReviewModerationController;
 use App\Http\Controllers\Tenant\Admin\Products\ProductImageController;
 use App\Http\Controllers\Tenant\Admin\Products\ProductOptionController;
 use App\Http\Controllers\Tenant\Admin\Products\ProductPublicationController;
@@ -69,6 +71,11 @@ Route::middleware([
     require __DIR__.'/tenant/admin/shop-profile.php';
 
     Route::middleware(['auth:tenant', EnsureActiveTenantAccount::class])->group(function (): void {
+        Route::get('admin/products/{product}/reviews', [ProductReviewModerationController::class, 'index'])->whereUuid('product')->name('admin.products.reviews');
+        Route::patch('admin/products/{product}/reviews/{review}', [ProductReviewModerationController::class, 'update'])->whereUuid(['product', 'review'])->name('admin.products.reviews.update');
+        Route::get('admin/products/{product}/promotions', [ProductPromotionController::class, 'index'])->whereUuid('product')->name('admin.products.promotions');
+        Route::post('admin/products/{product}/promotions', [ProductPromotionController::class, 'store'])->whereUuid('product')->name('admin.products.promotions.store');
+        Route::patch('admin/products/{product}/promotions/{promotion}', [ProductPromotionController::class, 'toggle'])->whereUuid(['product', 'promotion'])->name('admin.products.promotions.toggle');
         require __DIR__.'/tenant/admin/storefront.php';
         Route::patch('admin/products/{product}/publication', ProductPublicationController::class)->whereUuid('product')->name('admin.products.publication');
         Route::get('admin/products/{product}/images', [ProductImageController::class, 'index'])->whereUuid('product')->name('admin.products.images');
