@@ -60,7 +60,8 @@ class SeederPlanGuardTest(unittest.TestCase):
 
     def test_all_declared_dependencies_have_fixed_hashes(self):
         import re
-        self.assertEqual(len(self.planner.SPECS),26)
+        self.assertEqual(len(self.planner.SPECS),25)
+        self.assertNotIn('FreePlanSeeder', self.planner.SPECS)
         deps = [h for s in self.planner.SPECS.values() for h in s['dependencies'].values()]
         self.assertTrue(deps)
         self.assertTrue(all(isinstance(h,str) and re.fullmatch('[0-9a-f]{64}',h) for h in deps))

@@ -54,6 +54,14 @@ class ShopSocialLinkController extends Controller
         return redirect()->route('tenant.admin.shop.social-links.index')->with('status', 'Lien social enregistré.');
     }
 
+    public function reorder(Request $request): RedirectResponse
+    {
+        $data = $request->validate(['items' => ['required', 'array', 'min:1'], 'items.*' => ['required', 'string', 'size:64']]);
+        $this->links->reorder($this->tenantActor(), $data['items']);
+
+        return redirect()->route('tenant.admin.shop.social-links.index')->with('status', 'Ordre des liens enregistré.');
+    }
+
     public function update(StoreShopSocialLinkRequest $request, string $link): RedirectResponse
     {
         $actor = $this->tenantActor();

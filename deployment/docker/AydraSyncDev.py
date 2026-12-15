@@ -66,6 +66,12 @@ class SyncError(Exception):
 class ReconciliationRequired(SyncError):
     pass
 
+class SourceChanged(SyncError):
+    """Transient local edit, before any Docker mutation."""
+
+class SourcesUnstable(SyncError):
+    """Bounded stabilization did not succeed; retry on the next poll."""
+
 def run(args, data=None, timeout=120):
     try:
         proc = subprocess.run(
@@ -269,10 +275,13 @@ def hashes(cid, paths):
 def read_payload(repo, rel, digest):
     p = safe_local(repo, rel)
     if p is None:
-        raise SyncError(f'Source disparue: {rel}')
-    payload = p.read_bytes()
+        raise SourceChanged(f'Source disparue: {rel}')
+    try:
+        payload = p.read_bytes()
+    except FileNotFoundError:
+        raise SourceChanged(f'Source disparue: {rel}') from None
     if hashlib.sha256(payload).hexdigest() != digest:
-        raise SyncError(f'Source modifiee pendant la synchronisation: {rel}. Relancer le pilote.')
+        raise SourceChanged(f'Source modifiee pendant la preparation: {rel}')
     return payload
 
 def write_payload(rel, digest, cid, payload):
@@ -303,7 +312,7 @@ def settle_manifest(scan, current, timeout=5.0, delay=0.5):
         if latest == current:
             return latest
         current = latest
-    raise SyncError('Sources encore instables ; synchronisation interrompue.')
+    raise SourcesUnstable('Sources encore instables ; nouvelle tentative au prochain cycle.')
 
 
 def missing_parents(cid, paths):
@@ -527,6 +536,19 @@ def sync_with_marker(repo, containers, known, manifest, reload_workers, marker):
         sync_batch(repo, containers, known, manifest, reload_workers, phase)
         phase('finalisation', [])
     except BaseException as exc:
+        # Only this typed error in preparation is proven to precede Docker writes.
+        # Do not clear a marker after a security failure or any later phase.
+        if isinstance(exc, SourceChanged) and batch['phase'] == 'preparation':
+            assert_no_data_incident(marker.parent)
+            if json.loads(marker.read_text(encoding='utf-8')) != batch:
+                raise SyncError('Marqueur modifie; recuperation refusee.') from exc
+            archive = marker.with_name('dev-sync-aborted-' + batch['batch_id'] + '.json')
+            if archive.exists() or archive.is_symlink():
+                raise SyncError('Archive deja presente; marqueur conserve.') from exc
+            LOGGER.warning('lot=%s phase=preparation resultat=abandon_sans_mutation cause=%s',
+                           batch['batch_id'], ascii(str(exc)))
+            marker.rename(archive)
+            raise
         LOGGER.error('lot=%s phase=%s erreur=%s marqueur=conserve',
                      batch['batch_id'], batch['phase'], type(exc).__name__)
         batch['last_error'] = type(exc).__name__
@@ -539,6 +561,33 @@ def sync_with_marker(repo, containers, known, manifest, reload_workers, marker):
         raise
     marker.unlink()
     LOGGER.info('lot=%s resultat=termine duree_ms=%.0f', batch['batch_id'], (time.monotonic() - started) * 1000)
+
+
+def retry_source_batch(repo, containers, known, manifest, reload_workers, marker, build):
+    baseline = manifest
+    for attempt in range(1, 5):
+        if STOP_REQUESTED:
+            return None
+        if attempt > 1 and fingerprint(repo) != build:
+            raise SyncError('Entrees de build modifiees; reconstruction requise.')
+        try:
+            sync_with_marker(repo, containers, known, manifest, reload_workers, marker)
+            return manifest
+        except SourceChanged as exc:
+            if marker.exists() or marker.is_symlink():
+                raise
+            LOGGER.warning('tentative=%d/4 cause=%s', attempt, ascii(str(exc)))
+            if attempt == 4 or STOP_REQUESTED:
+                break
+            time.sleep(0.25 * attempt)
+            try:
+                manifest = settle_manifest(lambda cache: source_manifest(repo), source_manifest(repo))
+            except SourcesUnstable:
+                break
+            if set(baseline) - set(manifest):
+                raise ReconciliationRequired('Source retiree pendant preparation; reconstruction requise.')
+    print('Sources en cours de modification; synchronisation reportee au prochain cycle.', flush=True)
+    return None
 
 
 def recovery_snapshot(repo, root, marker):
@@ -728,13 +777,15 @@ def main():
             if args.expect_clean:
                 verify_clean_manifest(service, known[service], current, reload_workers)
         def sync(manifest):
-            sync_with_marker(repo, containers, known, manifest, reload_workers, marker)
+            return retry_source_batch(repo, containers, known, manifest, reload_workers, marker, build)
         print(f'Initialisation: {len(current)} fichiers autorises; services: {", ".join(selected)}.', flush=True)
         if STOP_REQUESTED:
             return
         if fingerprint(repo) != build:
             raise SyncError('Entrees de build modifiees. Arret pour revue/rebuild explicite.')
-        sync(current)
+        initial = sync(current)
+        if initial is not None:
+            current = initial
         if STOP_REQUESTED:
             return
         print('AYDRA SYNC ACTIF - Ctrl+C pour arreter. Aucun rebuild.', flush=True)
@@ -753,7 +804,11 @@ def main():
                 raise SyncError('Entrees de build modifiees. Arret pour revue/rebuild explicite.')
             latest = scan(None if iteration % 30 == 0 else current)
             if latest != current:
-                latest = settle_manifest(scan, latest)
+                try:
+                    latest = settle_manifest(scan, latest)
+                except SourcesUnstable:
+                    LOGGER.info('Sources instables; prochain cycle sans transfert.')
+                    continue
                 if fingerprint(repo) != build:
                     raise SyncError('Entrees de build modifiees. Arret pour revue/rebuild explicite.')
             removed = set(current) - set(latest)
@@ -763,8 +818,9 @@ def main():
             # Aucun appel Docker n'est necessaire lorsque rien ne doit etre copie.
             if STOP_REQUESTED:
                 break
-            sync(latest)
-            current = latest
+            applied = sync(latest)
+            if applied is not None:
+                current = applied
 
         print('Synchronisation arretee proprement.', flush=True)
 

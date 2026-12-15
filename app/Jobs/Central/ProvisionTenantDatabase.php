@@ -7,10 +7,12 @@ use App\Enums\Central\Deployments\OperationEnum;
 use App\Enums\Central\Deployments\StatusEnum;
 use App\Enums\Central\Tenants\StatusEnum as TenantStatus;
 use App\Models\Central\Deployments\TenantSchemaDeployment;
+use App\Models\Central\Audit\Activity;
 use App\Models\Central\Tenants\Tenant;
 use App\Services\Central\Tenants\TenantDeploymentService;
 use App\Services\Central\Tenants\TenantProvisioner;
 use App\Services\Central\Tenants\TenantStatusService;
+use App\Services\Central\Tenants\DemoDeliveryIsolation;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Connection;
 use Illuminate\Foundation\Queue\Queueable;
@@ -56,6 +58,27 @@ class ProvisionTenantDatabase implements ShouldQueue
     }
 
     public function handle(TenantProvisioner $provisioner, TenantStatusService $statuses, TenantDeploymentService $deployments): void
+    {
+        $demo = false;
+        if (app()->environment('local') && config('tenancy.isolation_mode') === 'dev'
+            && $this->operation() === OperationEnum::PROVISIONING) {
+            $deployment = TenantSchemaDeployment::with('tenant.owner')->whereKey($this->deploymentId)
+                ->whereHas('tenant', fn ($query) => $query->where(function ($query): void {
+                    $query->where(fn ($query) => $query->where('creation_key', '829911e2-f819-43f3-8254-b53a740bf4ad')->where('slug', 'demo-atlas'))
+                        ->orWhere(fn ($query) => $query->where('creation_key', 'c65d189e-99c8-4ec3-9c27-43a862d1c3df')->where('slug', 'demo-nova'));
+                }))->first();
+            $owner = $deployment?->tenant?->owner;
+            $demo = $owner !== null && ! Activity::forSubject($owner)->where('event', 'local_storefront_demo_v1_completed')->exists();
+        }
+
+        if ($demo) {
+            DemoDeliveryIsolation::run(fn () => $this->handleDeployment($provisioner, $statuses, $deployments));
+            return;
+        }
+        $this->handleDeployment($provisioner, $statuses, $deployments);
+    }
+
+    private function handleDeployment(TenantProvisioner $provisioner, TenantStatusService $statuses, TenantDeploymentService $deployments): void
     {
         $connection = $this->centralConnection();
 

@@ -33,7 +33,9 @@ function Invoke-AydraDevPlan([string]$Root,[string]$Repo,[string]$HistoricalDire
     try {
         $planLock = [IO.File]::Open($lockPath,[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
         Assert-AydraNoDevWatcher $Root
-        Assert-AydraNoInterruptedSync $Root
+        if ($Prepare -and -not $ApproveDataChanges -and -not $RecordDataSnapshot -and (Test-Path -LiteralPath (Join-Path $Root 'a6-prepare-incomplete.json'))) {
+            Assert-AydraNoMaintenanceIncident $Root
+        } else { Assert-AydraNoInterruptedSync $Root }
         Assert-AydraEngine
         $inventory = Get-AydraInventory
         $profiles = @(foreach ($m in @('dev','stable')) { $p = Get-AydraProfile $m $Root $Repo; if ($p) { $p } })
@@ -158,6 +160,9 @@ function Invoke-AydraDevPlan([string]$Root,[string]$Repo,[string]$HistoricalDire
         $report = ($result -join "`n") | ConvertFrom-Json -ErrorAction Stop
         foreach ($db in $report.databases) {
             Write-Host "Database: $($db.database)"
+            if ($db.archived -eq $true) {
+                Write-Host '  Boutique archivee : base conservee ; migrations en attente apres restauration uniquement.' -ForegroundColor Yellow
+            }
             if ($db.migrations) {
                 $db.migrations.PSObject.Properties | Group-Object Value | ForEach-Object { Write-Host ('  {0}: {1}' -f $_.Name,$_.Count) }
                 foreach ($migration in $db.migrations.PSObject.Properties) { if ($migration.Value -cne 'verified_against_registry') { Write-Host ('  {0}: {1}' -f $migration.Value,$migration.Name) } }

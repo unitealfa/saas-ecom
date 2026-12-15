@@ -115,7 +115,7 @@ test('staff invitation uses the central password broker and an actual parent cou
     expect($invited->hasRole($role))->toBeTrue();
     $subscription = Subscription::where('user_id', $invited->id)->firstOrFail();
     expect($subscription->plan()->firstOrFail()->code)->toBe('free');
-    expect($subscription->plan()->firstOrFail()->features()->firstOrFail()->limit)->toBe(2);
+    expect($subscription->plan()->firstOrFail()->features()->whereHas('feature', fn ($query) => $query->where('code', Feature::SHOPS_CODE))->firstOrFail()->limit)->toBeNull();
     Notification::assertSentTo($invited, AccountInvitation::class);
     $invitation = Notification::sent($invited, AccountInvitation::class)->first();
     expect($invitation->toMail($invited)->actionUrl)->toStartWith(config('app.url'));
@@ -253,6 +253,7 @@ test('a protected Super Admin assignment cannot be replaced even before its star
 
 test('shop reservation enforces two places and idempotency and records a durable provisioning job', function (): void {
     $this->seed(FreePlanSeeder::class);
+    app(FreePlanCatalog::class)->current()->features()->whereHas('feature', fn ($query) => $query->where('code', Feature::SHOPS_CODE))->firstOrFail()->update(['limit' => 2]);
     $owner = User::factory()->create();
     $payload = ['shop_name' => 'Nour', 'slug' => 'nour', 'creation_key' => (string) Str::uuid()];
     $this->actingAs($this->admin, 'central')->post(route('central.users.tenants.store', $owner), $payload)->assertSessionHasNoErrors();
@@ -291,6 +292,28 @@ test('the default free plan is idempotent and preserves existing paid subscripti
     expect(app(DefaultSubscription::class)->ensure($other)->id)->toBe($paid->id);
     expect($paid->fresh()->status)->toBe(StatusEnum::ACTIVE);
     expect(Plan::where('code', 'free')->count())->toBe(1);
+});
+
+test('a complete free plan is versioned when a commercial feature becomes active', function (): void {
+    $this->seed(FreePlanSeeder::class);
+    $original = app(FreePlanCatalog::class)->current();
+    $owner = User::factory()->create();
+    $subscription = app(DefaultSubscription::class)->ensure($owner);
+    $feature = Feature::factory()->create(['is_active' => true]);
+
+    $this->seed(FreePlanSeeder::class);
+    $replacement = app(FreePlanCatalog::class)->current();
+    expect($replacement->id)->not->toBe($original->id)
+        ->and($replacement->name)->toBe('Gratuit complet')
+        ->and($replacement->monthly_price)->toBe('0.00')
+        ->and($replacement->annual_price)->toBe('0.00')
+        ->and($replacement->is_default)->toBeTrue()
+        ->and($original->fresh()->is_active)->toBeFalse()
+        ->and($subscription->fresh()->plan_id)->toBe($original->id)
+        ->and($replacement->features()->where('feature_id', $feature->id)->where('is_active', true)->whereNull('limit')->exists())->toBeTrue();
+    $this->seed(FreePlanSeeder::class);
+    expect(app(FreePlanCatalog::class)->current()->id)->toBe($replacement->id)
+        ->and(app(DefaultSubscription::class)->ensure(User::factory()->create())->plan_id)->toBe($replacement->id);
 });
 
 test('service audit replaces an already expired free subscription without reusing its operation key', function (): void {

@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 [CmdletBinding()]
 param(
-    [Parameter(Position=0)][ValidateSet('install','dev','stable','test','status','stop','validate','backup','recover-dev','recover-maintenance','smtp','plan','maintain','help')][string]$Command='help',
+    [Parameter(Position=0)][ValidateSet('install','uninstall','dev','stable','test','status','stop','validate','backup','recover-dev','recover-maintenance','smtp','plan','maintain','help')][string]$Command='help',
     [Parameter(Position=1)][ValidateSet('dev','stable','all')][string]$Mode,
     [ValidateRange(0,65535)][int]$StablePort=0,
     [string]$HistoricalDirectory,
@@ -14,10 +14,15 @@ param(
     [switch]$Apply,
     [switch]$SeedCountry,
     [switch]$SeedAdditive,
-    [switch]$SeedPending
+    [switch]$SeedPending,
+    [switch]$FreePlanUpgrade,
+    [switch]$Finalize,
+    [switch]$Manual,
+    [switch]$NoDemo
 )
 $ErrorActionPreference='Stop'
 $script:AydraRepo=$PSScriptRoot
+$script:AydraSyncRecoveryHash=$null
 $dockerDir=Join-Path $PSScriptRoot 'deployment/docker'
 . (Join-Path $dockerDir 'AydraIsolation.ps1')
 . (Join-Path $dockerDir 'AydraRuntime.ps1')
@@ -63,30 +68,35 @@ try {
         @'
 AYDRA (local Docker Desktop Linux)
   .\aydra.ps1 install dev [-HistoricalDirectory <actual historical secret folder>]
-  .\aydra.ps1 dev [-NoWatch]  # A9: stopped DEV SQL preflight; maintenance only after confirmation
+  .\aydra.ps1 dev [-NoWatch] [-Manual] [-NoDemo]  # A9 automatic reviewed additive maintenance + DEV demo
   .\aydra.ps1 install stable [-StablePort 18083]
   .\aydra.ps1 stable [-StablePort 18083]
   # STABLE checks for updates automatically.
   .\aydra.ps1 test
   .\aydra.ps1 status
   .\aydra.ps1 stop dev|stable|all
+  .\aydra.ps1 uninstall dev|stable
   .\aydra.ps1 validate
   .\aydra.ps1 backup dev
   .\aydra.ps1 recover-dev
-  .\aydra.ps1 recover-maintenance
+  .\aydra.ps1 recover-maintenance [-Finalize]
   .\aydra.ps1 smtp dev
   .\aydra.ps1 plan dev
   .\aydra.ps1 plan dev -Prepare
-  .\aydra.ps1 maintain dev [-Rehearse|-Apply] [-SeedCountry|-SeedAdditive|-SeedPending]
+  .\aydra.ps1 maintain dev [-Rehearse|-Apply] [-SeedCountry|-SeedAdditive|-SeedPending|-FreePlanUpgrade]
 DEV sync requires Python 3.10+ and runs in the foreground.
 Ctrl+C requests graceful shutdown of the active DEV or STABLE session.
 -NoWatch starts the stack without synchronization.
+-Manual keeps explicit review and demo confirmation. -NoDemo skips demo fixtures.
 Stable updates with a changed database fingerprint are blocked pending a reviewed migration plan.
 '@ | Write-Host
         return
     }
-    if ($Mode -and $Command -notin @('install','stop','backup','smtp','plan','maintain')) { throw 'Mode parameter not valid for this command.' }
-    if (($Rehearse -or $Apply -or $SeedCountry -or $SeedAdditive -or $SeedPending) -and $Command -cne 'maintain') { throw 'Maintenance switches require maintain dev.' }
+    if ($Mode -and $Command -notin @('install','uninstall','stop','backup','smtp','plan','maintain')) { throw 'Mode parameter not valid for this command.' }
+    if (($Manual -or $NoDemo) -and $Command -cne 'dev' -and -not ($Command -ceq 'install' -and (-not $Mode -or $Mode -ceq 'dev'))) { throw 'Manual/NoDemo switches are DEV-only.' }
+    if (($Rehearse -or $Apply -or $SeedCountry -or $SeedAdditive -or $SeedPending -or $FreePlanUpgrade) -and $Command -cne 'maintain') { throw 'Maintenance switches require maintain dev.' }
+    if ($Finalize -and $Command -cne 'recover-maintenance') { throw 'Finalize requires recover-maintenance.' }
+    if ($FreePlanUpgrade -and ($SeedCountry -or $SeedAdditive -or $SeedPending)) { throw 'Free plan maintenance must run separately.' }
     if (($SeedAdditive -and ($SeedCountry -or $SeedPending)) -or ($SeedPending -and $SeedCountry)) { throw 'Select only one seeding mode.' }
     if ($Command -ceq 'maintain' -and ($Mode -cne 'dev' -or $StablePort -or $NoWatch -or $TestFiles -or $Prepare -or $ApproveDataChanges -or $RecordDataSnapshot -or ($Rehearse -and $Apply))) { throw 'Invalid maintenance arguments.' }
     if ($RecordDataSnapshot -and ($Command -ne 'plan' -or $Mode -ne 'dev' -or -not $Prepare -or $ApproveDataChanges)) { throw 'RecordDataSnapshot requires plan dev -Prepare without ApproveDataChanges.' }
@@ -162,8 +172,14 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
     try { $lock=[IO.File]::Open($lockPath,[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None) }
     catch { throw 'Another Aydra operation or Watch session is active. Stop it first.' }
     if ($Command -ceq 'recover-maintenance') {
-        if ($NoWatch -or $TestFiles -or $HistoricalDirectory) { throw 'Invalid recovery inspection arguments.' }
+        if ($NoWatch -or $TestFiles -or $HistoricalDirectory -or $StablePort -or $Prepare -or $ApproveDataChanges -or $RecordDataSnapshot -or $Manual -or $NoDemo) { throw 'Invalid recovery inspection arguments.' }
         Assert-AydraNoDevWatcher $root
+        if ($Finalize) {
+            . (Join-Path $dockerDir 'AydraDevPlan.ps1')
+            . (Join-Path $dockerDir 'AydraMaintenance.ps1')
+            Invoke-AydraFinalizeFreePlanMaintenance -Root $root -Repo $PSScriptRoot
+            return
+        }
         $python=Get-Command python.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
         & $python.Source -B (Join-Path $dockerDir 'AydraMaintenanceRecovery.py') --root $root
         if ($LASTEXITCODE -ne 0) { throw 'Maintenance inspection refused. Do not remove any marker.' }
@@ -173,6 +189,7 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
     $requiresStableLock = (
         $Command -eq 'stable' -or
         ($Command -eq 'install' -and $Mode -eq 'stable') -or
+        ($Command -eq 'uninstall' -and $Mode -eq 'stable') -or
         ($Command -eq 'backup' -and $Mode -eq 'stable') -or
         ($Command -eq 'stop' -and $Mode -in @('stable','all'))
     )
@@ -307,10 +324,62 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
         Write-Host 'Configuration enregistrée. Redémarrez DEV.'
         return
     }
+    if ($Command -eq 'uninstall') {
+        if ($Mode -cnotin @('dev','stable')) { throw 'Specify uninstall dev or uninstall stable.' }
+        if ($Mode -ceq 'dev') { Assert-AydraNoDevWatcher $root; Assert-AydraNoInterruptedSync $root }
+        if ($Mode -ceq 'stable' -and (Test-Path -LiteralPath $stableUpdateMarker)) { throw 'STABLE update incomplete; recover before uninstalling.' }
+        $profile = @($profiles | Where-Object Mode -eq $Mode)
+        if ($profile.Count -ne 1) { throw 'The requested profile is not available.' }
+        $profile = $profile[0]
+        Assert-AydraManagedEnv $profile
+        Assert-AydraVolumeOwners $inventory ('aydra-' + $Mode)
+        $model = Get-AydraComposeConfiguration $profile
+        Test-AydraComposeStructure -Mode $Mode -Project ('aydra-' + $Mode) -Configuration $model -ExpectedEnvFile $profile.ExpectedEnvFile -ExpectedSecrets $profile.ExpectedSecrets -VolumeGeneration $profile.VolumeGeneration
+        $project = 'aydra-' + $Mode
+        $services = @('nginx','php-fpm','mysql','redis','horizon','provisioning','scheduler')
+        if ($Mode -ceq 'dev') { $services += 'vite' }
+        $ids = @((Invoke-AydraDocker @('ps','-a','-q','--no-trunc','--filter',"label=com.docker.compose.project=$project")) -split '\r?\n' | Where-Object { $_ })
+        foreach ($id in $ids) {
+            if ($id -cnotmatch '^[0-9a-f]{64}$') { throw 'Invalid container identity.' }
+            $info = @((Invoke-AydraDocker @('inspect',$id)) | ConvertFrom-Json)[0]
+            $service = $info.Config.Labels.'com.docker.compose.service'
+            if ($service -cnotin $services -or $info.Name -cne "/$project-$service-1" -or $info.Config.Labels.'com.docker.compose.project' -cne $project) { throw 'Unexpected container; inspect manually before uninstalling.' }
+        }
+        if ([Console]::IsInputRedirected) { throw 'Interactive confirmation is required.' }
+        Write-Host "Uninstall ${project}: stop its services and remove its containers and Compose networks."
+        $volumes = @($profile.VolumeNames.Mysql, $profile.VolumeNames.Redis, $profile.VolumeNames.Storage)
+        $privateFiles = @($profile.ExpectedEnvFile, $profile.InterpolationFile, (Join-Path $profile.Directory 'profile.json'), (Join-Path $profile.Directory 'initialized.json'), (Join-Path $profile.Directory 'mail-mode.txt'), (Join-Path $profile.Directory 'gmail.password')) + @($profile.ExpectedSecrets.Values)
+        foreach ($file in $privateFiles) {
+            if (Test-Path -LiteralPath $file) { $null = Get-AydraPrivateFile $file }
+        }
+        Write-Warning "This permanently deletes $project's active MySQL, Redis and storage volumes, including databases and uploaded files, and its private configuration and keys."
+        Write-Host 'Backups, other volume generations and shared images are retained.'
+        if ((Read-Host "Type DELETE $project to confirm permanent deletion") -cne "DELETE $project") { Write-Host 'Cancelled.'; return }
+        Stop-AydraProfile $profile
+        Assert-AydraStoppedDataServices $profile
+        Invoke-AydraCompose -Profile $profile -Arguments @('down') -Timeout 300 -Interactive
+        foreach ($volume in $volumes) {
+            if ($volume -in (Get-AydraInventory).Volumes) {
+                $consumers = (Invoke-AydraDocker @('ps','-a','-q','--filter',"volume=$volume")).Trim()
+                if ($consumers) { throw 'Volume still in use; deletion stopped.' }
+                $null = Invoke-AydraDocker @('volume','rm',$volume)
+            }
+        }
+        foreach ($file in $privateFiles) {
+            if (Test-Path -LiteralPath $file) {
+                $safeFile = Get-AydraPrivateFile $file
+                Remove-Item -LiteralPath $safeFile.Path
+            }
+        }
+        Write-Host 'Active installation removed. Backups and shared images retained.' -ForegroundColor Green
+        return
+    }
     if ($Command -eq 'stop') {
         if(-not $Mode){throw 'Specify stop dev, stable or all.'}
         if($Mode -in @('dev','all')){Assert-AydraNoDevWatcher $root; Assert-AydraNoMaintenanceIncident $root}
-        foreach($p in @($profiles | Where-Object {$Mode -eq 'all' -or $_.Mode -eq $Mode})){Stop-AydraProfile $p}
+        $targets = @($profiles | Where-Object {$Mode -eq 'all' -or $_.Mode -eq $Mode})
+        foreach ($p in $targets) { Stop-AydraProfile $p }
+        foreach ($p in $targets) { Assert-AydraStoppedDataServices $p }
         Write-Host 'Requested managed services stopped; data retained.' -ForegroundColor Green
         return
     }
@@ -631,6 +700,11 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
             Write-Host 'STABLE initialization complete.' -ForegroundColor Green
         } else {
             Start-AydraProfile -Profile $profile
+            if ($Mode -ceq 'dev' -and -not $NoDemo) {
+                . (Join-Path $dockerDir 'AydraStartup.ps1')
+                try { Invoke-AydraStorefrontDemo -Profile $profile -Root $root -Repo $PSScriptRoot -Profiles $profiles -HistoricalDirectory $HistoricalDirectory -Manual:$Manual }
+                catch { Stop-AydraProfile $profile; throw }
+            }
             Write-Host "Installation complete. Start regular use with .\aydra.ps1 $Mode"
             return
         }
@@ -644,7 +718,7 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
         $dev = @($profiles | Where-Object Mode -ceq 'dev')
         if ($dev.Count -ne 1 -or -not $dev[0].Initialized) { throw 'Initialized DEV profile required.' }
         . (Join-Path $dockerDir 'AydraMaintenance.ps1')
-        Invoke-AydraMaintenance -Profile $dev[0] -Root $root -Repo $PSScriptRoot -Rehearse:$Rehearse -Apply:$Apply -SeedCountry:$SeedCountry -SeedAdditive:$SeedAdditive -SeedPending:$SeedPending
+        Invoke-AydraMaintenance -Profile $dev[0] -Root $root -Repo $PSScriptRoot -Rehearse:$Rehearse -Apply:$Apply -SeedCountry:$SeedCountry -SeedAdditive:$SeedAdditive -SeedPending:$SeedPending -FreePlanUpgrade:$FreePlanUpgrade
         return
     }
     $selected=if($Command -eq 'backup'){$Mode}else{$Command}
@@ -988,7 +1062,7 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
     }
     if($Command -eq 'dev'){
         Assert-AydraNoDevWatcher $root
-        Assert-AydraNoInterruptedSync $root
+        Assert-AydraNoMaintenanceIncident $root
         if(-not $NoWatch){
             $python=Get-Command python.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
             if(-not $python){throw 'Python 3.10+ is required for DEV synchronization. Install Python or use dev -NoWatch.'}
@@ -1003,8 +1077,35 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
 
         # A9: reuse the existing operation lock, never invoke the launcher recursively.
         . (Join-Path $dockerDir 'AydraStartup.ps1')
-        $startupProof = Invoke-AydraStartupMaintenance -Profile $profile -Root $root -Repo $PSScriptRoot
-        Start-AydraProfile -Profile $profile -Build:(Test-AydraDevBuildNeeded $profile) -StartupProof $startupProof
+        $recovering = Test-Path -LiteralPath (Join-Path $root 'dev-sync-incomplete.json')
+        if ($recovering) {
+            $null = Get-AydraPrivateFile (Join-Path $root 'dev-sync-incomplete.json')
+            $recoveryPython = Get-Command python.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
+            $digest = @(& $recoveryPython.Source -B (Join-Path $dockerDir 'AydraStartup.py') --root $root --inspect-sync-marker)
+            if ($LASTEXITCODE -ne 0 -or $digest.Count -ne 1 -or $digest[0] -cnotmatch '^[0-9a-f]{64}$') { throw 'DEV recovery marker invalid or data incident unresolved. Marker retained.' }
+            $script:AydraSyncRecoveryHash = $digest[0]
+            Assert-AydraNoInterruptedSync $root
+            Write-Host 'DEV interrupted batch: controlled rebuild; original marker retained until verification.' -ForegroundColor Yellow
+            Stop-AydraProfile $profile
+        }
+        try {
+            $startupProof = Invoke-AydraStartupMaintenance -Profile $profile -Root $root -Repo $PSScriptRoot -ReadOnly:$recovering -Manual:$Manual
+            Start-AydraProfile -Profile $profile -Build:($recovering -or (Test-AydraDevBuildNeeded $profile)) -StartupProof $startupProof
+        } catch {
+            if ($recovering) {
+                Write-Warning 'Recovery failed. Marker retained. Attempting graceful DEV shutdown.'
+                Stop-AydraProfile $profile
+            }
+            throw
+        } finally {
+            $script:AydraSyncRecoveryHash = $null
+        }
+        if (-not $NoDemo -and -not $recovering) {
+            try { Invoke-AydraStorefrontDemo -Profile $profile -Root $root -Repo $PSScriptRoot -Profiles $profiles -HistoricalDirectory $HistoricalDirectory -Manual:$Manual }
+            catch { Write-Warning 'Demo initialization incomplete; DEV data retained. Use dev -NoDemo to start without fixtures.'; Stop-AydraProfile $profile; throw }
+        } elseif ($recovering -and -not $NoDemo) {
+            Write-Host 'Demo initialization deferred until the next normal DEV startup after recovery.'
+        }
         if(-not $NoWatch){
             # Python acquires operation.lock then dev-watch.lock itself. Never hold the
             # same lock in the parent. An intervening operation causes a fail-closed check.

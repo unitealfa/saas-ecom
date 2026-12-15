@@ -1,6 +1,7 @@
 #Requires -Version 5.1
 # SQL-only consultation: never runs Laravel, migrations, seeders or workers.
-function Invoke-AydraDevPrepare($Profile,[string]$Root,[string]$Repo,[string]$Fingerprint,[switch]$ApproveDataChanges,[switch]$RecordDataSnapshot,[switch]$MaintenancePlan,[switch]$StartupInspection) {
+function Invoke-AydraDevPrepare($Profile,[string]$Root,[string]$Repo,[string]$Fingerprint,[switch]$ApproveDataChanges,[switch]$RecordDataSnapshot,[switch]$MaintenancePlan,[switch]$StartupInspection,[switch]$CheckFreePlan) {
+    if ($CheckFreePlan -and -not $MaintenancePlan) { throw 'Free plan inspection requires a maintenance plan.' }
     if ($StartupInspection -and (-not $MaintenancePlan -or $ApproveDataChanges -or $RecordDataSnapshot)) { throw 'Invalid A9 SQL inspection arguments.' }
     if ($Profile.Mode -cne 'dev' -or -not $Profile.Initialized) { throw 'DEV profile required.' }
     $name = 'aydra-dev-mysql-1'
@@ -22,7 +23,8 @@ function Invoke-AydraDevPrepare($Profile,[string]$Root,[string]$Repo,[string]$Fi
         if ($nets.Count -ne 1 -or $nets[0] -cne $network -or ($c.HostConfig.PortBindings -and @($c.HostConfig.PortBindings.PSObject.Properties).Count -gt 0)) { throw 'DEV MySQL network mismatch.' }
     }
     Assert-PrepareMysql $before
-    if (-not $recover -and ($before.State.Status -cne 'exited' -or $before.State.ExitCode -ne 0 -or $before.State.OOMKilled)) { throw 'Clean MySQL shutdown not confirmed.' }
+    $crashRecovery = (-not $recover -and $StartupInspection -and $before.State.Status -ceq 'exited' -and $before.State.ExitCode -eq 137 -and -not $before.State.OOMKilled)
+    if (-not $recover -and -not $crashRecovery -and ($before.State.Status -cne 'exited' -or $before.State.ExitCode -ne 0 -or $before.State.OOMKilled)) { throw 'Clean MySQL shutdown not confirmed. Only a verified non-OOM exit 137 is automatically recoverable.' }
     $consumers = @((Invoke-AydraDocker @('ps','-aq','--no-trunc','--filter',"volume=$volume")) -split '\r?\n' | Where-Object { $_ })
     if ($consumers.Count -ne 1 -or $consumers[0] -cne $id) { throw 'Unexpected DEV volume consumer.' }
     $v = @((Invoke-AydraDocker @('volume','inspect',$volume)) | ConvertFrom-Json)[0]
@@ -55,6 +57,24 @@ function Invoke-AydraDevPrepare($Profile,[string]$Root,[string]$Repo,[string]$Fi
         Remove-PrepareMarker $markerText
         Write-Host '[PASS] A6_PREPARE_RECOVERED' -ForegroundColor Green
         return
+    }
+    if ($crashRecovery) {
+        # No app or worker is running. Preserve the crash-state bytes before InnoDB recovery.
+        $effective = Get-AydraComposeConfiguration $Profile
+        $mysqlRef = $effective.services.mysql.image
+        if ($before.Config.Image -cne $mysqlRef -or $before.Image -cne (Invoke-AydraDocker @('image','inspect',$mysqlRef,'--format','{{.Id}}')).Trim()) { throw 'MySQL crash recovery image mismatch.' }
+        $backup = Join-Path $Profile.Directory ('mysql-incident-'+[guid]::NewGuid().ToString('N'))
+        Set-AydraPrivateDirectory $backup
+        if ($backup.Contains(',')) { throw 'Unsupported incident backup path.' }
+        $helper = (Invoke-AydraDocker @('image','inspect',$Profile.Images.worker,'--format','{{.Id}}')).Trim()
+        if ($helper -cnotmatch '^sha256:[0-9a-f]{64}$') { throw 'Incident backup helper identity invalid.' }
+        if ((Invoke-AydraDocker @('ps','-q','--filter',"volume=$volume")).Trim()) { throw 'Incident volume in use.' }
+        $null = Invoke-AydraDocker -Arguments @('run','--rm','--network','none','--security-opt','no-new-privileges:true','--user','0:0','--entrypoint','tar','--mount',"type=volume,src=$volume,dst=/data,readonly",'--mount',"type=bind,src=$backup,dst=/backup",$helper,'-C','/data','-cf','/backup/mysql-crash.tar','.') -Timeout 1800
+        $null = Invoke-AydraDocker -Arguments @('run','--rm','--network','none','--security-opt','no-new-privileges:true','--user','0:0','--entrypoint','tar','--mount',"type=bind,src=$backup,dst=/backup,readonly",$helper,'-tf','/backup/mysql-crash.tar') -Timeout 1800
+        $archive = Join-Path $backup 'mysql-crash.tar'
+        if ((Get-Item -LiteralPath $archive).Length -le 0) { throw 'Empty incident archive.' }
+        Write-AydraText (Join-Path $backup 'incident.json') (@{kind='mysql_unclean_physical_copy';mode='dev';container_id=$id;image=$before.Image;volume=$volume;sha256=(Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash;verified_restore=$false} | ConvertTo-Json -Compress) -New
+        Write-Host "MySQL exit 137: crash-state archive retained at $backup (not a validated backup)." -ForegroundColor Yellow
     }
     if ($RecordDataSnapshot) { Assert-AydraDevDataReview $Root }
     $snapshotRows = @()
@@ -101,6 +121,26 @@ function Invoke-AydraDevPrepare($Profile,[string]$Root,[string]$Repo,[string]$Fi
         }
         if (-not $ready) { throw 'DEV MySQL not healthy.' }
         $server = Get-AydraPlanServer (Get-AydraPlanContainer 'mysql')
+        $freePlanReady = $null
+        if ($CheckFreePlan) {
+            foreach ($table in @('plans','plan_features','features')) {
+                if (-not (Test-PrepareTable 'aydra' $table)) { throw 'Free plan tables are missing; resolve central migrations first.' }
+            }
+            $query = @'
+SELECT CASE WHEN (SELECT COUNT(*) FROM aydra.plans WHERE is_default=1)=1 AND EXISTS (
+ SELECT 1 FROM aydra.plans p WHERE p.is_default=1 AND p.code='free' AND p.name='Gratuit complet'
+ AND p.is_active=1 AND p.deleted_at IS NULL AND p.monthly_price=0 AND p.annual_price=0
+ AND EXISTS (SELECT 1 FROM aydra.features f WHERE f.code='shops' AND f.is_active=1 AND f.deleted_at IS NULL AND f.value_type=2 AND f.quota_scope=1 AND f.period=1)
+ AND NOT EXISTS (SELECT 1 FROM aydra.features f WHERE f.is_active=1 AND f.deleted_at IS NULL AND NOT EXISTS
+     (SELECT 1 FROM aydra.plan_features pf WHERE pf.plan_id=p.id AND pf.feature_id=f.id AND pf.is_active=1 AND pf.`limit` IS NULL))
+ AND NOT EXISTS (SELECT 1 FROM aydra.plan_features pf LEFT JOIN aydra.features f ON f.id=pf.feature_id
+     WHERE pf.plan_id=p.id AND (pf.is_active<>1 OR pf.`limit` IS NOT NULL OR f.id IS NULL OR f.is_active<>1 OR f.deleted_at IS NOT NULL))
+) THEN 1 ELSE 0 END;
+'@
+            $observedFree = @(Read-PrepareSql $query)
+            if ($observedFree.Count -ne 1 -or $observedFree[0] -cnotin @('0','1')) { throw 'Invalid free plan observation.' }
+            $freePlanReady = $observedFree[0] -ceq '1'
+        }
         Write-Host '=== LIVE DEV SQL INVENTORY (no Laravel or image proof) ==='
         Write-Host "MySQL UUID: $($server.Uuid)"
         $tenants = @((Read-PrepareSql "SELECT JSON_OBJECT('id',id,'uuid',uuid,'slug',slug,'schema_version',schema_version,'archived',IF(deleted_at IS NULL,0,1)) FROM aydra.tenants ORDER BY id;") | ForEach-Object { $_ | ConvertFrom-Json -ErrorAction Stop })
@@ -166,7 +206,11 @@ function Invoke-AydraDevPrepare($Profile,[string]$Root,[string]$Repo,[string]$Fi
         }
         if ($requested) {
             Assert-PrepareStopped
-            Remove-PrepareMarker $markerText
+            if (-not $crashRecovery -or ($complete -and $blockers.Count -eq 0)) {
+                Remove-PrepareMarker $markerText
+            } else {
+                Write-Warning 'Crash recovery SQL incomplete; consultation marker retained.'
+            }
         }
         if ((Invoke-AydraDocker @('ps','-q','--filter','label=com.docker.compose.project=aydra-dev')).Trim()) { throw 'DEV still running; inspect before continuing.' }
     }
@@ -209,6 +253,7 @@ function Invoke-AydraDevPrepare($Profile,[string]$Root,[string]$Repo,[string]$Fi
             $report = $output[0] | ConvertFrom-Json -ErrorAction Stop
             if ($report.kind -cne 'dev_data_state_snapshot' -or $report.application_proof -ne $false -or $report.execution_authorized -ne $false -or $report.data_fingerprint -cne $reviewFingerprint -or $report.server_uuid -cne $server.Uuid) { throw 'Invalid maintenance observation.' }
             if ((Get-AydraDevDataFingerprint) -cne $reviewFingerprint) { throw 'Data sources changed during plan.' }
+            if ($CheckFreePlan) { $report | Add-Member -NotePropertyName free_plan_ready -NotePropertyValue $freePlanReady }
             return $report
         }
         if ($RecordDataSnapshot) {

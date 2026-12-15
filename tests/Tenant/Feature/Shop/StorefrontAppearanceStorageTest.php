@@ -142,6 +142,193 @@ test('draft version prevents stale writes and published settings remain unchange
     });
 });
 
+test('applying a template requires publication permission and preserves unrelated draft content', function (): void {
+    $tenant = Tenant::factory()->create();
+    $tenant->run(function (): void {
+        $appearance = app(AppearanceService::class);
+        $appearance->initialize();
+        TenantPermissionCatalog::seed();
+        DB::table('tenant_authorization_state')->where('id', 1)->update(['individual_only' => true]);
+        $actor = User::factory()->create(['status' => StatusEnum::ACTIVE, 'membership_status' => MembershipStatusEnum::ACTIVE,
+            'joined_at' => now(), 'email_verified_at' => now()]);
+        $actor->givePermissionTo(['shop.storefront.header.update', 'shop.storefront.content.update']);
+        $appearance->updateDraftContent($actor, 1, null, 'Brouillon privé', null);
+        $publication = app(AppearancePublicationService::class);
+        expect(fn () => $publication->applyTemplate($actor, 2, 1, 'header_template', 'minimal'))->toThrow(HttpException::class);
+        $actor->givePermissionTo('shop.storefront.publish');
+        $publication->applyTemplate($actor, 2, 1, 'header_template', 'minimal');
+        expect($appearance->published()['header'])->toBe('minimal')
+            ->and($appearance->published()['title'])->toBeNull()
+            ->and(Appearance::where('state', AppearanceState::DRAFT->value)->sole()->pages()->sole()->title)->toBe('Brouillon privé');
+        expect(fn () => $publication->applyTemplate($actor, 2, 1, 'header_template', 'classic'))->toThrow(ValidationException::class);
+    });
+});
+
+test('a layout draft conflict requires explicit confirmation and does not publish other changes', function (): void {
+    $tenant = Tenant::factory()->create();
+    $tenant->run(function (): void {
+        $appearance = app(AppearanceService::class);
+        $appearance->initialize();
+        TenantPermissionCatalog::seed();
+        DB::table('tenant_authorization_state')->where('id', 1)->update(['individual_only' => true]);
+        $actor = User::factory()->create(['status' => StatusEnum::ACTIVE, 'membership_status' => MembershipStatusEnum::ACTIVE,
+            'joined_at' => now(), 'email_verified_at' => now()]);
+        $actor->givePermissionTo(['shop.storefront.header.update', 'shop.storefront.footer.update', 'shop.storefront.content.update', 'shop.storefront.publish']);
+        $appearance->updateDraftTemplates($actor, 1, ['header_template' => 'minimal', 'footer_template' => 'minimal']);
+        $appearance->updateDraftContent($actor, 2, null, 'Contenu privé', null);
+        $service = app(AppearancePublicationService::class);
+        expect(fn () => $service->applyTemplate($actor, 3, 1, 'header_template', 'contrast'))->toThrow(ValidationException::class);
+        $service->applyTemplate($actor, 3, 1, 'header_template', 'contrast', replaceDraft: true);
+        expect($appearance->published()['header'])->toBe('contrast')
+            ->and($appearance->published()['footer'])->toBe('classic')
+            ->and($appearance->published()['title'])->toBeNull();
+        $draft = Appearance::where('state', AppearanceState::DRAFT->value)->sole();
+        expect($draft->footer_template)->toBe('minimal')->and($draft->pages()->sole()->title)->toBe('Contenu privé');
+        expect(fn () => $service->applyTemplate($actor, 3, 1, 'footer_template', 'contrast', replaceDraft: true))->toThrow(ValidationException::class);
+        $service->applyTemplate($actor, 4, 2, 'footer_template', 'contrast', replaceDraft: true);
+        expect($appearance->published()['footer'])->toBe('contrast')->and($appearance->published()['header'])->toBe('contrast');
+    });
+});
+
+test('each template family applies only its published field and category inheritance', function (): void {
+    $tenant = Tenant::factory()->create();
+    $tenant->run(function (): void {
+        $appearance = app(AppearanceService::class);
+        $appearance->initialize();
+        TenantPermissionCatalog::seed();
+        DB::table('tenant_authorization_state')->where('id', 1)->update(['individual_only' => true]);
+        $actor = User::factory()->create(['status' => StatusEnum::ACTIVE, 'membership_status' => MembershipStatusEnum::ACTIVE,
+            'joined_at' => now(), 'email_verified_at' => now()]);
+        $actor->givePermissionTo(['shop.storefront.header.update', 'shop.storefront.footer.update', 'shop.storefront.templates.update', 'shop.storefront.publish']);
+        $category = new Category;
+        $category->forceFill(['record_type' => 1, 'name' => 'Catégorie', 'slug' => 'categorie', 'position' => 0, 'is_active' => true])->save();
+        $service = app(AppearancePublicationService::class);
+        foreach (['header_template', 'footer_template', 'home_template', 'category_template'] as $index => $field) {
+            $service->applyTemplate($actor, $index + 1, $index + 1, $field, 'minimal');
+            expect(Appearance::where('state', AppearanceState::PUBLISHED->value)->sole()->{$field})->toBe('minimal');
+        }
+        expect($appearance->published($category->id)['page'])->toBe('minimal');
+        $service->applyTemplate($actor, 5, 5, 'category_override', 'contrast', $category->uuid);
+        expect($appearance->published($category->id)['page'])->toBe('contrast');
+        $service->applyTemplate($actor, 6, 6, 'category_override', null, $category->uuid);
+        expect($appearance->published($category->id)['page'])->toBe('minimal')
+            ->and($appearance->published()['header'])->toBe('minimal');
+        $version = 7;
+        foreach (['header_template' => 'header', 'footer_template' => 'footer'] as $field => $family) {
+            foreach (['classic', 'contrast', 'editorial', 'minimal'] as $templateId) {
+                $service->applyTemplate($actor, $version, $version, $field, $templateId);
+                $version++;
+                $configuration = $appearance->published();
+                expect(Appearance::where('state', AppearanceState::PUBLISHED->value)->sole()->{$field})->toBe($templateId)
+                    ->and($configuration[$family])->toBe($templateId)
+                    ->and($configuration['page'])->toBe('minimal');
+                $template = app(\App\Services\Tenant\Storefront\TemplateRegistry::class)->forDisplay($family, $configuration[$family]);
+                $data = ['profile' => ['shop_name' => 'Boutique test'], 'categories' => []];
+                expect(view('storefront.templates.render', compact('template', 'data'))->render())
+                    ->toContain('<'.$family.'>', 'Boutique test');
+            }
+        }
+    });
+});
+
+test('publishing one page saves its submitted content and image without publishing another draft page', function (): void {
+    Storage::fake('local');
+    $tenant = Tenant::factory()->create();
+    $tenant->run(function (): void {
+        $appearance = app(AppearanceService::class);
+        $appearance->initialize();
+        TenantPermissionCatalog::seed();
+        DB::table('tenant_authorization_state')->where('id', 1)->update(['individual_only' => true]);
+        $actor = User::factory()->create(['status' => StatusEnum::ACTIVE, 'membership_status' => MembershipStatusEnum::ACTIVE,
+            'joined_at' => now(), 'email_verified_at' => now()]);
+        $actor->givePermissionTo(['shop.storefront.content.update', 'shop.storefront.media.update']);
+        $category = new Category;
+        $category->forceFill(['record_type' => 1, 'name' => 'Catégorie privée', 'slug' => 'privee', 'position' => 0, 'is_active' => true])->save();
+        $draft = Appearance::where('state', AppearanceState::DRAFT->value)->sole();
+        (new AppearancePage)->forceFill(['appearance_id' => $draft->id, 'category_id' => $category->id,
+            'page_key' => $category->uuid, 'body' => 'Autre brouillon'])->save();
+        $publication = app(AppearancePublicationService::class);
+        expect(fn () => $publication->publishPage($actor, 1, 1, null, 'Titre', 'Texte', []))->toThrow(HttpException::class);
+        $actor->givePermissionTo('shop.storefront.publish');
+        $publication->publishPage($actor, 1, 1, null, 'Titre', 'Texte', [], [UploadedFile::fake()->image('photo.png')]);
+        expect($appearance->published()['title'])->toBe('Titre')
+            ->and($appearance->published()['body'])->toBe('Texte')
+            ->and($appearance->published($category->id)['body'])->toBeNull()
+            ->and($draft->fresh()->pages()->where('category_id', $category->id)->sole()->body)->toBe('Autre brouillon')
+            ->and($appearance->publishedImages())->toHaveCount(1);
+        expect(fn () => $publication->publishPage($actor, 1, 1, null, 'Périmé', null, []))->toThrow(ValidationException::class);
+        expect(fn () => $publication->publishPage($actor, 2, 1, null, 'Périmé', null, []))->toThrow(ValidationException::class);
+        expect($appearance->published()['title'])->toBe('Titre');
+    });
+});
+
+test('category publication retains catalogue fields and rejects invalid cross-page media', function (): void {
+    $tenant = Tenant::factory()->create();
+    $tenant->run(function (): void {
+        $appearance = app(AppearanceService::class);
+        $appearance->initialize();
+        TenantPermissionCatalog::seed();
+        DB::table('tenant_authorization_state')->where('id', 1)->update(['individual_only' => true]);
+        $actor = User::factory()->create(['status' => StatusEnum::ACTIVE, 'membership_status' => MembershipStatusEnum::ACTIVE,
+            'joined_at' => now(), 'email_verified_at' => now()]);
+        $actor->givePermissionTo(['shop.storefront.media.update', 'shop.storefront.publish']);
+        $category = new Category;
+        $category->forceFill(['record_type' => 1, 'name' => 'Catalogue', 'slug' => 'catalogue', 'description' => 'Description', 'position' => 0, 'is_active' => true])->save();
+        $publication = app(AppearancePublicationService::class);
+        expect(fn () => $publication->publishPage($actor, 1, 1, $category->uuid, null, null, [(string) Str::uuid()], [], false))->toThrow(HttpException::class);
+        expect($category->fresh()->name)->toBe('Catalogue')->and($category->fresh()->description)->toBe('Description')
+            ->and(Appearance::where('state', AppearanceState::DRAFT->value)->sole()->version)->toBe(1);
+        $publication->publishPage($actor, 1, 1, $category->uuid, null, null, [], [], false);
+        expect($category->fresh()->name)->toBe('Catalogue')->and($category->fresh()->description)->toBe('Description')
+            ->and($appearance->published($category->id)['title'])->toBeNull();
+    });
+});
+
+test('failed page publication retains previously published content and media', function (): void {
+    Storage::fake('local');
+    $tenant = Tenant::factory()->create();
+    $tenant->run(function (): void {
+        app(AppearanceService::class)->initialize();
+        TenantPermissionCatalog::seed();
+        DB::table('tenant_authorization_state')->where('id', 1)->update(['individual_only' => true]);
+        $actor = User::factory()->create(['status' => StatusEnum::ACTIVE, 'membership_status' => MembershipStatusEnum::ACTIVE,
+            'joined_at' => now(), 'email_verified_at' => now()]);
+        $actor->givePermissionTo(['shop.storefront.content.update', 'shop.storefront.media.update', 'shop.storefront.publish']);
+        $publication = app(AppearancePublicationService::class);
+        $publication->publishPage($actor, 1, 1, null, 'Ancien titre', null, [], [UploadedFile::fake()->image('ancien.png')]);
+        $before = Storage::disk('local')->allFiles('shops/'.tenant()->uuid.'/storefront');
+        expect(fn () => $publication->publishPage($actor, 2, 2, null, 'Nouveau titre', null, [], [
+            UploadedFile::fake()->image('nouveau.png'), UploadedFile::fake()->create('invalide.txt', 1, 'text/plain'),
+        ]))->toThrow(ValidationException::class);
+        expect(app(AppearanceService::class)->published()['title'])->toBe('Ancien titre')
+            ->and(app(AppearanceService::class)->publishedImages())->toHaveCount(1)
+            ->and(Storage::disk('local')->allFiles('shops/'.tenant()->uuid.'/storefront'))->toBe($before)
+            ->and(Appearance::where('state', AppearanceState::DRAFT->value)->sole()->version)->toBe(2);
+    });
+});
+
+test('an actor from another shop cannot publish or alter its appearance', function (): void {
+    $first = Tenant::factory()->create();
+    $second = Tenant::factory()->create();
+    $actor = $first->run(function (): User {
+        app(AppearanceService::class)->initialize();
+        TenantPermissionCatalog::seed();
+        DB::table('tenant_authorization_state')->where('id', 1)->update(['individual_only' => true]);
+        $user = User::factory()->create(['status' => StatusEnum::ACTIVE, 'membership_status' => MembershipStatusEnum::ACTIVE,
+            'joined_at' => now(), 'email_verified_at' => now()]);
+        $user->givePermissionTo(['shop.storefront.content.update', 'shop.storefront.publish']);
+
+        return $user;
+    });
+    $second->run(function () use ($actor): void {
+        app(AppearanceService::class)->initialize();
+        expect(fn () => app(AppearancePublicationService::class)->publishPage($actor, 1, 1, null, 'Interdit', null, null))
+            ->toThrow(ModelNotFoundException::class);
+        expect(app(AppearanceService::class)->published()['title'])->toBeNull()
+            ->and(Appearance::where('state', AppearanceState::DRAFT->value)->sole()->version)->toBe(1);
+    });
+});
+
 test('a media editor can prepare a page without the text permission', function (): void {
     $tenant = Tenant::factory()->create();
     $tenant->run(function (): void {

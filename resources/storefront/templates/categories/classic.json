@@ -1,1 +1,17 @@
-{"id":"classic","family":"category","name":"Classique","description":"Présentation des produits","version":1,"schema_version":1,"enabled":true,"sections":["title","body","images","products","pagination"],"style":{"width":"wide","spacing":"normal","alignment":"left","colour":"light","columns":4}}
+{
+    "id": "classic",
+    "family": "category",
+    "name": "Classique",
+    "description": "Présentation des produits",
+    "version": 1,
+    "schema_version": 1,
+    "enabled": true,
+    "sections": ["title", "body", "images", "products", "pagination"],
+    "style": {
+        "width": "wide",
+        "spacing": "normal",
+        "alignment": "left",
+        "colour": "light",
+        "columns": 4
+    }
+}

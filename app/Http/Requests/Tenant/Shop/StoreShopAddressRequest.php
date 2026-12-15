@@ -49,7 +49,7 @@ class StoreShopAddressRequest extends FormRequest
 
         return [
             'expected_state' => [$editing ? 'required' : 'prohibited', 'string', 'regex:/^[0-9a-f]{64}$/D'],
-            'label' => ['required', 'string', 'max:255'],
+            'label' => ['sometimes', 'required', 'string', 'max:255'],
             'address' => ['required', 'string', 'max:8000'],
             'province_uuid' => ['required', 'uuid'],
             'municipality_uuid' => ['required', 'uuid'],

@@ -1,32 +1,26 @@
 {
-  "id": "contrast",
-  "family": "category",
-  "name": "Contraste",
-  "description": "Style sombre, moderne et affirmé.",
-  "version": 1,
-  "schema_version": 1,
-  "enabled": true,
-  "thumbnail": true,
-  "sections": [
-    "title",
-    "body",
-    "images",
-    "products",
-    "pagination"
-  ],
-  "style": {
-    "width": "wide",
-    "spacing": "normal",
-    "alignment": "left",
-    "colour": "dark",
-    "font": "sans",
-    "columns": 4,
-    "columns_mobile": 2,
-    "columns_tablet": 3,
-    "image_ratio": "square",
-    "card": "bordered",
-    "radius": "medium",
-    "price_style": "emphasized",
-    "pagination_alignment": "right"
-  }
+    "id": "contrast",
+    "family": "category",
+    "name": "Contraste",
+    "description": "Style sombre, moderne et affirmé.",
+    "version": 1,
+    "schema_version": 1,
+    "enabled": true,
+    "thumbnail": true,
+    "sections": ["title", "body", "images", "products", "pagination"],
+    "style": {
+        "width": "wide",
+        "spacing": "normal",
+        "alignment": "left",
+        "colour": "dark",
+        "font": "sans",
+        "columns": 4,
+        "columns_mobile": 2,
+        "columns_tablet": 3,
+        "image_ratio": "square",
+        "card": "bordered",
+        "radius": "medium",
+        "price_style": "emphasized",
+        "pagination_alignment": "right"
+    }
 }

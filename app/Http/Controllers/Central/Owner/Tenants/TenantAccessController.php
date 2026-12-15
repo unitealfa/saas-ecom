@@ -25,9 +25,10 @@ class TenantAccessController extends Controller
         $domain = $tenant->domains()->where('is_primary', true)->firstOrFail();
         abort_unless($domain->isReadyAsPrimary(), 403);
         $nonce = $request->query('nonce');
+        $destination = $request->query('destination') === 'profile' ? 'profile' : 'dashboard';
         if ($nonce === null) {
             $path = URL::temporarySignedRoute('tenant.owner-login.start', now()->addMinute(), [
-                'tenant_uuid' => $tenant->uuid,
+                'tenant_uuid' => $tenant->uuid, 'destination' => $destination,
             ], absolute: false);
 
             return redirect()->away(rtrim($domain->publicUrl(), '/').$path)
@@ -36,7 +37,7 @@ class TenantAccessController extends Controller
         $request->validate(['nonce' => ['required', 'string', 'regex:/^[a-f0-9]{64}$/D']]);
         $path = URL::temporarySignedRoute('tenant.owner-login', now()->addMinute(), [
             'nonce' => $nonce, 'owner' => $actor->uuid, 'tenant_uuid' => $tenant->uuid,
-            'email_hash' => hash('sha256', $actor->email),
+            'email_hash' => hash('sha256', $actor->email), 'destination' => $destination,
         ], absolute: false);
 
         return redirect()->away(rtrim($domain->publicUrl(), '/').$path)

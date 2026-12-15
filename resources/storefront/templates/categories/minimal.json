@@ -1,32 +1,26 @@
 {
-  "id": "minimal",
-  "family": "category",
-  "name": "Minimal",
-  "description": "Design clair, compact et épuré.",
-  "version": 1,
-  "schema_version": 1,
-  "enabled": true,
-  "thumbnail": true,
-  "sections": [
-    "title",
-    "body",
-    "images",
-    "products",
-    "pagination"
-  ],
-  "style": {
-    "width": "narrow",
-    "spacing": "compact",
-    "alignment": "left",
-    "colour": "light",
-    "font": "sans",
-    "columns": 3,
-    "columns_mobile": 2,
-    "columns_tablet": 2,
-    "image_ratio": "square",
-    "card": "plain",
-    "radius": "medium",
-    "price_style": "normal",
-    "pagination_alignment": "center"
-  }
+    "id": "minimal",
+    "family": "category",
+    "name": "Minimal",
+    "description": "Design clair, compact et épuré.",
+    "version": 1,
+    "schema_version": 1,
+    "enabled": true,
+    "thumbnail": true,
+    "sections": ["title", "body", "images", "products", "pagination"],
+    "style": {
+        "width": "narrow",
+        "spacing": "compact",
+        "alignment": "left",
+        "colour": "light",
+        "font": "sans",
+        "columns": 3,
+        "columns_mobile": 2,
+        "columns_tablet": 2,
+        "image_ratio": "square",
+        "card": "plain",
+        "radius": "medium",
+        "price_style": "normal",
+        "pagination_alignment": "center"
+    }
 }

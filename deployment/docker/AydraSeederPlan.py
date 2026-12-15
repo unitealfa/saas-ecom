@@ -1,7 +1,7 @@
 """A7 conservative reviewed seeder planner. No database operations.
 F07: fixed hashes for known direct dependencies; indirect dependencies are not exhaustive.
 """
-import argparse, hashlib, json, re, sys
+import argparse, hashlib, json, os, re, sys
 from pathlib import Path
 from AydraSeederAudit import file_bytes, discover
 
@@ -60,15 +60,6 @@ SPECS = {'ActivityPermissionSeeder': {'dependencies': {'app/Models/Central/Permi
                                               'app/Services/Central/Roles/CentralRoleCatalog.php': 'ae6dbf8c441c3ea10f9904f22a1d4e6d3530208b0c3508b91d16e7630d60f985'},
                              'path': 'database/seeders/Central/FeaturePermissionSeeder.php',
                              'sha256': '0584bccb65e0ff81af86e006c938cb459568a8c5c80ae5ec740534e13d05ed23'},
- 'FreePlanSeeder': {'dependencies': {'app/Enums/Central/Features/PeriodEnum.php': '4f6fff8dc3b0c7f09dccaecddb88f86bec8031bc0f63d08b693147b070571cf3',
-                                     'app/Enums/Central/Features/QuotaScopeEnum.php': '46b0f6480515fbea173c6662f1b6df7800b3a9da7d20a13ee42ebd55c9f71e47',
-                                     'app/Enums/Central/Features/ValueTypeEnum.php': 'ba6f32a6760b8fb3739f57a130ab38bc9727272c94451d0c253f8f0870fb1cf9',
-                                     'app/Models/Central/Features/Feature.php': 'cd58a021b7e35998b78e30ba23ce85274ef2630d3cbb81e6daf2e541b951baac',
-                                     'app/Models/Central/Plans/Plan.php': 'c69a15de2f444ec4be7e9891f86cefed6e549da60b59b430a5ffd9c6731565f5',
-                                     'app/Models/Central/Plans/PlanFeature.php': '375930da43e5625edafe40918ee4f56ad7668fd1800713986ee1be0adfa1429a',
-                                     'app/Services/Central/Plans/FreePlanCatalog.php': '7f200decef9aaf6667d65305353ae2cbc886009dd1f564c149241ffdfc9bbb35'},
-                    'path': 'database/seeders/Central/FreePlanSeeder.php',
-                    'sha256': 'b77e42192ba546bfe94b6f6db76e903bd604880045db59adab37d37d62ac6984'},
  'GeographyPermissionSeeder': {'dependencies': {'app/Models/Central/Permissions/Permission.php': '94d0c10c2e2b4594110285042893d8c83e2cb4de25ec197647b0aea2d8f99b10',
                                                 'app/Services/Central/Roles/CentralRoleCatalog.php': 'ae6dbf8c441c3ea10f9904f22a1d4e6d3530208b0c3508b91d16e7630d60f985'},
                                'path': 'database/seeders/Central/GeographyPermissionSeeder.php',
@@ -133,6 +124,28 @@ def digest(x):
 def canonical(x):
     return json.dumps(x, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode('ascii')
 
+FREE_PLAN_SOURCES = {
+    'database/seeders/Central/FreePlanSeeder.php': '40557bff3bbcccbdf361858435e17510adb480cba6bee0a65ad64dea507070f4',
+    'app/Services/Central/Plans/FreePlanCatalog.php': '62f0fef6b81f8f28810dd386bfa30efd29df16c18b9651aae6eb7263aa8e8ec9',
+    'app/Models/Central/Features/Feature.php': 'cd58a021b7e35998b78e30ba23ce85274ef2630d3cbb81e6daf2e541b951baac',
+    'app/Models/Central/Plans/Plan.php': 'c69a15de2f444ec4be7e9891f86cefed6e549da60b59b430a5ffd9c6731565f5',
+    'app/Models/Central/Plans/PlanFeature.php': '375930da43e5625edafe40918ee4f56ad7668fd1800713986ee1be0adfa1429a',
+    'app/Services/Central/Plans/PublicPlanCatalog.php': 'c3016c574aad7ee0d7cfb60c74078def0822993e1d6432ba13f36cf7643b98f0',
+    'app/Concerns/HasPublicUuid.php': '72a6f5d64983cceb437fa3d89dadcf83a3e2faa1f5ef1ce3dbec81b6ddf31928',
+    'app/Models/Central/Audit/Activity.php': '1829a6599db0518da65bc1f0a6acfa609cdbedd3aadd8d7c5b4218a08856c820',
+    'app/Concerns/HasActivityMetadata.php': '87cdda4ddd71483f92a073e73068a1278652042aa399627282e06c8aecbf3ba2',
+    'app/Services/ReferenceCacheGeneration.php': '7e1b2c4bff77f149b3a062a7efa38950477bb983cc688595fea295ca30b88d2a',
+    'app/Enums/Central/Features/PeriodEnum.php': '4f6fff8dc3b0c7f09dccaecddb88f86bec8031bc0f63d08b693147b070571cf3',
+    'app/Enums/Central/Features/QuotaScopeEnum.php': '46b0f6480515fbea173c6662f1b6df7800b3a9da7d20a13ee42ebd55c9f71e47',
+    'app/Enums/Central/Features/ValueTypeEnum.php': 'ba6f32a6760b8fb3739f57a130ab38bc9727272c94451d0c253f8f0870fb1cf9',
+}
+
+def free_plan_qualification(repo):
+    for path, expected in FREE_PLAN_SOURCES.items():
+        require(digest(file_bytes(repo / path)) == expected, 'FreePlanUpgrade source changed: '+path)
+    return {'version':1,'kind':'free_plan_upgrade','sources':dict(FREE_PLAN_SOURCES),
+            'signature':digest(canonical({'kind':'free_plan_upgrade','sources':FREE_PLAN_SOURCES}))}
+
 def plan(repo):
     current=discover(repo/'database/seeders')
     selected=[]; blocked=[]
@@ -163,6 +176,106 @@ def read_record(path):
             out[k] = v
         return out
     return json.loads(file_bytes(path).decode('utf-8-sig'), object_pairs_hook=unique)
+
+
+def free_record(path):
+    from AydraSeederAudit import check_path
+    require(check_path(path).stat().st_nlink == 1, 'Free plan evidence has multiple links')
+    return read_record(path)
+
+
+def free_plan_evidence(folder, completed_path, server):
+    from AydraSeederAudit import check_path
+    from pathlib import PureWindowsPath
+    import datetime
+    folder = check_path(folder.absolute())
+    completed_path = completed_path.absolute()
+    require(completed_path.parent == folder, 'Free plan completion is outside DEV history')
+    done = free_record(completed_path)
+    result = done['result']; intent = done['intent']; run = result['run_id']
+    require(re.fullmatch('[0-9a-f]{32}', run) and completed_path.name == 'maintenance-'+run+'-completed.json', 'Invalid free plan identity')
+    prefix = folder / ('maintenance-'+run)
+    plan_path = Path(str(prefix)+'-plan.json'); plan = free_record(plan_path)
+    clone = free_record(Path(str(prefix)+'-clone.json')); started = free_record(Path(str(prefix)+'-started.json'))
+    require(done.get('version') == 1 and done.get('kind') == 'a6_live_completed' and started == intent, 'Invalid free plan completion')
+    require(intent.get('kind') == 'a6_live_intent' and intent.get('mode') == 'dev' and intent.get('run_id') == run
+            and intent.get('server_uuid') == server and plan['snapshot']['server_uuid'] == server, 'Free plan server mismatch')
+    require(plan.get('kind') == 'a6_maintenance_plan' and plan.get('version') == 1 and plan.get('run_id') == run
+            and plan.get('free_plan_upgrade') is True and not plan.get('seed_additive') and not plan.get('seed_country')
+            and plan['snapshot'].get('kind') == 'dev_data_state_snapshot'
+            and plan['snapshot'].get('application_proof') is False and plan['snapshot'].get('execution_authorized') is False
+            and not plan['snapshot']['databases']['aydra']['pending'], 'Mixed or invalid free plan')
+    sources = plan.get('free_plan_sources')
+    require(isinstance(sources, dict) and 'database/seeders/Central/FreePlanSeeder.php' in sources
+            and all(isinstance(p, str) and re.fullmatch(r'(?:app|database)/[A-Za-z0-9_./-]+\.php', p)
+            and '..' not in Path(p).parts and isinstance(h, str) and re.fullmatch('[0-9a-f]{64}', h) for p, h in sources.items()), 'Invalid free plan sources')
+    ph = digest(file_bytes(plan_path))
+    require(intent['plan_sha256'].lower() == ph and clone['plan_sha256'].lower() == ph, 'Free plan evidence hash mismatch')
+    require(clone.get('kind') == 'a6_clone_result' and clone.get('version') == 1
+            and clone['candidate_image'] == intent['candidate_image'] and clone['runner_sha256'] == intent['runner_sha256']
+            and re.fullmatch('sha256:[0-9a-f]{64}', intent['candidate_image'])
+            and re.fullmatch('[0-9a-f]{64}', intent['runner_sha256'])
+            and digest(file_bytes(Path(str(prefix)+'-runner.php'))) == intent['runner_sha256'], 'Invalid free plan clone evidence')
+    for record, target, repeat in [(clone['result'],'clone',True),(result,'dev',False)]:
+        upgrade = record['free_plan_upgrade']
+        require(record.get('version') == 1 and record.get('kind') == 'a6_maintenance_result' and record.get('status') == 'verified'
+                and record.get('target') == target and record.get('run_id') == run and record.get('server_uuid') == server
+                and record.get('central_applied') == [] and not record.get('seed_additive') and record.get('seed_country') is None
+                and upgrade.get('sources') == sources and type(upgrade.get('created')) is int and upgrade['created'] == 1
+                and type(upgrade.get('features')) is int and upgrade['features'] > 0 and upgrade.get('repeated') is repeat,
+                'Invalid free plan execution evidence')
+    require(clone['result']['free_plan_upgrade']['features'] == result['free_plan_upgrade']['features'], 'Free plan clone and live differ')
+    require(done.get('free_plan_final_checks') == {'default_plan':True,'migration_ledger':True,'backup_integrity':True}, 'Free plan final checks missing')
+    backup = Path(intent['backup']).absolute()
+    require(backup.parent == folder and re.fullmatch(r'backup-\d{8}-\d{6}-[0-9a-f]{8}', backup.name)
+            and plan['backup'] == backup.name, 'Invalid free plan backup identity')
+    manifest_path = check_path(backup / 'backup-manifest.json')
+    require(digest(file_bytes(manifest_path)).lower() == plan['backup_manifest_sha256'].lower(), 'Free plan backup manifest changed')
+    manifest = free_record(manifest_path)
+    require(manifest.get('schema') == 2 and manifest.get('mode') == 'dev' and manifest.get('files'), 'Invalid free plan backup manifest')
+    seen = set()
+    for item in manifest['files']:
+        rel = PureWindowsPath(item['path'])
+        require(not rel.is_absolute() and not rel.drive and all(part not in ('', '.', '..') for part in rel.parts), 'Invalid backup entry')
+        name = str(rel).lower(); require(name not in seen, 'Duplicate backup entry'); seen.add(name)
+        path = check_path(backup.joinpath(*rel.parts))
+        require(path.is_file() and path.stat().st_nlink == 1 and path.stat().st_size == item['bytes'] and re.fullmatch('[0-9a-fA-F]{64}', item['sha256']), 'Invalid backup file')
+        h = hashlib.sha256()
+        with path.open('rb') as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b''): h.update(chunk)
+        require(h.hexdigest() == item['sha256'].lower(), 'Backup file integrity mismatch')
+    recorded = datetime.datetime.fromisoformat(done['recorded_at'].replace('Z','+00:00'))
+    require(recorded.tzinfo is not None, 'Free plan receipt timestamp missing timezone')
+    return {'version':1,'kind':'free_plan_upgrade_receipt','run_id':run,'server_uuid':server,
+            'signature':digest(canonical({'kind':'free_plan_upgrade','sources':sources})),
+            'sources':sources,'backup':backup.name,'backup_manifest_sha256':plan['backup_manifest_sha256'].lower(),
+            'plan_sha256':ph,'clone':clone['result']['free_plan_upgrade'],'live':result['free_plan_upgrade'],
+            'final_checks':done['free_plan_final_checks'],'recorded_at':done['recorded_at'],'status':'verified'}
+
+
+def scan_free_plan_receipts(folder, server, qualification):
+    from AydraSeederAudit import check_path
+    folder = check_path(folder.absolute())
+    require(re.fullmatch('[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', server), 'Invalid free plan server UUID')
+    found = []
+    for started in sorted(folder.glob('maintenance-*-started.json')):
+        match = re.fullmatch(r'maintenance-([0-9a-f]{32})-started\.json', started.name)
+        require(match is not None, 'Invalid maintenance history filename')
+        run = match.group(1); plan = read_record(folder / ('maintenance-'+run+'-plan.json'))
+        if plan.get('free_plan_upgrade') is not True: continue
+        completed = folder / ('maintenance-'+run+'-completed.json')
+        receipt = folder / ('free-plan-'+run+'.json')
+        require(completed.exists() and receipt.exists(), 'Incomplete free plan operation; recovery required')
+        evidence = free_plan_evidence(folder, completed, server)
+        require(free_record(receipt) == evidence, 'Free plan receipt mismatch')
+        found.append(evidence)
+    for receipt in folder.glob('free-plan-*.json'):
+        require(any(receipt.name == 'free-plan-'+item['run_id']+'.json' for item in found), 'Orphan free plan receipt')
+    found.sort(key=lambda item: (item['recorded_at'], item['run_id']))
+    latest = found[-1] if found else None
+    return {'version':1,'kind':'free_plan_history','server_uuid':server,'signature':qualification['signature'],
+            'status':'never_executed' if latest is None else ('matching' if latest['signature'] == qualification['signature'] else 'sources_changed'),
+            'last_run_id':latest['run_id'] if latest else None}
 
 
 def validate_receipt(folder, completed_path, server):
@@ -229,9 +342,26 @@ def pending_plan(current, folder, server):
 
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('--repo',required=True,type=Path);p.add_argument('--history-dir',type=Path);p.add_argument('--server');p.add_argument('--verify-receipt',type=Path);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--repo',required=True,type=Path);p.add_argument('--history-dir',type=Path);p.add_argument('--server');p.add_argument('--verify-receipt',type=Path);p.add_argument('--free-plan-qualification',action='store_true');p.add_argument('--record-free-receipt',type=Path);p.add_argument('--scan-free-receipts',action='store_true');a=p.parse_args()
     try:
         require(bool(a.history_dir)==bool(a.server),'History directory and server must be paired')
+        require(sum(bool(x) for x in (a.verify_receipt,a.free_plan_qualification,a.record_free_receipt,a.scan_free_receipts)) <= 1, 'Choose one planner operation')
+        if a.free_plan_qualification:
+            print(json.dumps(free_plan_qualification(a.repo.resolve(strict=True)),ensure_ascii=True,separators=(',',':'))); sys.exit(0)
+        if a.record_free_receipt or a.scan_free_receipts:
+            require(a.history_dir is not None and re.fullmatch('[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}',a.server), 'Free plan history and server required')
+            folder = a.history_dir.absolute(); qualification = free_plan_qualification(a.repo.resolve(strict=True))
+            if a.record_free_receipt:
+                evidence = free_plan_evidence(folder,a.record_free_receipt,a.server)
+                require(evidence['sources'] == qualification['sources'], 'Free plan sources differ from qualified sources')
+                target = folder / ('free-plan-'+evidence['run_id']+'.json')
+                if target.exists(): require(free_record(target) == evidence, 'Existing free plan receipt differs')
+                else:
+                    with target.open('x',encoding='utf-8',newline='\n') as stream:
+                        json.dump(evidence,stream,ensure_ascii=True,sort_keys=True,separators=(',',':')); stream.write('\n'); stream.flush(); os.fsync(stream.fileno())
+                require(free_record(target) == evidence, 'Free plan receipt verification failed')
+                print('[PASS] FREE_PLAN_RECEIPT_VERIFIED'); sys.exit(0)
+            print(json.dumps(scan_free_plan_receipts(folder,a.server,qualification),ensure_ascii=True,separators=(',',':'))); sys.exit(0)
         if a.verify_receipt:
             require(a.history_dir is not None and a.verify_receipt.absolute().parent==a.history_dir.absolute(),'Receipt must belong to DEV history directory')
             require(validate_receipt(a.history_dir.absolute(),a.verify_receipt.absolute(),a.server) is not None,'No observed additive receipt')

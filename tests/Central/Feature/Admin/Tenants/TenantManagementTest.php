@@ -128,6 +128,9 @@ test('tenant readers search shops owners and domains without access to mutation 
 
 test('a delegated creator reserves an idempotent shop under the free quota without user management rights', function (): void {
     $this->seed(FreePlanSeeder::class);
+    app(\App\Services\Central\Plans\FreePlanCatalog::class)->current()->features()
+        ->whereHas('feature', fn ($query) => $query->where('code', \App\Models\Central\Features\Feature::SHOPS_CODE))
+        ->firstOrFail()->update(['limit' => 2]);
     module05Admin();
     $actor = module05Actor('saas.tenants.create');
     $owner = User::factory()->create();
