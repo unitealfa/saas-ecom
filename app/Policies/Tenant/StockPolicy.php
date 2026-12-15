@@ -10,7 +10,7 @@ final class StockPolicy
 {
     public function viewAny(User $actor): bool
     {
-        return $this->owner($actor) || TenantAccess::allows($actor, 'shop.stock.view') || TenantAccess::allows($actor, 'shop.stock.record') || TenantAccess::allows($actor, 'shop.stock.adjust');
+        return $this->owner($actor) || TenantAccess::allows($actor, 'shop.stock.view') || TenantAccess::allows($actor, 'shop.stock.record') || TenantAccess::allows($actor, 'shop.stock.adjust') || TenantAccess::allows($actor, 'shop.stock.transform');
     }
 
     public function record(User $actor): bool
@@ -21,6 +21,11 @@ final class StockPolicy
     public function adjust(User $actor): bool
     {
         return $this->owner($actor) || TenantAccess::allows($actor, 'shop.stock.adjust');
+    }
+
+    public function transform(User $actor): bool
+    {
+        return $this->owner($actor) || TenantAccess::allows($actor, 'shop.stock.transform');
     }
 
     private function owner(User $actor): bool

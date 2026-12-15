@@ -4,8 +4,10 @@ namespace App\Http\Controllers\Tenant\Admin\Stock;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\Stock\StoreStockMovementRequest;
+use App\Http\Requests\Tenant\Stock\TransformStockRequest;
 use App\Models\Tenant\Products\ProductVariant;
 use App\Services\Tenant\Stock\StockManager;
+use App\Services\Tenant\Stock\StockTransformation;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -38,10 +40,14 @@ final class StockController extends Controller
         $hasHistory = (clone $query)->exists();
         $movements = $query->orderByDesc('variant_sequence')->paginate(20);
         $totals = $stock->reconciliation($variant);
+        $destinations = Gate::forUser($request->user('tenant'))->allows('transform', ProductVariant::class)
+            ? ProductVariant::with('product')->whereHas('product')->where('id', '!=', $variant->id)->orderBy('label')->get()
+            : collect();
 
         return view('tenant.pages.admin.stock.show', ['variant' => $variant, 'movements' => $movements,
             'consistent' => $stock->consistent($variant, $totals), 'totals' => $totals, 'expectedState' => $stock->state($variant),
-            'hasHistory' => $hasHistory, 'operationUuid' => (string) Str::uuid(), 'adjustmentUuid' => (string) Str::uuid()]);
+            'hasHistory' => $hasHistory, 'operationUuid' => (string) Str::uuid(), 'adjustmentUuid' => (string) Str::uuid(),
+            'transformationUuid' => (string) Str::uuid(), 'destinations' => $destinations, 'stock' => $stock]);
     }
 
     public function store(StoreStockMovementRequest $request, string $variant, StockManager $stock): RedirectResponse
@@ -49,5 +55,12 @@ final class StockController extends Controller
         $stock->record($request->user('tenant'), $variant, $request->validated());
 
         return to_route('tenant.admin.stock.show', $variant)->with('status', 'Mouvement de stock enregistré.');
+    }
+
+    public function transform(TransformStockRequest $request, string $variant, StockTransformation $transformation): RedirectResponse
+    {
+        $transformation->run($request->user('tenant'), $variant, $request->validated());
+
+        return to_route('tenant.admin.stock.show', $variant)->with('status', 'Transformation de stock enregistrée.');
     }
 }

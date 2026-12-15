@@ -76,6 +76,7 @@ Route::middleware([
             Route::get('/', 'index')->name('index');
             Route::get('{variant}', 'show')->whereUuid('variant')->name('show');
             Route::post('{variant}/movements', 'store')->whereUuid('variant')->name('store');
+            Route::post('{variant}/transformations', 'transform')->whereUuid('variant')->name('transform');
         });
         Route::get('admin/products/{product}/reviews', [ProductReviewModerationController::class, 'index'])->whereUuid('product')->name('admin.products.reviews');
         Route::patch('admin/products/{product}/reviews/{review}', [ProductReviewModerationController::class, 'update'])->whereUuid(['product', 'review'])->name('admin.products.reviews.update');
