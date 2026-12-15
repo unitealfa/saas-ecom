@@ -15,6 +15,7 @@ use App\Services\Tenant\Authorization\TenantPermissionCatalog;
 use App\Services\Tenant\Storefront\AppearanceMediaService;
 use App\Services\Tenant\Storefront\AppearancePublicationService;
 use App\Services\Tenant\Storefront\AppearanceService;
+use App\Services\Tenant\Storefront\TemplateRegistry;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\UploadedFile;
@@ -222,7 +223,7 @@ test('each template family applies only its published field and category inherit
                 expect(Appearance::where('state', AppearanceState::PUBLISHED->value)->sole()->{$field})->toBe($templateId)
                     ->and($configuration[$family])->toBe($templateId)
                     ->and($configuration['page'])->toBe('minimal');
-                $template = app(\App\Services\Tenant\Storefront\TemplateRegistry::class)->forDisplay($family, $configuration[$family]);
+                $template = app(TemplateRegistry::class)->forDisplay($family, $configuration[$family]);
                 $data = ['profile' => ['shop_name' => 'Boutique test'], 'categories' => []];
                 expect(view('storefront.templates.render', compact('template', 'data'))->render())
                     ->toContain('<'.$family.'>', 'Boutique test');

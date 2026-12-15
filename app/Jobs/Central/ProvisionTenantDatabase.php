@@ -6,13 +6,13 @@ use App\Enums\Central\Deployments\ErrorCodeEnum;
 use App\Enums\Central\Deployments\OperationEnum;
 use App\Enums\Central\Deployments\StatusEnum;
 use App\Enums\Central\Tenants\StatusEnum as TenantStatus;
-use App\Models\Central\Deployments\TenantSchemaDeployment;
 use App\Models\Central\Audit\Activity;
+use App\Models\Central\Deployments\TenantSchemaDeployment;
 use App\Models\Central\Tenants\Tenant;
+use App\Services\Central\Tenants\DemoDeliveryIsolation;
 use App\Services\Central\Tenants\TenantDeploymentService;
 use App\Services\Central\Tenants\TenantProvisioner;
 use App\Services\Central\Tenants\TenantStatusService;
-use App\Services\Central\Tenants\DemoDeliveryIsolation;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Connection;
 use Illuminate\Foundation\Queue\Queueable;
@@ -73,6 +73,7 @@ class ProvisionTenantDatabase implements ShouldQueue
 
         if ($demo) {
             DemoDeliveryIsolation::run(fn () => $this->handleDeployment($provisioner, $statuses, $deployments));
+
             return;
         }
         $this->handleDeployment($provisioner, $statuses, $deployments);

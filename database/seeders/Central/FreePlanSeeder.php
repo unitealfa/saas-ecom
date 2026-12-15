@@ -51,7 +51,7 @@ class FreePlanSeeder extends Seeder
 
             $plans = Plan::withTrashed()->orderBy('id')->lockForUpdate()->get();
             $features = Feature::where('is_active', true)->orderBy('id')->lockForUpdate()->get();
-            $latest = $plans->where('code', 'free')->sortByDesc('version')->first();
+            $latestVersion = $plans->where('code', 'free')->max('version');
             $current = $plans->first(fn (Plan $item): bool => (bool) $item->is_default);
             if ($current !== null && $current->code === 'free' && $current->name === 'Gratuit complet'
                 && $current->is_active && ! $current->trashed()
@@ -66,7 +66,7 @@ class FreePlanSeeder extends Seeder
 
             $plan = Plan::create([
                 'code' => 'free',
-                'version' => ($latest?->version ?? 0) + 1,
+                'version' => ($latestVersion ?? 0) + 1,
                 'name' => 'Gratuit complet',
                 'description' => 'Toutes les fonctionnalités commerciales actives.',
                 'monthly_price' => '0.00',

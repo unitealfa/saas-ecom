@@ -68,11 +68,16 @@ function Invoke-AydraStorefrontDemo($Profile,[string]$Root,[string]$Repo,$Profil
     Assert-AydraNoDevWatcher $Root
     Assert-AydraNoInterruptedSync $Root
     Assert-AydraNoMaintenanceIncident $Root
+    # AYDRA AUTO-DEMO CREDENTIALS v1
     $configPath = Join-Path $Root 'storefront-demo.json'
-    if (-not (Test-Path -LiteralPath $configPath)) { Write-Warning 'DEMO skipped: local credentials not configured. Install the DEV demo automation pack.'; return }
-    $credentialFile = Get-AydraPrivateFile $configPath
-    $credentials = [IO.File]::ReadAllText($credentialFile.Path)
-    if ($credentials.Length -gt 4096) { throw 'Invalid private demo configuration.' }
+    $createDemoConfig = -not (Test-Path -LiteralPath $configPath)
+    $generatedPassword = $null
+    $generatedEmail = $null
+    if (-not $createDemoConfig) {
+        $credentialFile = Get-AydraPrivateFile $configPath
+        $credentials = [IO.File]::ReadAllText($credentialFile.Path)
+        if ($credentials.Length -gt 4096) { throw 'Invalid private demo configuration.' }
+    }
     $initial = Get-AydraStartupInputs $Repo $Root
     $sourcePath = Join-Path $Repo 'database/seeders/Central/LocalStorefrontDemoSeeder.php'
     $expected = (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -81,6 +86,21 @@ function Invoke-AydraStorefrontDemo($Profile,[string]$Root,[string]$Repo,$Profil
         if ($proof -cnotmatch ('^'+$expected+'\s+/app/database/seeders/Central/LocalStorefrontDemoSeeder\.php$')) { throw 'DEV demo seeder does not match reviewed source.' }
     }
     Assert-DemoContainerSource
+    if ($createDemoConfig) {
+        # Unique fictional identity, local-only password; no real SMTP address.
+        # No secrets are passed in command-line arguments or written to the repo.
+        $generatedEmail = 'demo-' + [guid]::NewGuid().ToString('N') + '@aydra.example.test'
+        $randomBytes = New-Object byte[] 24
+        $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+        try { $rng.GetBytes($randomBytes) } finally { $rng.Dispose() }
+        $generatedPassword = 'Aydra!9a' + [Convert]::ToBase64String($randomBytes).Replace('+','-').Replace('/','_').TrimEnd('=')
+        [Array]::Clear($randomBytes,0,$randomBytes.Length)
+        $hashCode = 'echo password_hash(stream_get_contents(STDIN), PASSWORD_BCRYPT, ["cost" => 12]);'
+        $passwordHash = (Invoke-AydraCompose -Profile $Profile -Arguments @('exec','-T','provisioning','php','-r',$hashCode) -InputText $generatedPassword -Timeout 60).Trim()
+        if ($passwordHash -cnotmatch '^\$2y\$12\$[./A-Za-z0-9]{53}$') { throw 'Invalid generated demo password hash.' }
+        $credentials = [ordered]@{email=$generatedEmail;password_hash=$passwordHash} | ConvertTo-Json -Compress
+        $passwordHash = $null
+    }
     $command = @('provisioning','/usr/local/bin/aydra-with-secrets','php','artisan','db:seed','--class=Database\Seeders\Central\LocalStorefrontDemoSeeder','--no-interaction')
     $demoEnv = @('-e','MAIL_MAILER=array','-e','AYDRA_GMAIL_SMTP=0','-e','MAIL_URL=')
     $probe = Invoke-AydraCompose -Profile $Profile -Arguments (@('exec','-T') + $demoEnv + @('-e','AYDRA_DEMO_MODE=probe') + $command) -InputText $credentials -Timeout 120
@@ -101,6 +121,18 @@ function Invoke-AydraStorefrontDemo($Profile,[string]$Root,[string]$Repo,$Profil
     }
     Assert-DemoContainerSource
     if ((Get-AydraStartupInputs $Repo $Root) -cne $initial) { throw 'Sources changed before demo execution.' }
+    if ($createDemoConfig) {
+        # Persist only after the read-only probe accepts this identity and all
+        # existing A9 source checks pass. Never replace existing credentials.
+        Write-AydraText $configPath $credentials -New
+        $credentialFile = Get-AydraPrivateFile $configPath
+        if ([IO.File]::ReadAllText($credentialFile.Path) -cne $credentials) { throw 'Demo configuration verification failed.' }
+        Write-Host 'DEV demo credentials created locally. Save them in your password manager.' -ForegroundColor Green
+        Write-Host ('Demo email    : ' + $generatedEmail)
+        Write-Host ('Demo password : ' + $generatedPassword)
+        Write-Host 'Password shown only now. Do not share this console output.' -ForegroundColor Yellow
+        $generatedPassword = $null
+    }
     Write-Host 'Initializing DEV demonstration shops (normal tenant provisioning; no real email).' -ForegroundColor Cyan
     # No secret on command line or Git. Private local configuration is sent on stdin.
     $result = Invoke-AydraCompose -Profile $Profile -Arguments (@('exec','-T') + $demoEnv + @('-e','AYDRA_DEMO_MODE=auto') + $command) -InputText $credentials -Timeout 1800 -Interactive

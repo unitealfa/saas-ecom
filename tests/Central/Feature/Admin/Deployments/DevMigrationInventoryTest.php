@@ -1,12 +1,14 @@
 <?php
 
-use App\Services\Central\Deployments\DevMigrationInventory;
 use App\Models\Central\Deployments\TenantSchemaDeployment;
 use App\Models\Central\Tenants\Tenant;
+use App\Services\Central\Deployments\DevMigrationInventory;
+use App\Services\Central\Tenants\TenantSchemaVersions;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\MySqlConnection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Str;
 use Stancl\Tenancy\Events\TenantCreated;
 use Tests\TestCase;
 
@@ -34,7 +36,7 @@ test('DEV inventory reports actual isolated tenant migrations and never writes',
         ->and($prefix)->toMatch('/^aydra_test_[a-f0-9]{12}_boutique_$/');
     $shops = Tenant::factory()->count(3)->create();
     $shops[1]->delete();
-    $orphan = Tenant::factory()->make()->forceFill(['uuid' => (string) \Illuminate\Support\Str::uuid()]);
+    $orphan = Tenant::factory()->make()->forceFill(['uuid' => (string) Str::uuid()]);
     $created = [];
     try {
         foreach ([$shops[0], $shops[1], $orphan] as $shop) {
@@ -48,13 +50,13 @@ test('DEV inventory reports actual isolated tenant migrations and never writes',
         }
         $first = $shops[0]->database()->getName();
         $second = $shops[1]->database()->getName();
-        $files = app(\App\Services\Central\Tenants\TenantSchemaVersions::class)->files();
+        $files = app(TenantSchemaVersions::class)->files();
         $known = pathinfo($files[0], PATHINFO_FILENAME);
         $real->table($first.'.migrations')->insert([
             ['migration' => $known, 'batch' => 1],
             ['migration' => '2099_01_01_000000_unknown', 'batch' => 2],
         ]);
-        $real->table($second.'.shop')->where('singleton', 1)->update(['tenant_uuid' => (string) \Illuminate\Support\Str::uuid()]);
+        $real->table($second.'.shop')->where('singleton', 1)->update(['tenant_uuid' => (string) Str::uuid()]);
         $shops[0]->forceFill(['schema_version' => 'incorrect'])->save();
         TenantSchemaDeployment::factory()->create(['tenant_id' => $shops[0]->id, 'status' => 2]);
         $before = [$real->table('tenants')->orderBy('id')->get()->toArray(),

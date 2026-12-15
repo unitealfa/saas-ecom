@@ -8,8 +8,8 @@ use App\Enums\Central\Geography\GeoZoneTypeEnum;
 use App\Enums\Central\Subscriptions\StatusEnum as SubscriptionStatus;
 use App\Enums\Central\Tenants\StatusEnum as TenantStatus;
 use App\Enums\Central\Users\StatusEnum as UserStatus;
-use App\Enums\Tenant\Storefront\AppearanceState;
 use App\Enums\Tenant\Products\PublicationStatusEnum;
+use App\Enums\Tenant\Storefront\AppearanceState;
 use App\Enums\VerificationStatusEnum;
 use App\Models\Central\Countries\Country;
 use App\Models\Central\Domains\Domain;
@@ -29,8 +29,8 @@ use App\Models\Tenant\Users\User as TenantUser;
 use App\Services\Central\Authorization\CentralUserAccess;
 use App\Services\Central\Plans\FreePlanCatalog;
 use App\Services\Central\Subscriptions\DefaultSubscription;
-use App\Services\Central\Tenants\TenantCreator;
 use App\Services\Central\Tenants\DemoDeliveryIsolation;
+use App\Services\Central\Tenants\TenantCreator;
 use App\Services\Tenant\Auth\OwnerLoginService;
 use App\Services\Tenant\Authorization\TenantQuotaService;
 use App\Services\Tenant\Catalog\CategoryCreator;
@@ -50,18 +50,28 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use LogicException;
 
-/** Local DEV fixtures; dedicated launcher only, never A7 or DatabaseSeeder. */
+/**
+ * Local DEV fixtures; dedicated launcher only, never A7 or DatabaseSeeder.
+ *
+ * @phpstan-type DemoShop array{name: string, slug: string, key: string, province: string, commune: string, city: string, postal_code: string, lat: string, lon: string, phone: string, whatsapp: string, email: string, header: string, footer: string, home: string, category: string, description: string, about: string, categories: array<string, list<string>>, networks: array<string, string>}
+ * @phpstan-type DemoGeography array{province_uuid: string, municipality_uuid: string, postal_code: string}
+ */
 final class LocalStorefrontDemoSeeder extends Seeder
 {
     private const string OWNER_UUID = 'b8d2d152-f6c5-4b9b-88de-17677e295d2a';
+
     private const string RESTORABLE_EMAIL_HASH = 'c87a2174ede5d4bd85c5534e8299b1f3dc84c7f66a04550fd7ce4f7f80738572';
+
     private const string OWNER_RESTORED = 'local_storefront_demo_owner_restored';
+
     private const string DONE = 'local_storefront_demo_v1_completed';
+
     private const array QUOTAS = [
         Feature::SHOPS_CODE => 2, Feature::PRODUCTS_CODE => 30,
         Feature::TEAM_CUSTOM_ROLES_CODE => 3, Feature::TEAM_MEMBERS_CODE => 2,
         Feature::CART_LIFETIME_CODE => 30, Feature::DOMAINS_CODE => 2,
     ];
+
     private const array SHOPS = [
         [
             'name' => 'Atelier Atlas', 'slug' => 'demo-atlas',
@@ -134,6 +144,7 @@ final class LocalStorefrontDemoSeeder extends Seeder
             }
             if (! $this->command->confirm('Créer ou compléter uniquement les deux boutiques de démonstration locales ?')) {
                 $this->command->info('Annulé. Aucune donnée modifiée.');
+
                 return;
             }
             $email = Str::lower(trim((string) $this->command->ask('E-mail du propriétaire de démonstration')));
@@ -153,15 +164,18 @@ final class LocalStorefrontDemoSeeder extends Seeder
             $reserved = User::withTrashed()->where('uuid', self::OWNER_UUID)->first();
             if ($emailOwner !== null && $emailOwner->trashed()) {
                 $this->command->info($this->restorableOwner($emailOwner) ? '[INFO] DEMO_PENDING' : '[SKIP] DEMO_ACCOUNT_ARCHIVED');
+
                 return;
             }
             if ($reserved !== null && $reserved->email !== $email) {
                 $this->command->info('[SKIP] DEMO_ACCOUNT_CONFLICT');
+
                 return;
             }
             $owner = $emailOwner;
             if ($owner !== null && ! $this->eligibleOwner($owner)) {
                 $this->command->info('[SKIP] DEMO_ACCOUNT_CONFLICT');
+
                 return;
             }
             if ($owner !== null && $this->completed($owner) && ! $this->needsDefault($owner)) {
@@ -170,6 +184,7 @@ final class LocalStorefrontDemoSeeder extends Seeder
             } else {
                 $this->command->info('[INFO] DEMO_PENDING');
             }
+
             return;
         }
         $lock = 'aydra:demo:storefront:v1';
@@ -184,6 +199,7 @@ final class LocalStorefrontDemoSeeder extends Seeder
                 && $this->completed($existingOwner) && ! $this->needsDefault($existingOwner)) {
                 $this->assertReady($existingOwner);
                 $this->command->info('[PASS] DEMO_ALREADY_INITIALIZED');
+
                 return;
             }
             // Validate references before creating a user or a shop.
@@ -236,6 +252,7 @@ final class LocalStorefrontDemoSeeder extends Seeder
                     ])->save();
                     app(DefaultSubscription::class)->ensure($user, $root);
                     activity('central')->performedOn($user)->event('local_storefront_demo_created')->log('Compte fictif créé pour la démonstration DEV.');
+
                     return $user;
                 });
                 unset($passwordHash);
@@ -281,7 +298,9 @@ final class LocalStorefrontDemoSeeder extends Seeder
         } finally {
             tenancy()->end();
             foreach ($files as $path) {
-                if (is_file($path)) { unlink($path); }
+                if (is_file($path)) {
+                    unlink($path);
+                }
             }
             $central->selectOne('SELECT RELEASE_LOCK(?) AS released', [$lock]);
         }
@@ -318,11 +337,15 @@ final class LocalStorefrontDemoSeeder extends Seeder
                 }
                 foreach ($spec['categories'] as $name => $products) {
                     $category = Category::where('record_type', 1)->where('slug', 'demo-'.Str::slug($name))->where('is_active', true)->first();
-                    if ($category === null) { throw new LogicException('Catégorie de démonstration indisponible : '.$spec['slug']); }
+                    if ($category === null) {
+                        throw new LogicException('Catégorie de démonstration indisponible : '.$spec['slug']);
+                    }
                     foreach ($products as $productName) {
                         $product = Product::where('category_id', $category->id)->where('slug', 'demo-'.Str::slug($productName))
                             ->where('status', PublicationStatusEnum::PUBLISHED->value)->whereNull('quota_disabled_at')->first();
-                        if ($product === null) { throw new LogicException('Produit de démonstration indisponible : '.$spec['slug']); }
+                        if ($product === null) {
+                            throw new LogicException('Produit de démonstration indisponible : '.$spec['slug']);
+                        }
                         $image = Media::where('model_type', $product->getMorphClass())->where('model_id', $product->id)
                             ->where('collection_name', 'gallery')->where('is_primary', true)->first();
                         if ($image === null || $image->disk !== 'local' || ! Storage::disk('local')->exists($image->storage_key)) {
@@ -378,6 +401,7 @@ final class LocalStorefrontDemoSeeder extends Seeder
             $owner->forceFill(['status' => UserStatus::ACTIVE])->save();
             activity('central')->causedBy($root)->performedOn($owner)->event(self::OWNER_RESTORED)
                 ->log('Compte de démonstration DEV restauré sur autorisation explicite.');
+
             return $owner;
         }, 3);
     }
@@ -403,18 +427,19 @@ final class LocalStorefrontDemoSeeder extends Seeder
     private function assertShopReservations(?User $owner): void
     {
         foreach (self::SHOPS as $spec) {
-            $matches = Tenant::withTrashed()->where(fn ($query) => $query->where('slug', $spec['slug'])->orWhere('creation_key', $spec['key']))->get();
-            foreach ($matches as $existing) {
+            $matches = [];
+            foreach (Tenant::query()->withTrashed()->where(fn ($query) => $query->where('slug', $spec['slug'])->orWhere('creation_key', $spec['key']))->cursor() as $existing) {
+                $matches[] = $existing;
                 if ($owner === null || $existing->trashed() || $existing->user_id !== $owner->id
                     || $existing->slug !== $spec['slug'] || $existing->creation_key !== $spec['key']) {
                     throw new LogicException('Collision avec une boutique existante : '.$spec['slug']);
                 }
             }
             $domain = Domain::where('domain', $spec['slug'].'.'.config('tenancy.saas_base_domain'))->first();
-            if ($domain !== null && ($matches->count() !== 1 || $domain->tenant_id != $matches->first()->id)) {
+            if ($domain !== null && (count($matches) !== 1 || $domain->tenant_id != $matches[0]->id)) {
                 throw new LogicException('Domaine déjà occupé : '.$spec['slug']);
             }
-            if ($matches->isEmpty()) {
+            if ($matches === []) {
                 $candidate = new Tenant(['slug' => $spec['slug']]);
                 if ($candidate->database()->manager()->databaseExists($candidate->database()->getName())) {
                     throw new LogicException('Base orpheline existante. Aucune récupération implicite : '.$spec['slug']);
@@ -423,6 +448,7 @@ final class LocalStorefrontDemoSeeder extends Seeder
         }
     }
 
+    /** @param DemoShop $spec */
     private function waitForShop(Tenant $tenant, User $owner, array $spec): Tenant
     {
         for ($attempt = 0; $attempt < 180; $attempt++) {
@@ -437,6 +463,7 @@ final class LocalStorefrontDemoSeeder extends Seeder
                     || ! $tenant->database()->manager()->databaseExists($tenant->database()->getName())) {
                     throw new LogicException('Boutique de démonstration non prête : '.$spec['slug']);
                 }
+
                 return $tenant;
             }
             if ($tenant->status !== TenantStatus::PROVISIONING) {
@@ -447,15 +474,25 @@ final class LocalStorefrontDemoSeeder extends Seeder
         throw new LogicException('Provisionnement non terminé : relancer le même seeder après le succès dans Déploiements.');
     }
 
+    /**
+     * @param  DemoShop  $spec
+     * @return DemoGeography
+     */
     private function geography(int $countryId, array $spec): array
     {
         $province = GeographicArea::selectable()->where('country_id', $countryId)->where('type', GeoZoneTypeEnum::PROVINCE)->where('code', $spec['province'])->sole();
         $municipality = GeographicArea::selectable()->where('country_id', $countryId)->where('type', GeoZoneTypeEnum::MUNICIPALITY)
             ->where('parent_id', $province->id)->get()->filter(fn ($row): bool => Str::slug($row->name_fr) === $spec['commune'])->sole();
+
         return ['province_uuid' => $province->uuid, 'municipality_uuid' => $municipality->uuid,
             'postal_code' => $spec['postal_code']];
     }
 
+    /**
+     * @param  DemoShop  $spec
+     * @param  DemoGeography  $geo
+     * @param  array<string, string>  $files
+     */
     private function populate(User $owner, Tenant $tenant, array $spec, array $geo, array $files, int $index): void
     {
         $service = app(ShopProfileService::class);
@@ -465,6 +502,7 @@ final class LocalStorefrontDemoSeeder extends Seeder
         }
         if (Activity::forSubject($shop)->where('event', self::DONE)->exists()) {
             $this->command->info('Déjà initialisée, données conservées : '.$spec['slug']);
+
             return;
         }
         $actor = app(OwnerLoginService::class)->accept($owner->uuid, $tenant->uuid, hash('sha256', $owner->email));
@@ -473,7 +511,9 @@ final class LocalStorefrontDemoSeeder extends Seeder
         $needed = 0;
         foreach ($spec['categories'] as $names) {
             foreach ($names as $name) {
-                if (! Product::withTrashed()->where('slug', 'demo-'.Str::slug($name))->exists()) { $needed++; }
+                if (! Product::withTrashed()->where('slug', 'demo-'.Str::slug($name))->exists()) {
+                    $needed++;
+                }
             }
         }
         if ($limit !== null && $existingCount + $needed > $limit) {
@@ -488,6 +528,10 @@ final class LocalStorefrontDemoSeeder extends Seeder
         $this->command->info('Boutique initialisée : '.$spec['slug']);
     }
 
+    /**
+     * @param  DemoShop  $spec
+     * @param  array<string, string>  $files
+     */
     private function profile(ShopProfileService $service, TenantUser $actor, array $spec, array $files, int $index): void
     {
         $shop = $service->shop();
@@ -496,7 +540,10 @@ final class LocalStorefrontDemoSeeder extends Seeder
         $changed = false;
         foreach (['description' => $spec['description'], 'about' => $spec['about'], 'contact_email' => $spec['email'],
             'contact_phone' => $spec['phone'], 'contact_whatsapp' => $spec['whatsapp']] as $field => $value) {
-            if (blank($shop->{$field})) { $data[$field] = $value; $changed = true; }
+            if (blank($shop->{$field})) {
+                $data[$field] = $value;
+                $changed = true;
+            }
         }
         if (blank($shop->business_type) || $shop->business_type === 'OTHER') {
             $data['business_type'] = $index === 0 ? 'Mode et maison' : 'Électronique et informatique';
@@ -509,6 +556,10 @@ final class LocalStorefrontDemoSeeder extends Seeder
         }
     }
 
+    /**
+     * @param  DemoShop  $spec
+     * @param  DemoGeography  $geo
+     */
     private function addressAndSocial(TenantUser $actor, array $spec, array $geo): void
     {
         $label = 'Point de vente démo — '.$spec['city'];
@@ -536,6 +587,10 @@ final class LocalStorefrontDemoSeeder extends Seeder
         }
     }
 
+    /**
+     * @param  DemoShop  $spec
+     * @return list<Category>
+     */
     private function catalog(TenantUser $actor, array $spec, string $image): array
     {
         $categories = [];
@@ -557,10 +612,13 @@ final class LocalStorefrontDemoSeeder extends Seeder
                 $productSlug = 'demo-'.Str::slug($name);
                 $existing = Product::withTrashed()->where('slug', $productSlug)->first();
                 if ($existing !== null) {
-                    if ($existing->category_id != $category->id) { throw new LogicException('Produit de démonstration déplacé : '.$productSlug); }
+                    if ($existing->category_id != $category->id) {
+                        throw new LogicException('Produit de démonstration déplacé : '.$productSlug);
+                    }
                     if ($existing->trashed() || $existing->status !== PublicationStatusEnum::PUBLISHED || $existing->quota_disabled_at !== null) {
                         throw new LogicException('Produit de démonstration indisponible ; aucune modification automatique : '.$productSlug);
                     }
+
                     continue;
                 }
                 app(ProductCreator::class)->create($actor, [
@@ -574,14 +632,20 @@ final class LocalStorefrontDemoSeeder extends Seeder
                 ]);
             }
         }
+
         return $categories;
     }
 
+    /** @return array{Appearance, Appearance} */
     private function versions(): array
     {
         return [Appearance::where('state', AppearanceState::DRAFT->value)->sole(), Appearance::where('state', AppearanceState::PUBLISHED->value)->sole()];
     }
 
+    /**
+     * @param  DemoShop  $spec
+     * @param  list<Category>  $categories
+     */
     private function appearance(TenantUser $actor, array $spec, array $categories, string $banner): void
     {
         app(AppearanceService::class)->initialize();
@@ -613,6 +677,7 @@ final class LocalStorefrontDemoSeeder extends Seeder
         return new UploadedFile($path, $name, 'image/png', null, true);
     }
 
+    /** @return array<string, string> */
     private function images(): array
     {
         $encoded = [
@@ -621,22 +686,29 @@ final class LocalStorefrontDemoSeeder extends Seeder
             'logo0' => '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',
             'favicon0' => 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAC9UlEQVR42mM0DPNjGMqAiWGIg1EPjHpg1AOjHhj1wKgHRj0w6oFRDwxhwEJd40QFhbZPn8fEyIhLgX9+xuMXzwdvDHjbOeJxPQMDg4+d46BOQgTd52PnyIjXhwPpAW1lVSUZWfxqJEXFjDW1B6kHfO2diIol4pTR2wOsLCzuVrbEqHSxsOZk5xh0HrA1MuXn5SVGJRcHh5O55aDzANb08+Pnz4+fP2NT7Di4PCDIx29taIwpfvDsqT0nj2GKm2jrSYiIDiIPeNrYsTAzY4pvP3Jw+5GDWGxlZPS2cxhEHsBasHz6+uX4xfPnb1x7+fYttgrBabB4QEVWXkNBCVN878njv//8+f///67jhzFl5SWl9NQ0BoUHfB2wh+UOWOLZfuQQJfUGbT3AxMTkZWOPKf7m/fuz165A2Dfu3334/BmmGjdLGzZWtgH2gJW+obCAIKb4ruOH//3/j4iNo1gigZeb297EbIA9gCsZoCWbHdjKIqqkIoo8gCsIn7x8cfXubWSRh8+f3bh/F2sEiggKDpgHcCVirAlmx9HDOLKQw4B5AHf6wZJgdh479B8pVyDVIY4D4wE5HAX5rYf37z99gin+8u3b8zeuYa9GFJUHoE/si6MqVZNXPLdyI6kxiTWH0DAGGKnXmMHTlKKhB0y0danVnGRgYBDg5bMxNKGrB3yp2i2kxEByPMDJzuFMvS4VtENnbCrAy0cnD7hYWFGxUwstTJiZPazt6FQK4RpWaJ09be2enQS1u1pYdxaWYU1FK3ZsoXkMSIiImmjpYIr//ft378njxJhw+PyZ7z9/YIprKikry8jR3AO4htZOXb304fMnYkz48fPn4bNnqDVkRI4HsIrvxNbUwQV2Hseu2NvWgYmJiYYe0FfTkJOUwhT//efP/tMniDfn6PlzX79/xxQXERS00DOgoQdwldYnLp3//PUr8eb8+v3r4JmTWKX87J1JaxOMLrcZ9cCoB0Y9MOqBUQ+MemDUA6MeGPXAqAdGPTBUAQBMDtWNMhEHBQAAAABJRU5ErkJggg==',
             'logo1' => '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',
-            'favicon1' => 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAACCklEQVR42mPUc8tlGMqAiWGIg1EPjHpg1AOjHhj1wKgHRj0w6oFRDwxhwEKethMbezg52LBKLVyzr2/2Bjx6eXk4j6ztxBS/fONhTH7vwMdAhJ+tuIjAEE5C7GysGTGeQzsPBLibK8iIDWEPMDEx5ST4DO1SyMVGX1tNbgh7gJGRMS/Jd2jXAxaG6uaGakO7IstP8hvaHtBWk3OxMRgyHnj99uOT52/RBHMSvJmYmIaGB/78/Ttt0VY0QUVZcX838yGThLbtP3vz3lM0wYwYD3Y21qHhgf///0+evxlNUEJUMMzXZshk4sOnrp27chdNMCXCjZuLY8iUQhPnbkITEeDjTghxGjIeuHDt/sETV9AEY4IchQR4h0w9MGn+5n///yOLcHGyp0W5DxkP3HnwfNu+M2iCId7WUuJCQ6Ymnrpw6+8/f5FFWFmYs+O9h4wHnr18t2brUTRBLycTFQXJIdMWmrVs57fvP1HsY2TMS/QdMh549+Hz4nX70QSNdJSHjAcYGBgWrt774ePXodqcZmBg+Pr955wVu4awBxgYGFZuPvz81fsh7IFfv//MWLx9CHuAgYFh055T9x69GMIe+Pfv3+QFW4awBxgYGPYdvXT5xsMh7AEGBoYJGM3sIeaBM5duHztznbpmMo4utxn1wKgHRj0w6oFRD4x6YNQDox4Y9cCoB0Y9MFQBAB0gjD6PvvvQAAAAAElFTkSuQmCC'
+            'favicon1' => 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAACCklEQVR42mPUc8tlGMqAiWGIg1EPjHpg1AOjHhj1wKgHRj0w6oFRDwxhwEKethMbezg52LBKLVyzr2/2Bjx6eXk4j6ztxBS/fONhTH7vwMdAhJ+tuIjAEE5C7GysGTGeQzsPBLibK8iIDWEPMDEx5ST4DO1SyMVGX1tNbgh7gJGRMS/Jd2jXAxaG6uaGakO7IstP8hvaHtBWk3OxMRgyHnj99uOT52/RBHMSvJmYmIaGB/78/Ttt0VY0QUVZcX838yGThLbtP3vz3lM0wYwYD3Y21qHhgf///0+evxlNUEJUMMzXZshk4sOnrp27chdNMCXCjZuLY8iUQhPnbkITEeDjTghxGjIeuHDt/sETV9AEY4IchQR4h0w9MGn+5n///yOLcHGyp0W5DxkP3HnwfNu+M2iCId7WUuJCQ6Ymnrpw6+8/f5FFWFmYs+O9h4wHnr18t2brUTRBLycTFQXJIdMWmrVs57fvP1HsY2TMS/QdMh549+Hz4nX70QSNdJSHjAcYGBgWrt774ePXodqcZmBg+Pr955wVu4awBxgYGFZuPvz81fsh7IFfv//MWLx9CHuAgYFh055T9x69GMIe+Pfv3+QFW4awBxgYGPYdvXT5xsMh7AEGBoYJGM3sIeaBM5duHztznbpmMo4utxn1wKgHRj0w6oFRD4x6YNQDox4Y9cCoB0Y9MFQBAB0gjD6PvvvQAAAAAElFTkSuQmCC',
         ];
         $files = [];
         try {
             foreach ($encoded as $key => $base64) {
                 $path = tempnam(sys_get_temp_dir(), 'aydra-demo-');
-                if ($path === false) { throw new LogicException('Fichier temporaire indisponible.'); }
+                if ($path === false) {
+                    throw new LogicException('Fichier temporaire indisponible.');
+                }
                 $files[$key] = $path;
                 $data = base64_decode($base64, true);
                 if ($data === false || file_put_contents($path, $data) !== strlen($data) || getimagesize($path) === false) {
                     throw new LogicException('Visuel local invalide.');
                 }
             }
+
             return $files;
         } catch (\Throwable $exception) {
-            foreach ($files as $path) { if (is_file($path)) { unlink($path); } }
+            foreach ($files as $path) {
+                if (is_file($path)) {
+                    unlink($path);
+                }
+            }
             throw $exception;
         }
     }

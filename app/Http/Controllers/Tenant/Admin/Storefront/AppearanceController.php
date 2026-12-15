@@ -304,6 +304,7 @@ final class AppearanceController extends Controller
             'images.*' => ['required', 'uuid', 'distinct'], 'new_images' => ['sometimes', 'array'],
             'new_images.*' => ['required', 'file', 'max:5120']]);
         $uploads = $request->file('new_images', []);
+        abort_unless(is_array($uploads), 422);
         abort_if(! (bool) $data['images_present'] && ($uploads !== [] || isset($data['images'])), 422);
         $service->publishPage($this->tenantActor(), (int) $data['version'], (int) $data['published_version'], $data['category'] ?? null,
             $data['title'] ?? null, $data['body'] ?? null, (bool) $data['images_present'] ? ($data['images'] ?? []) : null,

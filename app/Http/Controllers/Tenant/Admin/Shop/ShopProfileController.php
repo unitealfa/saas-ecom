@@ -9,6 +9,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 
 class ShopProfileController extends Controller
 {
@@ -55,7 +56,7 @@ class ShopProfileController extends Controller
         ]);
         $name = trim($data['shop_name']);
         if ($name === '') {
-            throw \Illuminate\Validation\ValidationException::withMessages(['shop_name' => 'Le nom est obligatoire.']);
+            throw ValidationException::withMessages(['shop_name' => 'Le nom est obligatoire.']);
         }
         $this->profiles->rename($this->tenantActor(), $name, (int) $data['expected_profile_version']);
 

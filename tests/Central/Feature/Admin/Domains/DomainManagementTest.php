@@ -35,6 +35,7 @@ use Illuminate\Validation\ValidationException;
 use Stancl\Tenancy\Events\TenantCreated;
 use Stancl\Tenancy\Exceptions\TenantCouldNotBeIdentifiedOnDomainException;
 use Stancl\Tenancy\Resolvers\DomainTenantResolver;
+use Tests\TestCase;
 
 function domainAdmin(): User
 {
@@ -517,7 +518,7 @@ test('review preserves the no-self-redirect rule with a stale primary flag', fun
     } finally {
         tenancy()->end();
         if ($created) {
-            \Tests\TestCase::dropIsolatedMysqlDatabase($database->getName());
+            TestCase::dropIsolatedMysqlDatabase($database->getName());
         }
         DomainTenantResolver::$currentDomain = $previous;
     }
