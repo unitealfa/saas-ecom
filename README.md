@@ -102,7 +102,11 @@ STABLE est destiné à exécuter une version publiée depuis la branche dev. Le 
 | `.\aydra.ps1 stop dev` | Arrêter DEV |
 | `.\aydra.ps1 stop stable` | Arrêter STABLE |
 | `.\aydra.ps1 stop all` | Arrêter les deux environnements |
+| `.\aydra.ps1 uninstall dev` | Désinstaller les conteneurs et réseaux DEV après confirmation |
+| `.\aydra.ps1 uninstall stable` | Désinstaller les conteneurs et réseaux STABLE après confirmation |
 | `.\aydra.ps1 help` | Afficher l'aide |
+
+La désinstallation demande une confirmation explicite puis supprime les conteneurs, les volumes actifs (bases et fichiers) et la configuration privée du mode choisi. Les sauvegardes, les autres générations de volumes et les images partagées sont conservées. Fermez d'abord le synchroniseur DEV avec `Ctrl+C`. Pour réinstaller, utilisez `.\aydra.ps1 install dev` ou `.\aydra.ps1 install stable`.
 
 ### Travail en équipe
 

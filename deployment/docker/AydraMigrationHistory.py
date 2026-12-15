@@ -154,6 +154,8 @@ def compare(inventory, local, expected_server_uuid, history=None):
             issues.append('migration_table_missing_or_not_visible')
         item = {'database': db, 'tenant_uuid': tenant, 'migrations': {}, 'issues': issues,
                 'image_differences': []}
+        if scope == 'tenant':
+            item['archived'] = entry['archived']
         if (scope != 'tenant' or entry['exists']) and entry.get('applied') is not None:
             applied = names(entry['applied'])
             image = hashes(entry.get('current_sha256'))

@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Central\Features\Feature;
+use App\Models\Central\Plans\Plan;
 use App\Models\Central\Plans\PlanFeature;
 use App\Models\Central\Roles\Role;
 use App\Models\Central\Subscriptions\Subscription;
@@ -10,6 +11,42 @@ use App\Services\Central\Plans\FreePlanTeamQuotaService;
 use Database\Seeders\Central\AuthorizationSeeder;
 use Database\Seeders\Central\FreePlanSeeder;
 use Database\Seeders\Central\TenantTeamQuotaFeatureSeeder;
+
+test('complete free plan replaces the commercial offer without changing historical subscriptions', function (): void {
+    $old = Plan::factory()->create(['code' => 'free', 'name' => 'Gratuit', 'is_default' => true]);
+    $paid = Plan::factory()->create(['monthly_price' => '100.00', 'annual_price' => '1000.00']);
+    Feature::factory()->create(['is_active' => true]);
+    Feature::factory()->create(['is_active' => false]);
+    $freeSubscription = Subscription::factory()->create(['plan_id' => $old->id]);
+    $paidSubscription = Subscription::factory()->create(['plan_id' => $paid->id]);
+    $freeBefore = $freeSubscription->getRawOriginal();
+    $paidBefore = $paidSubscription->getRawOriginal();
+
+    $this->seed(FreePlanSeeder::class);
+
+    $current = app(FreePlanCatalog::class)->current();
+    $activeFeatures = Feature::query()->where('is_active', true)->pluck('id')->sort()->values()->all();
+    $grants = $current->features()->get();
+    expect($current->id)->not->toBe($old->id)
+        ->and($current->name)->toBe('Gratuit complet')
+        ->and($current->monthly_price)->toBe('0.00')
+        ->and($current->annual_price)->toBe('0.00')
+        ->and($current->is_active)->toBeTrue()
+        ->and($current->is_default)->toBeTrue()
+        ->and($old->fresh()->is_active)->toBeFalse()
+        ->and($old->fresh()->is_default)->toBeNull()
+        ->and($grants->pluck('feature_id')->sort()->values()->all())->toBe($activeFeatures)
+        ->and($grants->every(fn (PlanFeature $grant): bool => $grant->is_active && $grant->limit === null))->toBeTrue()
+        ->and($freeSubscription->fresh()->getRawOriginal())->toBe($freeBefore)
+        ->and($paidSubscription->fresh()->getRawOriginal())->toBe($paidBefore);
+
+    $plans = Plan::query()->count();
+    $grantCount = PlanFeature::query()->count();
+    $this->seed(FreePlanSeeder::class);
+    expect(Plan::query()->count())->toBe($plans)
+        ->and(PlanFeature::query()->count())->toBe($grantCount)
+        ->and(app(FreePlanCatalog::class)->current()->id)->toBe($current->id);
+});
 
 // Aucune exécution automatique. Ce projet utilise MySQL temporaire isolé pour les tests.
 

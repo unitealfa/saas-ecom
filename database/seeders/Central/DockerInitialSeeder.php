@@ -42,11 +42,11 @@ class DockerInitialSeeder extends Seeder
             GeographicAreaSeeder::class,
             SamexGeoMappingSeeder::class,
             SamexShippingRateSeeder::class,
-            FreePlanSeeder::class,
             TenantTeamQuotaFeatureSeeder::class,
             DomainQuotaFeatureSeeder::class,
             CartLifetimeFeatureSeeder::class,
             ProductQuotaFeatureSeeder::class,
+            FreePlanSeeder::class,
             AuthorizationSeeder::class,
         ]);
         DB::connection(config('tenancy.database.central_connection'))->transaction(function () use ($email, $password): void {

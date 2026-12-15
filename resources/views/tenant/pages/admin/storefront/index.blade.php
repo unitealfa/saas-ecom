@@ -178,7 +178,7 @@
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
                         @if (\App\Services\Tenant\Authorization\TenantAccess::allows($actor, 'shop.profile.view') && ($layoutFamily === 'footer' || \App\Services\Tenant\Authorization\TenantAccess::allows($actor, 'shop.branding.update')))
-                            <a class="inline-flex items-center gap-2 rounded-md border border-[#c6c6ce] px-4 py-2 text-sm font-medium hover:bg-[#e7eff1] dark:border-[#303030] dark:hover:bg-[#171717]" href="{{ route('tenant.admin.shop.profile', absolute: false) }}"><flux:icon.building-storefront class="size-4 shrink-0" />{{ $layoutFamily === 'header' ? 'Modifier le logo dans le profil' : 'Consulter le profil de la boutique' }}</a>
+                            <a class="inline-flex items-center gap-2 rounded-md border border-[#c6c6ce] px-4 py-2 text-sm font-medium hover:bg-[#e7eff1] dark:border-[#303030] dark:hover:bg-[#171717]" href="{{ route($layoutFamily === 'header' ? 'tenant.admin.storefront.identity' : 'tenant.admin.shop.profile', absolute: false) }}"><flux:icon.building-storefront class="size-4 shrink-0" />{{ $layoutFamily === 'header' ? 'Modifier le logo' : 'Consulter le profil de la boutique' }}</a>
                         @endif
                         @if ($canPreviewLayout)
                             <a href="{{ $layoutPreviewUrl }}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 rounded-md border border-[#c6c6ce] px-4 py-2 text-sm font-medium hover:bg-[#e7eff1] dark:border-[#303030] dark:hover:bg-[#171717]"><flux:icon.eye class="size-4 shrink-0" />Prévisualiser</a>

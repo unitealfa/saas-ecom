@@ -4,11 +4,16 @@ namespace App\Services\Tenant\Shop;
 
 use App\DTOs\Tenant\Shop\ShopSettings;
 use App\Enums\MediaVisibilityEnum;
+use App\Jobs\Central\SyncTenantProfile;
+use App\Models\Central\Audit\Activity;
+use App\Models\Central\Tenants\Tenant;
+use App\Models\Central\Users\User as CentralUser;
 use App\Models\Central\Features\Feature;
 use App\Models\Tenant\Media\Media;
 use App\Models\Tenant\Shop\Shop;
 use App\Models\Tenant\Users\User;
 use App\Services\Tenant\Authorization\TenantQuotaService;
+use App\Services\Tenant\Authorization\TenantAccess;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -41,15 +46,61 @@ class ShopProfileService
         return hash('sha256', json_encode($shop->only([...self::EDITABLE, 'logo_media_id', 'favicon_media_id']), JSON_THROW_ON_ERROR));
     }
 
+    public function rename(User $actor, string $name, int $expectedVersion): void
+    {
+        abort_unless(tenancy()->initialized, 403);
+
+        DB::connection('tenant')->transaction(function () use ($actor, $name, $expectedVersion): void {
+            $shop = Shop::query()->where('singleton', 1)->lockForUpdate()->firstOrFail();
+            $actor = User::whereKey($actor->getKey())->where('uuid', $actor->uuid)->lockForUpdate()->firstOrFail();
+            abort_unless($shop->tenant_uuid === tenant()->uuid && TenantAccess::isOwner($actor), 403);
+            Gate::forUser($actor)->authorize('update', $shop);
+
+            $version = DB::connection(config('tenancy.database.central_connection'))->transaction(function () use ($actor, $shop, $name, $expectedVersion): ?int {
+                $owner = CentralUser::where('uuid', $actor->central_user_uuid)->lockForUpdate()->firstOrFail();
+                $tenant = Tenant::where('uuid', $shop->tenant_uuid)->where('user_id', $owner->id)->lockForUpdate()->firstOrFail();
+                Gate::forUser($owner)->authorize('accessOwn', $tenant);
+                if ($tenant->profile_version !== $expectedVersion || $shop->central_profile_version !== $expectedVersion) {
+                    throw ValidationException::withMessages(['shop_name' => 'Le nom a changé. Rechargez la page après sa synchronisation.']);
+                }
+                if ($tenant->shop_name === $name) {
+                    return null;
+                }
+                if (config('queue.connections.central-provisioning.driver') !== 'database'
+                    || config('queue.connections.central-provisioning.connection') !== $tenant->getConnectionName()) {
+                    throw new \LogicException('Profile projections require the central database queue.');
+                }
+                $before = $tenant->only(['shop_name', 'profile_version']);
+                $tenant->shop_name = $name;
+                $tenant->profile_version++;
+                $tenant->save();
+                SyncTenantProfile::dispatch($tenant->id, $tenant->uuid)->beforeCommit();
+                Activity::create([
+                    'log_name' => 'default', 'description' => 'Nom de la boutique modifié par son propriétaire.',
+                    'subject_type' => $tenant->getMorphClass(), 'subject_id' => $tenant->getKey(),
+                    'causer_type' => $owner->getMorphClass(), 'causer_id' => $owner->getKey(),
+                    'event' => 'tenant_updated',
+                    'properties' => ['before' => $before, 'after' => $tenant->only(array_keys($before))],
+                ]);
+
+                return $tenant->profile_version;
+            }, 3);
+            if ($version !== null) {
+                $shop->forceFill(['shop_name' => $name, 'central_profile_version' => $version])->save();
+                $this->catalog->invalidateAfterCommit($shop);
+            }
+        }, 3);
+    }
+
     /** @param array<string, mixed> $data */
-    public function update(User $actor, array $data, ?UploadedFile $logo, ?UploadedFile $favicon): void
+    public function update(User $actor, array $data, ?UploadedFile $logo, ?UploadedFile $favicon, bool $brandingOnly = false): void
     {
         abort_unless(tenancy()->initialized, 403);
 
         $written = [];
         $committed = false;
         try {
-            DB::connection('tenant')->transaction(function () use ($actor, $data, $logo, $favicon, &$written, &$committed): void {
+            DB::connection('tenant')->transaction(function () use ($actor, $data, $logo, $favicon, $brandingOnly, &$written, &$committed): void {
                 foreach ($written as $path) {
                     Storage::disk('local')->delete($path);
                 }
@@ -62,17 +113,30 @@ class ShopProfileService
                 if (! hash_equals($this->token($shop), (string) $data['expected_state'])) {
                     throw ValidationException::withMessages(['expected_state' => 'Profil modifié entre-temps. Rechargez la page.']);
                 }
-                $settings = ShopSettings::fromArray(array_intersect_key($data, array_flip([
-                    'business_type', 'theme_code', 'colors', 'cart_lifetime_days',
-                ])))->toArray();
-                if ($settings['cart_lifetime_days'] !== $shop->cart_lifetime_days) {
-                    $limit = $this->quotas->limit(Feature::CART_LIFETIME_CODE);
-                    if ($limit !== null && $settings['cart_lifetime_days'] > $limit) {
-                        throw ValidationException::withMessages(['cart_lifetime_days' => "Votre offre autorise une durée maximale de {$limit} jour(s)."]);
+                if ($brandingOnly) {
+                    Gate::forUser($actor)->authorize('view', $shop);
+                    Gate::forUser($actor)->authorize('branding', $shop);
+                    if ($logo === null && $favicon === null) {
+                        throw ValidationException::withMessages(['logo' => 'Choisissez au moins une image à remplacer.']);
                     }
+                    // A branding submission must never overwrite profile fields.
+                    $values = [];
+                } else {
+                    $settingKeys = ['business_type', 'theme_code', 'colors', 'cart_lifetime_days'];
+                    $settings = ShopSettings::fromArray(array_replace(
+                        $shop->only($settingKeys),
+                        array_intersect_key($data, array_flip($settingKeys)),
+                    ))->toArray();
+                    if ($settings['cart_lifetime_days'] !== $shop->cart_lifetime_days) {
+                        $limit = $this->quotas->limit(Feature::CART_LIFETIME_CODE);
+                        if ($limit !== null && $settings['cart_lifetime_days'] > $limit) {
+                            throw ValidationException::withMessages(['cart_lifetime_days' => "Votre offre autorise une durée maximale de {$limit} jour(s)."]);
+                        }
+                    }
+                    $values = array_intersect_key($data, array_flip(self::EDITABLE));
+                    // Legacy theme/color inputs remain supported; absent values are not written.
+                    $values = array_replace($values, array_intersect_key($settings, $data));
                 }
-                $values = array_intersect_key($data, array_flip(self::EDITABLE));
-                $values = array_replace($values, $settings);
 
                 if ($logo !== null) {
                     Gate::forUser($actor)->authorize('branding', $shop);
@@ -91,9 +155,12 @@ class ShopProfileService
                 $this->catalog->invalidateAfterCommit($shop);
             }, 3);
         } catch (Throwable $exception) {
-            if (! $committed) {
-                foreach ($written as $path) {
-                    Storage::disk('local')->delete($path);
+            if (! $committed && $written !== []) {
+                try {
+                    $referenced = Media::withTrashed()->useWritePdo()->whereIn('storage_key', $written)->pluck('storage_key')->all();
+                    Storage::disk('local')->delete(array_values(array_diff($written, $referenced)));
+                } catch (Throwable) {
+                    // Preserve files when the database cannot confirm the transaction outcome.
                 }
             }
             throw $exception;

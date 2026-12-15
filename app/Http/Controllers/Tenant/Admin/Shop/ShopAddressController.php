@@ -58,6 +58,14 @@ class ShopAddressController extends Controller
         return redirect()->route('tenant.admin.shop.addresses.index')->with('status', 'Adresse enregistrée.');
     }
 
+    public function reorder(Request $request): RedirectResponse
+    {
+        $data = $request->validate(['items' => ['required', 'array', 'min:1'], 'items.*' => ['required', 'string', 'size:64']]);
+        $this->addresses->reorder($this->tenantActor(), $data['items']);
+
+        return redirect()->route('tenant.admin.shop.addresses.index')->with('status', 'Ordre des adresses enregistré.');
+    }
+
     public function update(StoreShopAddressRequest $request, string $address): RedirectResponse
     {
         $actor = $this->tenantActor();

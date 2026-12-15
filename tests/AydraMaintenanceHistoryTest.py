@@ -1,8 +1,10 @@
 import copy, hashlib, json, sys, tempfile, unittest
+from unittest.mock import patch
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'deployment/docker'))
 from AydraMaintenanceHistory import merge, check_prior, post_snapshot, commit
 from AydraDataSnapshot import snapshot
+import AydraMaintenanceHistory as history
 
 class MaintenanceHistoryTest(unittest.TestCase):
     def setUp(self):
@@ -38,6 +40,48 @@ class MaintenanceHistoryTest(unittest.TestCase):
         check_prior(self.plan,r); self.assertIn('001_old',self.do_merge(r)['databases']['aydra']['migrations'])
     def test_post_snapshot(self):
         s=post_snapshot(self.plan,self.entries);self.assertEqual(s['databases']['aydra']['pending'],[]);self.assertFalse(s['application_proof']);self.assertIn('002_new',s['databases']['aydra']['applied'])
+    def test_post_snapshot_accepts_recorded_free_plan_observation(self):
+        self.snap['free_plan_ready'] = False
+        s = post_snapshot(self.plan, self.entries)
+        self.assertEqual(s['databases']['aydra']['pending'], [])
+        self.assertNotIn('free_plan_ready', s)
+        self.assertFalse(s['application_proof'])
+
+    def test_post_snapshot_rejects_invalid_or_unknown_observations(self):
+        self.snap['free_plan_ready'] = 'false'
+        with self.assertRaises(ValueError):
+            post_snapshot(self.plan, self.entries)
+        self.snap['free_plan_ready'] = False
+        self.snap['unexpected'] = True
+        with self.assertRaises(ValueError):
+            post_snapshot(self.plan, self.entries)
+
+    def test_free_plan_recovery_snapshot_is_idempotent_and_rejects_tampering(self):
+        entries = [self.entries[0], self.entries[2]]
+        digest = hashlib.sha256(json.dumps(entries, separators=(',', ':')).encode('ascii')).hexdigest().upper()
+        self.snap = snapshot({'version': 1, 'mode': 'dev', 'server_uuid': self.server, 'data_fingerprint': digest,
+                              'databases': [{'database': 'aydra', 'tenant_uuid': None, 'schema_version': None, 'applied': ['001_old']}]}, entries)
+        self.snap['free_plan_ready'] = False
+        self.plan.update(snapshot=self.snap, free_plan_upgrade=True, seed_country=False, seed_additive=[])
+        self.done['recorded_at'] = '2026-12-14T21:29:20Z'
+        self.done['result']['central_applied'] = []
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            plan = root / 'plan.json'
+            plan.write_text(json.dumps(self.plan), encoding='utf8')
+            self.done['intent']['plan_sha256'] = hashlib.sha256(plan.read_bytes()).hexdigest()
+            done = root / 'completed.json'
+            done.write_text(json.dumps(self.done), encoding='utf8')
+            target = root / ('data-snapshot-20261214-212920-' + self.run + '.json')
+            argv = ['history', '--plan', str(plan), '--completed', str(done), '--registry', str(root / 'history.json'), '--repo', str(root), '--recovery-snapshot', str(target)]
+            with patch.object(sys, 'argv', argv), patch.object(history, 'fingerprint', return_value=entries):
+                history.main()
+                original = target.read_bytes()
+                history.main()
+                self.assertEqual(target.read_bytes(), original)
+                target.write_text('{}', encoding='utf8')
+                with self.assertRaises(ValueError):
+                    history.main()
     def test_post_source_changed(self):
         with self.assertRaises(ValueError):post_snapshot(self.plan,[*self.entries[:-1],(self.entries[-1][0],'4'*64)])
     def test_atomic_commit_and_refuse_changed(self):

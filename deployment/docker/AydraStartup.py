@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 from AydraSyncDev import fingerprint, source_manifest, safe_local
 from AydraSeederAudit import audit
-from AydraSeederPlan import plan, pending_plan
+from AydraSeederPlan import plan, pending_plan, free_plan_qualification, scan_free_plan_receipts
 from AydraMaintenanceRecovery import inspect
 
 
@@ -26,7 +26,7 @@ def inputs(repo):
     require(not bad, 'Seeder review required: ' + ', '.join(bad))
     candidates = plan(repo)
     hot = sorted((name, item[1]) for name, item in source_manifest(repo).items())
-    data = [fingerprint(repo), hot, candidates]
+    data = [fingerprint(repo), hot, candidates, free_plan_qualification(repo)]
     return hashlib.sha256(json.dumps(data, ensure_ascii=True, sort_keys=True,
                                      separators=(',', ':')).encode('ascii')).hexdigest()
 
@@ -78,9 +78,35 @@ def ready(repo, root, server, recovery_sha=None):
     value = inputs(repo)
     selection = pending_plan(plan(repo), root / 'dev', server)
     require(not selection['selected'], 'Seeders still pending; startup refused')
+    scan_free_plan_receipts(root / 'dev', server, free_plan_qualification(repo))
     require(inputs(repo) == value, 'Sources changed during startup verification')
     check_incident(root, recovery_sha)
     return value
+
+
+def verify_demo_inputs(repo, root):
+    # Only read source hashes from the existing, identified DEV containers.
+    from AydraSyncDev import inspect_service, remote_paths, check_remote_extras, hashes, worker_path, docker
+    from AydraSeederAudit import file_bytes
+    check_incident(root)
+    before = inputs(repo)
+    local = source_manifest(repo)
+    require(bool(local), 'Empty DEV source manifest')
+    rel = 'database/seeders/Central/LocalStorefrontDemoSeeder.php'
+    expected = hashlib.sha256(file_bytes(repo / rel)).hexdigest()
+    for service in ('php-fpm', 'provisioning', 'horizon', 'scheduler'):
+        cid, image = inspect_service(service)
+        check_remote_extras(service, remote_paths(cid), local)
+        required = sorted(p for p in local if service == 'php-fpm' or worker_path(p))
+        observed = hashes(cid, required)
+        require(all(observed.get(p) == local[p][1] for p in required), 'DEV source drift: ' + service)
+        if service == 'provisioning':
+            value = docker('exec', '--user', '82:82', cid, 'sha256sum', '/app/' + rel).decode('ascii').split()
+            require(len(value) == 2 and value[0] == expected, 'DEV demo seeder hash mismatch')
+        require(inspect_service(service, cid) == (cid, image), 'DEV container changed')
+    require(inputs(repo) == before, 'Sources changed during DEV demo preflight')
+    check_incident(root)
+    return before
 
 
 class Tests(unittest.TestCase):
@@ -92,6 +118,8 @@ class Tests(unittest.TestCase):
         self.hot = self.mock('source_manifest', {'app/A.php':((1,2,3),'y')})
         self.incident = self.mock('inspect', {'state':'no_active_maintenance_marker','orphan_runs':[]})
         self.pending = self.mock('pending_plan', {'selected':[]})
+        self.free = self.mock('free_plan_qualification', {'signature':'f'*64})
+        self.free_history = self.mock('scan_free_plan_receipts', {'status':'matching'})
     def mock(self,name,result):
         p=patch(__name__+'.'+name,return_value=result); self.addCleanup(p.stop); return p.start()
     def test_stable(self): self.assertEqual(inputs(self.repo),inputs(self.repo))
@@ -109,6 +137,8 @@ class Tests(unittest.TestCase):
     def test_ready(self): self.assertEqual(ready(self.repo,self.root,'server'),inputs(self.repo))
     def test_pending(self):
         self.pending.return_value={'selected':[{'name':'A'}]}; self.assertRaises(ValueError,ready,self.repo,self.root,'server')
+    def test_free_plan_incident_refuses_startup(self):
+        self.free_history.side_effect=ValueError('incomplete free plan'); self.assertRaises(ValueError,ready,self.repo,self.root,'server')
     def test_drift(self):
         self.hot.side_effect=[{}, {'app/A.php':((1,2,3),'z')}]; self.assertRaises(ValueError,ready,self.repo,self.root,'server')
     def test_marker(self):
@@ -142,7 +172,7 @@ class Tests(unittest.TestCase):
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__); p.add_argument('--repo',type=Path); p.add_argument('--root',type=Path); p.add_argument('--server'); p.add_argument('--check-snapshot',action='store_true'); p.add_argument('--self-test',action='store_true'); p.add_argument('--sync-recovery-sha'); p.add_argument('--inspect-sync-marker',action='store_true'); a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__); p.add_argument('--repo',type=Path); p.add_argument('--root',type=Path); p.add_argument('--server'); p.add_argument('--check-snapshot',action='store_true'); p.add_argument('--self-test',action='store_true'); p.add_argument('--sync-recovery-sha'); p.add_argument('--inspect-sync-marker',action='store_true'); p.add_argument('--verify-demo-inputs',action='store_true'); a=p.parse_args()
     if a.self_test: return 0 if unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(Tests)).wasSuccessful() else 1
     if a.inspect_sync_marker:
         require(a.root is not None and not a.server and not a.sync_recovery_sha, 'Invalid marker inspection')
@@ -152,6 +182,9 @@ def main():
     require(a.repo is not None,'Repository required'); repo=a.repo.resolve(strict=True)
     require(not a.sync_recovery_sha or a.root is not None, 'Recovery requires root')
     require(not a.server or a.root is not None,'Server requires history root')
+    if a.verify_demo_inputs:
+        require(a.root is not None and not a.server and not a.sync_recovery_sha and not a.check_snapshot, 'Invalid demo preflight arguments')
+        print(verify_demo_inputs(repo, a.root.absolute())); return 0
     if a.check_snapshot:
         require(a.server and a.root, 'Snapshot check requires root and server')
         from AydraMaintenanceHistory import check_prior

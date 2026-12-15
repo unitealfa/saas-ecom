@@ -86,7 +86,11 @@ def compare_snapshots(current, previous):
             obs['databases'].append({'database': db, 'tenant_uuid': row.get('tenant_uuid'), 'schema_version': row.get('schema_version'), 'applied': list(row['applied'])})
         rebuilt = snapshot(obs, list(s['sources'].items()))
         rebuilt['recorded_at_utc'] = s['recorded_at_utc']
-        require(rebuilt == s, 'Snapshot content inconsistent')
+        expected = dict(s)
+        if 'free_plan_ready' in expected:
+            require(type(expected['free_plan_ready']) is bool, 'Invalid free plan observation')
+            del expected['free_plan_ready']
+        require(rebuilt == expected, 'Snapshot content inconsistent')
         return date
     checked(current)
     blockers = set()

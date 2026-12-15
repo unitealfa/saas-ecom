@@ -207,7 +207,13 @@ final class AppearanceMediaService
             return $uuid;
         } catch (Throwable $exception) {
             if (! $committed && is_string($written)) {
-                Storage::disk('local')->delete($written);
+                try {
+                    if (! Media::withTrashed()->useWritePdo()->where('storage_key', $written)->exists()) {
+                        Storage::disk('local')->delete($written);
+                    }
+                } catch (Throwable) {
+                    // Preserve the file if the transaction outcome cannot be confirmed.
+                }
             }
             throw $exception;
         }

@@ -102,6 +102,7 @@ def main():
     p.add_argument('--completed',type=Path)
     p.add_argument('--repo',type=Path)
     p.add_argument('--check',action='store_true')
+    p.add_argument('--recovery-snapshot',type=Path)
     a=p.parse_args()
     plan=load_json(a.plan)
     old_bytes=None; old=None
@@ -116,7 +117,7 @@ def main():
             return out
         old=json.loads(old_bytes.decode('utf-8-sig'),object_pairs_hook=unique)
     if a.check:
-        need(a.completed is None and a.repo is None,'Invalid check arguments')
+        need(a.completed is None and a.repo is None and a.recovery_snapshot is None,'Invalid check arguments')
         check_prior(plan,old)
         print('[PASS] A6_PRIOR_EXECUTION_HISTORY_CHECKED')
         return
@@ -124,6 +125,27 @@ def main():
     completed=load_json(a.completed)
     registry=merge(plan,completed,hashlib.sha256(a.plan.read_bytes()).hexdigest(),old)
     current=post_snapshot(plan,fingerprint(a.repo.resolve(strict=True)))
+    if a.recovery_snapshot is not None:
+        import datetime
+        path = a.recovery_snapshot.absolute()
+        need(plan.get('free_plan_upgrade') is True and not plan.get('seed_additive')
+             and not plan.get('seed_country') and not plan['snapshot']['databases']['aydra']['pending'], 'Unsupported recovery')
+        recorded_at = datetime.datetime.fromisoformat(completed['recorded_at'].replace('Z', '+00:00'))
+        need(recorded_at.tzinfo is not None, 'Invalid completion date')
+        name = 'data-snapshot-' + recorded_at.astimezone(datetime.timezone.utc).strftime('%Y%m%d-%H%M%S') + '-' + plan['run_id'] + '.json'
+        need(path.parent == a.registry.absolute().parent and path.name == name, 'Invalid recovery snapshot path')
+        if path.exists():
+            recorded = load_json(path)
+            compare_snapshots(current, [recorded])
+            comparable = dict(recorded)
+            comparable['recorded_at_utc'] = current['recorded_at_utc']
+            need(comparable == current, 'Recovery snapshot differs')
+        else:
+            commit(path, current, None)
+            recorded = load_json(path)
+            need(recorded == current, 'Recovery snapshot verification failed')
+        print('[PASS] A6_RECOVERY_SNAPSHOT_VERIFIED')
+        return
     # Country-only executions are retained in the live completion journal, not fake migrations.
     if plan['snapshot']['databases']['aydra']['pending']:
         commit(a.registry,registry,old_bytes)

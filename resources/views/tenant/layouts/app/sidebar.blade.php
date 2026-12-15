@@ -138,16 +138,23 @@
 
                 @php
                     $appearanceActor = auth('tenant')->user();
+                    $canViewStorefront = $appearanceActor && \App\Services\Tenant\Authorization\TenantAccess::allows($appearanceActor, 'shop.storefront.view');
+                    $canViewIdentity = $appearanceActor && $appearanceActor->can('shop.profile.view');
                 @endphp
-                @if ($appearanceActor && \App\Services\Tenant\Authorization\TenantAccess::allows($appearanceActor, 'shop.storefront.view'))
+                @if ($canViewStorefront || $canViewIdentity)
                     <flux:sidebar.group heading="Apparence du site" icon="swatch" expandable :expanded="request()->routeIs('tenant.admin.storefront.*')" class="aydra-nav-group {{ request()->routeIs('tenant.admin.storefront.*') ? 'aydra-nav-group-open' : '' }}">
-                        <flux:sidebar.item :href="route('tenant.admin.storefront.index', absolute: false)" :current="request()->routeIs('tenant.admin.storefront.index')" class="aydra-nav-item aydra-nav-subitem {{ request()->routeIs('tenant.admin.storefront.index') ? 'aydra-nav-active' : '' }}">Vue de la boutique</flux:sidebar.item>
-                        <flux:sidebar.item :href="route('tenant.admin.storefront.templates', absolute: false)" :current="request()->routeIs('tenant.admin.storefront.templates')" class="aydra-nav-item aydra-nav-subitem {{ request()->routeIs('tenant.admin.storefront.templates') ? 'aydra-nav-active' : '' }}">Templates</flux:sidebar.item>
-                        @if (\App\Services\Tenant\Authorization\TenantAccess::allows($appearanceActor, 'shop.storefront.header.update'))
-                            <flux:sidebar.item :href="route('tenant.admin.storefront.header', absolute: false)" :current="request()->routeIs('tenant.admin.storefront.header')" class="aydra-nav-item aydra-nav-subitem {{ request()->routeIs('tenant.admin.storefront.header') ? 'aydra-nav-active' : '' }}">En-tête</flux:sidebar.item>
+                        @if ($canViewIdentity)
+                            <flux:sidebar.item :href="route('tenant.admin.storefront.identity', absolute: false)" :current="request()->routeIs('tenant.admin.storefront.identity')" class="aydra-nav-item aydra-nav-subitem {{ request()->routeIs('tenant.admin.storefront.identity') ? 'aydra-nav-active' : '' }}">Identité visuelle</flux:sidebar.item>
                         @endif
-                        @if (\App\Services\Tenant\Authorization\TenantAccess::allows($appearanceActor, 'shop.storefront.footer.update'))
-                            <flux:sidebar.item :href="route('tenant.admin.storefront.footer', absolute: false)" :current="request()->routeIs('tenant.admin.storefront.footer')" class="aydra-nav-item aydra-nav-subitem {{ request()->routeIs('tenant.admin.storefront.footer') ? 'aydra-nav-active' : '' }}">Pied de page</flux:sidebar.item>
+                        @if ($canViewStorefront)
+                            <flux:sidebar.item :href="route('tenant.admin.storefront.index', absolute: false)" :current="request()->routeIs('tenant.admin.storefront.index')" class="aydra-nav-item aydra-nav-subitem {{ request()->routeIs('tenant.admin.storefront.index') ? 'aydra-nav-active' : '' }}">Vue de la boutique</flux:sidebar.item>
+                            <flux:sidebar.item :href="route('tenant.admin.storefront.templates', absolute: false)" :current="request()->routeIs('tenant.admin.storefront.templates')" class="aydra-nav-item aydra-nav-subitem {{ request()->routeIs('tenant.admin.storefront.templates') ? 'aydra-nav-active' : '' }}">Templates</flux:sidebar.item>
+                            @if (\App\Services\Tenant\Authorization\TenantAccess::allows($appearanceActor, 'shop.storefront.header.update'))
+                                <flux:sidebar.item :href="route('tenant.admin.storefront.header', absolute: false)" :current="request()->routeIs('tenant.admin.storefront.header')" class="aydra-nav-item aydra-nav-subitem {{ request()->routeIs('tenant.admin.storefront.header') ? 'aydra-nav-active' : '' }}">En-tête</flux:sidebar.item>
+                            @endif
+                            @if (\App\Services\Tenant\Authorization\TenantAccess::allows($appearanceActor, 'shop.storefront.footer.update'))
+                                <flux:sidebar.item :href="route('tenant.admin.storefront.footer', absolute: false)" :current="request()->routeIs('tenant.admin.storefront.footer')" class="aydra-nav-item aydra-nav-subitem {{ request()->routeIs('tenant.admin.storefront.footer') ? 'aydra-nav-active' : '' }}">Pied de page</flux:sidebar.item>
+                            @endif
                         @endif
                     </flux:sidebar.group>
                 @endif

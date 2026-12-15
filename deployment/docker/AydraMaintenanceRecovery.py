@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from AydraSeederPlan import read_record, file_bytes, digest, require, validate_receipt
+from AydraSeederPlan import read_record, file_bytes, digest, require, validate_receipt, free_plan_evidence, free_record
 from AydraSeederAudit import check_path
 from AydraBackupHistory import inspect_backup, BACKUP_NAME
 
@@ -55,6 +55,12 @@ def inspect_run(dev, run, marker=None):
             require(receipt is not None, 'Missing additive receipt')
             receipts = len(receipt[2])
         status = 'completion_recorded_database_recheck_required'
+        if p.get('free_plan_upgrade') is True:
+            free_receipt = dev / ('free-plan-'+run+'.json')
+            if exists(free_receipt):
+                require(free_record(free_receipt) == free_plan_evidence(dev, done_path, server), 'Free plan receipt mismatch')
+            else:
+                status = 'free_plan_receipt_missing_database_recheck_required'
     return {'state':status,'run_id':run,'server_uuid':server,'backup':p['backup'],'backup_history_present':captured,'additive_receipts':receipts,'marker_present':marker is not None,'database_verified':False,'execution_authorized':False,'marker_removal_authorized':False}
 
 def inspect(root, run=None):

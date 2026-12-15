@@ -213,6 +213,21 @@ test('each template family applies only its published field and category inherit
         $service->applyTemplate($actor, 6, 6, 'category_override', null, $category->uuid);
         expect($appearance->published($category->id)['page'])->toBe('minimal')
             ->and($appearance->published()['header'])->toBe('minimal');
+        $version = 7;
+        foreach (['header_template' => 'header', 'footer_template' => 'footer'] as $field => $family) {
+            foreach (['classic', 'contrast', 'editorial', 'minimal'] as $templateId) {
+                $service->applyTemplate($actor, $version, $version, $field, $templateId);
+                $version++;
+                $configuration = $appearance->published();
+                expect(Appearance::where('state', AppearanceState::PUBLISHED->value)->sole()->{$field})->toBe($templateId)
+                    ->and($configuration[$family])->toBe($templateId)
+                    ->and($configuration['page'])->toBe('minimal');
+                $template = app(\App\Services\Tenant\Storefront\TemplateRegistry::class)->forDisplay($family, $configuration[$family]);
+                $data = ['profile' => ['shop_name' => 'Boutique test'], 'categories' => []];
+                expect(view('storefront.templates.render', compact('template', 'data'))->render())
+                    ->toContain('<'.$family.'>', 'Boutique test');
+            }
+        }
     });
 });
 

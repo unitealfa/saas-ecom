@@ -160,6 +160,9 @@ function Invoke-AydraDevPlan([string]$Root,[string]$Repo,[string]$HistoricalDire
         $report = ($result -join "`n") | ConvertFrom-Json -ErrorAction Stop
         foreach ($db in $report.databases) {
             Write-Host "Database: $($db.database)"
+            if ($db.archived -eq $true) {
+                Write-Host '  Boutique archivee : base conservee ; migrations en attente apres restauration uniquement.' -ForegroundColor Yellow
+            }
             if ($db.migrations) {
                 $db.migrations.PSObject.Properties | Group-Object Value | ForEach-Object { Write-Host ('  {0}: {1}' -f $_.Name,$_.Count) }
                 foreach ($migration in $db.migrations.PSObject.Properties) { if ($migration.Value -cne 'verified_against_registry') { Write-Host ('  {0}: {1}' -f $migration.Value,$migration.Name) } }

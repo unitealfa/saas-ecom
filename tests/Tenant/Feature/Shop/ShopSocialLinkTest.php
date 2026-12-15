@@ -80,6 +80,12 @@ test('many links may share a network, and a linked address stays in the same ten
         $first = ShopSocialLink::query()->firstOrFail();
         $service->archive($actor, $first->uuid, $service->token($first));
         expect(ShopSocialLink::query()->count())->toBe(1)
-            ->and(ShopSocialLink::withTrashed()->count())->toBe(2);
+            ->and(ShopSocialLink::withTrashed()->count())->toBe(2)
+            ->and(app(ShopProfileCatalog::class)->publicProfile()['social_links'])->toHaveCount(1);
+        $actor->givePermissionTo(Permission::findByName('shop.addresses.archive', 'tenant'));
+        $addressService = app(ShopAddressService::class);
+        $addressService->archive($actor, $address->uuid, $addressService->token($address));
+        $profile = app(ShopProfileCatalog::class)->publicProfile();
+        expect($profile['addresses'])->toBeEmpty()->and($profile['social_links'])->toBeEmpty();
     });
 });

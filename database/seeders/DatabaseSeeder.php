@@ -31,11 +31,11 @@ class DatabaseSeeder extends Seeder
         $this->call(GeographicAreaSeeder::class);
         $this->call(SamexGeoMappingSeeder::class);
         $this->call(SamexShippingRateSeeder::class);
-        $this->call(FreePlanSeeder::class);
         $this->call(TenantTeamQuotaFeatureSeeder::class);
         $this->call(DomainQuotaFeatureSeeder::class);
         $this->call(CartLifetimeFeatureSeeder::class);
         $this->call(ProductQuotaFeatureSeeder::class);
+        $this->call(FreePlanSeeder::class);
         $this->call(AuthorizationSeeder::class);
 
         $this->call(LocalDevelopmentSeeder::class);

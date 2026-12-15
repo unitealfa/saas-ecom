@@ -5,7 +5,7 @@ function ConvertTo-AydraArgument([string]$Value) {
     '"' + (($Value -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"'
 }
 function Invoke-AydraDocker {
-    param([Parameter(Mandatory=$true)][string[]]$Arguments,[int]$Timeout=120,[string]$InputText,[switch]$Interactive)
+    param([Parameter(Mandatory=$true)][string[]]$Arguments,[int]$Timeout=120,[string]$InputText,[switch]$Interactive,[switch]$MaintenanceDiagnostic)
     $start = New-Object Diagnostics.ProcessStartInfo
     $start.FileName = (Get-Command docker.exe -CommandType Application -ErrorAction Stop).Source
     $start.Arguments = (@('--context','desktop-linux') + $Arguments | ForEach-Object { ConvertTo-AydraArgument $_ }) -join ' '
@@ -28,7 +28,20 @@ function Invoke-AydraDocker {
         if ($start.RedirectStandardInput) { $process.StandardInput.Write($InputText); $process.StandardInput.Close() }
         if ($Interactive -and $Timeout -eq 0) { $process.WaitForExit() }
         elseif (-not $process.WaitForExit($Timeout * 1000)) { $process.Kill(); throw 'Docker command timed out.' }
-        if ($process.ExitCode -ne 0) { throw ('Docker command failed (exit {0}). Details withheld to protect credentials.' -f $process.ExitCode) }
+        if ($process.ExitCode -ne 0) {
+            if ($MaintenanceDiagnostic -and -not $Interactive) {
+                $diagnostic = $err.Result.Trim()
+                if ($diagnostic -cmatch '^A6 TypeError [A-Za-z0-9_.-]+:[0-9]+ return expected=[?A-Za-z0-9_\\|]+ actual=(null|bool|int|float|string|array|object)( via [A-Za-z0-9_.:-]+(,[A-Za-z0-9_.:-]+)*)?$') {
+                    throw ('A6 maintenance failed (exit {0}): {1}' -f $process.ExitCode,$diagnostic)
+                }
+                if ($diagnostic -cmatch '^A6 maintenance refused: ([A-Za-z_][A-Za-z0-9_\\]*)(?: / (FreePlanUpgrade [a-z ]+))?$') {
+                    $detail = $Matches[1]
+                    if ($Matches[2]) { $detail += ' / '+$Matches[2] }
+                    throw ('A6 maintenance failed (exit {0}): {1}' -f $process.ExitCode,$detail)
+                }
+            }
+            throw ('Docker command failed (exit {0}). Details withheld to protect credentials.' -f $process.ExitCode)
+        }
         if (-not $Interactive) { return $out.Result }
     } finally {
         if ($started -and $Interactive -and -not $process.HasExited) { try { $process.Kill() } catch {} }

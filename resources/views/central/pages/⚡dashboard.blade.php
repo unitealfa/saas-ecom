@@ -51,6 +51,7 @@ new class extends Component {
                             <div><p class="aydra-heading font-semibold">{{ $shop['name'] }}</p><flux:text>{{ $shop['status'] }}</flux:text></div>
                             @if ($shop['ready'])
                                 <div class="flex flex-wrap gap-2"><flux:button :href="route('owner.shops.access', $shop['uuid'])">Administrer</flux:button>
+                                @if ($shop['can_edit_profile'])<flux:button :href="route('owner.shops.access', ['tenant' => $shop['uuid'], 'destination' => 'profile'])">Modifier</flux:button>@endif
                                 <flux:button :href="route('owner.shops.domains.index', $shop['uuid'])">Domaines</flux:button></div>
                             @else
                                 <flux:text>Accès indisponible tant que la boutique n’est pas prête et active.</flux:text>

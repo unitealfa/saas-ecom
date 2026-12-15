@@ -33,7 +33,7 @@ class OwnerLoginController extends Controller
 
         $user = Auth::guard('tenant')->user();
         if ($user instanceof User && TenantAccess::active($user) && TenantAccess::isOwner($user)) {
-            return to_route('tenant.dashboard');
+            return $this->destination($request, $user);
         }
 
         return redirect()->to($this->ownerAccessUrl($request))
@@ -48,7 +48,7 @@ class OwnerLoginController extends Controller
         Auth::guard('tenant')->login($user);
         $request->session()->regenerate(true);
 
-        return to_route('tenant.dashboard')->withHeaders(['Referrer-Policy' => 'no-referrer', 'Cache-Control' => 'no-store']);
+        return $this->destination($request, $user)->withHeaders(['Referrer-Policy' => 'no-referrer', 'Cache-Control' => 'no-store']);
     }
 
     public function logout(Request $request): RedirectResponse
@@ -66,6 +66,17 @@ class OwnerLoginController extends Controller
         $nonce = bin2hex(random_bytes(32));
         $request->session()->put(OwnerLoginRequest::NONCE, $nonce);
 
-        return route('owner.shops.access', ['tenant' => tenant()->uuid, 'nonce' => $nonce]);
+        return route('owner.shops.access', ['tenant' => tenant()->uuid, 'nonce' => $nonce,
+            'destination' => $request->query('destination') === 'profile' ? 'profile' : 'dashboard']);
+    }
+
+    private function destination(Request $request, User $user): RedirectResponse
+    {
+        if ($request->query('destination') === 'profile'
+            && TenantAccess::allows($user, 'shop.profile.view') && TenantAccess::allows($user, 'shop.profile.update')) {
+            return to_route('tenant.admin.shop.profile');
+        }
+
+        return to_route('tenant.dashboard');
     }
 }

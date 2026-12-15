@@ -1,6 +1,7 @@
 #Requires -Version 5.1
 # SQL-only consultation: never runs Laravel, migrations, seeders or workers.
-function Invoke-AydraDevPrepare($Profile,[string]$Root,[string]$Repo,[string]$Fingerprint,[switch]$ApproveDataChanges,[switch]$RecordDataSnapshot,[switch]$MaintenancePlan,[switch]$StartupInspection) {
+function Invoke-AydraDevPrepare($Profile,[string]$Root,[string]$Repo,[string]$Fingerprint,[switch]$ApproveDataChanges,[switch]$RecordDataSnapshot,[switch]$MaintenancePlan,[switch]$StartupInspection,[switch]$CheckFreePlan) {
+    if ($CheckFreePlan -and -not $MaintenancePlan) { throw 'Free plan inspection requires a maintenance plan.' }
     if ($StartupInspection -and (-not $MaintenancePlan -or $ApproveDataChanges -or $RecordDataSnapshot)) { throw 'Invalid A9 SQL inspection arguments.' }
     if ($Profile.Mode -cne 'dev' -or -not $Profile.Initialized) { throw 'DEV profile required.' }
     $name = 'aydra-dev-mysql-1'
@@ -120,6 +121,26 @@ function Invoke-AydraDevPrepare($Profile,[string]$Root,[string]$Repo,[string]$Fi
         }
         if (-not $ready) { throw 'DEV MySQL not healthy.' }
         $server = Get-AydraPlanServer (Get-AydraPlanContainer 'mysql')
+        $freePlanReady = $null
+        if ($CheckFreePlan) {
+            foreach ($table in @('plans','plan_features','features')) {
+                if (-not (Test-PrepareTable 'aydra' $table)) { throw 'Free plan tables are missing; resolve central migrations first.' }
+            }
+            $query = @'
+SELECT CASE WHEN (SELECT COUNT(*) FROM aydra.plans WHERE is_default=1)=1 AND EXISTS (
+ SELECT 1 FROM aydra.plans p WHERE p.is_default=1 AND p.code='free' AND p.name='Gratuit complet'
+ AND p.is_active=1 AND p.deleted_at IS NULL AND p.monthly_price=0 AND p.annual_price=0
+ AND EXISTS (SELECT 1 FROM aydra.features f WHERE f.code='shops' AND f.is_active=1 AND f.deleted_at IS NULL AND f.value_type=2 AND f.quota_scope=1 AND f.period=1)
+ AND NOT EXISTS (SELECT 1 FROM aydra.features f WHERE f.is_active=1 AND f.deleted_at IS NULL AND NOT EXISTS
+     (SELECT 1 FROM aydra.plan_features pf WHERE pf.plan_id=p.id AND pf.feature_id=f.id AND pf.is_active=1 AND pf.`limit` IS NULL))
+ AND NOT EXISTS (SELECT 1 FROM aydra.plan_features pf LEFT JOIN aydra.features f ON f.id=pf.feature_id
+     WHERE pf.plan_id=p.id AND (pf.is_active<>1 OR pf.`limit` IS NOT NULL OR f.id IS NULL OR f.is_active<>1 OR f.deleted_at IS NOT NULL))
+) THEN 1 ELSE 0 END;
+'@
+            $observedFree = @(Read-PrepareSql $query)
+            if ($observedFree.Count -ne 1 -or $observedFree[0] -cnotin @('0','1')) { throw 'Invalid free plan observation.' }
+            $freePlanReady = $observedFree[0] -ceq '1'
+        }
         Write-Host '=== LIVE DEV SQL INVENTORY (no Laravel or image proof) ==='
         Write-Host "MySQL UUID: $($server.Uuid)"
         $tenants = @((Read-PrepareSql "SELECT JSON_OBJECT('id',id,'uuid',uuid,'slug',slug,'schema_version',schema_version,'archived',IF(deleted_at IS NULL,0,1)) FROM aydra.tenants ORDER BY id;") | ForEach-Object { $_ | ConvertFrom-Json -ErrorAction Stop })
@@ -232,6 +253,7 @@ function Invoke-AydraDevPrepare($Profile,[string]$Root,[string]$Repo,[string]$Fi
             $report = $output[0] | ConvertFrom-Json -ErrorAction Stop
             if ($report.kind -cne 'dev_data_state_snapshot' -or $report.application_proof -ne $false -or $report.execution_authorized -ne $false -or $report.data_fingerprint -cne $reviewFingerprint -or $report.server_uuid -cne $server.Uuid) { throw 'Invalid maintenance observation.' }
             if ((Get-AydraDevDataFingerprint) -cne $reviewFingerprint) { throw 'Data sources changed during plan.' }
+            if ($CheckFreePlan) { $report | Add-Member -NotePropertyName free_plan_ready -NotePropertyValue $freePlanReady }
             return $report
         }
         if ($RecordDataSnapshot) {

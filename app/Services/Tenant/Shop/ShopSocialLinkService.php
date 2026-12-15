@@ -36,7 +36,7 @@ class ShopSocialLinkService
                 throw ValidationException::withMessages(['expected_state' => 'Lien modifié entre-temps. Rechargez la page.']);
             }
             ShopPublicUrl::assertSafe($data['url'], 'url');
-            $addressId = null;
+            $addressId = array_key_exists('address_uuid', $data) ? null : $link?->shop_address_id;
             if (filled($data['address_uuid'] ?? null)) {
                 $address = ShopAddress::query()->where('shop_id', $shop->id)
                     ->where('uuid', $data['address_uuid'])->first();
@@ -52,12 +52,39 @@ class ShopSocialLinkService
             }
             $link->forceFill([
                 'shop_address_id' => $addressId, 'province_uuid' => null, 'municipality_uuid' => null,
-                'label' => $data['label'] ?? null, 'position' => $data['position'],
+                'label' => array_key_exists('label', $data) ? $data['label'] : $link->label, 'position' => $data['position'],
                 'visible' => (bool) $data['visible'],
                 'payload' => ['schema_version' => 1, 'network' => $data['network'], 'url' => $data['url']],
             ])->save();
             activity()->causedBy($actor)->performedOn($link)->event('shop_social_link_saved')
                 ->withProperties(['uuid' => $link->uuid, 'network' => $data['network']])->log('Réseau social enregistré.');
+            $this->catalog->invalidateAfterCommit($shop);
+        }, 3);
+    }
+
+    /** @param array<string, string> $items */
+    public function reorder(User $actor, array $items): void
+    {
+        abort_unless(tenancy()->initialized, 403);
+        DB::connection('tenant')->transaction(function () use ($actor, $items): void {
+            $shop = Shop::query()->where('singleton', 1)->lockForUpdate()->firstOrFail();
+            $actor = User::whereKey($actor->getKey())->where('uuid', $actor->uuid)->lockForUpdate()->firstOrFail();
+            abort_unless($shop->tenant_uuid === tenant()->uuid, 403);
+            $links = ShopSocialLink::query()->where('shop_id', $shop->id)->orderBy('id')->lockForUpdate()->get()->keyBy('uuid');
+            if ($links->count() !== count($items) || array_diff(array_keys($items), $links->keys()->all())) {
+                throw ValidationException::withMessages(['items' => 'La liste a changé. Rechargez la page.']);
+            }
+            foreach ($items as $uuid => $token) {
+                $link = $links[$uuid];
+                Gate::forUser($actor)->authorize('update', $link);
+                if (! hash_equals($this->token($link), $token)) {
+                    throw ValidationException::withMessages(['items' => 'Un lien a changé. Rechargez la page.']);
+                }
+            }
+            foreach (array_keys($items) as $position => $uuid) {
+                $links[$uuid]->forceFill(['position' => $position])->save();
+            }
+            activity()->causedBy($actor)->performedOn($shop)->event('shop_social_links_reordered')->log('Ordre des liens sociaux modifié.');
             $this->catalog->invalidateAfterCommit($shop);
         }, 3);
     }
