@@ -2,6 +2,8 @@
 
 Les définitions se trouvent sous `resources/storefront/templates/headers`, `footers`, `home` et `categories`. Copier le fichier `classic.json` de la famille, choisir un identifiant unique et modifier les valeurs autorisées par les schémas dans `resources/storefront/schemas`. Les sections sont des composants fermés et doivent toutes être présentes une seule fois ; leur ordre détermine le rendu. Les styles acceptent uniquement les valeurs prédéfinies par le schéma commun.
 
+Dans Apparence, l'application d'un modèle exige son droit de modification et celui de publication. Elle modifie uniquement le modèle choisi dans les états brouillon et publié ; les autres contenus restent inchangés. Si ce même modèle diffère déjà dans le brouillon, l'application est refusée pour éviter de l'écraser. L'éditeur publie la page active et conserve les autres pages ; les images envoyées sont conservées dans le stockage privé de la boutique.
+
 Déployer les fichiers avec le code et redémarrer les processus PHP persistants pour actualiser le registre en mémoire. Les contenus et les données métier restent dans les bases des boutiques. Un modèle sélectionné devenu indisponible est affiché avec le modèle Classique, sans modifier la sélection enregistrée.
 
 Pour une miniature propre au modèle, définir `thumbnail` à `true` et fournir `public/images/storefront/templates/<famille>/<identifiant>.webp`, où la famille est `headers`, `footers`, `home` ou `categories` ; sinon, la miniature générique est utilisée. Aucun chemin libre n'est accepté dans le JSON.

@@ -4,19 +4,32 @@ use App\Enums\Tenant\Users\MembershipStatusEnum;
 use App\Enums\Tenant\Users\StatusEnum;
 use App\Models\Central\Tenants\Tenant;
 use App\Models\Tenant\Audit\Activity;
+use App\Models\Tenant\Catalog\Category;
 use App\Models\Tenant\Media\Media;
 use App\Models\Tenant\Permissions\Permission;
 use App\Models\Tenant\Shop\Shop;
+use App\Models\Tenant\Shop\ShopAddress;
+use App\Models\Tenant\Storefront\Appearance;
 use App\Models\Tenant\Users\User;
+use App\Services\Tenant\Authorization\TenantPermissionCatalog;
+use App\Services\Tenant\Shop\ShopAddressService;
 use App\Services\Tenant\Shop\ShopProfileCatalog;
 use App\Services\Tenant\Shop\ShopProfileService;
+use App\Services\Tenant\Shop\ShopSocialLinkService;
+use App\Services\Tenant\Storefront\AppearanceMediaService;
+use App\Services\Tenant\Storefront\AppearancePublicationService;
+use App\Services\Tenant\Storefront\AppearanceService;
 use App\Services\Tenant\Storefront\TemplateRegistry;
 use Database\Seeders\Tenant\ShopProfilePermissionSeeder;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
+
+require_once __DIR__.'/../../../Support/ShopProfileFixtures.php';
 
 beforeEach(function (): void {
     $this->artisan('migrate', ['--no-interaction' => true])->assertSuccessful();
@@ -58,6 +71,74 @@ function profilePayload(Shop $shop): array
         'cart_lifetime_days' => $shop->cart_lifetime_days,
     ];
 }
+
+test('combined storefront changes never cross shop databases or media', function (): void {
+    Storage::fake('local');
+    $geography = shopProfileGeography();
+    $first = Tenant::factory()->create();
+    $second = Tenant::factory()->create();
+    $prepare = function (string $label) use ($geography): array {
+        $actor = profileEditor();
+        TenantPermissionCatalog::seed();
+        DB::table('tenant_authorization_state')->where('id', 1)->update(['individual_only' => true]);
+        $actor->givePermissionTo(['shop.branding.update', 'shop.addresses.create', 'shop.social-links.create',
+            'shop.storefront.publish', 'shop.storefront.content.update', 'shop.storefront.media.update',
+            'shop.storefront.templates.update', 'shop.storefront.header.update', 'shop.storefront.footer.update']);
+        $shop = Shop::sole();
+        $profile = app(ShopProfileService::class);
+        $payload = profilePayload($shop);
+        $payload['contact_email'] = strtolower($label).'@example.test';
+        $profile->update($actor, $payload, UploadedFile::fake()->image('logo.png'), UploadedFile::fake()->image('icon.png'));
+        $addressService = app(ShopAddressService::class);
+        $addressService->save($actor, [...$geography, 'label' => $label, 'address' => 'Adresse '.$label,
+            'position' => 0, 'visible' => true, 'is_primary' => true,
+            'opening_hours' => ['mon' => [['opens_at' => '09:00', 'closes_at' => '17:00', 'closes_next_day' => false]]]]);
+        $address = ShopAddress::sole();
+        app(ShopSocialLinkService::class)->save($actor, ['label' => $label,
+            'network' => 'Instagram', 'url' => 'https://example.test/'.strtolower($label),
+            'address_uuid' => $address->uuid, 'position' => 0, 'visible' => true]);
+        $category = new Category;
+        $category->forceFill(['record_type' => 1, 'name' => $label, 'slug' => strtolower($label), 'position' => 0, 'is_active' => true])->save();
+        $appearance = app(AppearanceService::class);
+        $appearance->initialize();
+        $publication = app(AppearancePublicationService::class);
+        $publication->publishPage($actor, 1, 1, null, 'Titre '.$label, 'Texte '.$label, [], [UploadedFile::fake()->image('page.png')]);
+        $templates = $label === 'BoutiqueA'
+            ? ['home_template' => 'contrast', 'category_override' => 'minimal', 'header_template' => 'editorial', 'footer_template' => 'contrast']
+            : ['home_template' => 'minimal', 'category_override' => 'contrast', 'header_template' => 'classic', 'footer_template' => 'editorial'];
+        foreach ($templates as $field => $template) {
+            $version = Appearance::where('state', 1)->sole()->version;
+            $publication->applyTemplate($actor, $version, $version, $field, $template, $field === 'category_override' ? $category->uuid : null);
+        }
+        $page = Appearance::where('state', 2)->sole()->pages()->whereNull('category_id')->sole();
+        $media = $page->images()->with('media')->sole()->media;
+
+        return ['actor' => $actor, 'category' => $category->uuid, 'page' => $page->uuid, 'media' => $media->uuid,
+            'profile' => app(ShopProfileCatalog::class)->publicProfile(), 'home' => $appearance->published(),
+            'images' => $appearance->publishedImages(), 'category_config' => $appearance->published($category->id)];
+    };
+    $b = $second->run(fn (): array => $prepare('BoutiqueB'));
+    $a = $first->run(fn (): array => $prepare('BoutiqueA'));
+    expect($a['profile']['contact_email'])->toBe('boutiquea@example.test')
+        ->and($a['home']['title'])->toBe('Titre BoutiqueA')
+        ->and($a['category_config']['page'])->toBe('minimal')
+        ->and($a['home']['header'])->not->toBe($b['home']['header'])
+        ->and($a['home']['footer'])->not->toBe($b['home']['footer'])
+        ->and($a['home']['page'])->not->toBe($b['home']['page']);
+    $second->run(function () use ($a, $b): void {
+        $appearance = app(AppearanceService::class);
+        $category = Category::where('uuid', $b['category'])->sole();
+        expect(app(ShopProfileCatalog::class)->publicProfile())->toEqual($b['profile'])
+            ->and($appearance->published())->toEqual($b['home'])
+            ->and($appearance->publishedImages())->toEqual($b['images'])
+            ->and($appearance->published($category->id))->toEqual($b['category_config']);
+        expect(fn () => app(AppearanceMediaService::class)->publishedImage($a['page'], $a['media']))
+            ->toThrow(ModelNotFoundException::class);
+        expect(fn () => app(AppearancePublicationService::class)
+            ->applyTemplate($b['actor'], 6, 6, 'category_override', 'classic', $a['category']))
+            ->toThrow(ModelNotFoundException::class);
+    });
+});
 
 test('classic templates resolve only within registered families', function (): void {
     $registry = app(TemplateRegistry::class);
@@ -174,5 +255,87 @@ test('branding stores only accepted image bytes under tenant-local storage and m
             ->and($media->disk)->toBe('local')
             ->and($media->storage_key)->toContain($tenant->uuid);
         Storage::disk('local')->assertExists($media->storage_key);
+    });
+});
+
+test('replacing branding persists both media and refreshes public profile urls', function (): void {
+    $tenant = Tenant::factory()->create();
+    $tenant->run(function (): void {
+        Storage::fake('local');
+        $actor = profileEditor();
+        $actor->givePermissionTo(Permission::findByName('shop.branding.update', 'tenant'));
+        $service = app(ShopProfileService::class);
+        $catalog = app(ShopProfileCatalog::class);
+        $shop = Shop::sole();
+        $service->update($actor, ['expected_state' => $service->token($shop)],
+            UploadedFile::fake()->image('logo.png'), UploadedFile::fake()->image('favicon.png'), brandingOnly: true);
+        $first = $catalog->publicProfile();
+        $shop = Shop::sole();
+        $service->update($actor, ['expected_state' => $service->token($shop)],
+            UploadedFile::fake()->image('replacement.png'), null, brandingOnly: true);
+        $current = Shop::with(['logoMedia', 'faviconMedia'])->sole();
+        $public = $catalog->publicProfile();
+
+        expect($public['logo_url'])->not->toBe($first['logo_url'])
+            ->and($public['logo_url'])->toContain($current->logoMedia->uuid)
+            ->and($public['favicon_url'])->toBe($first['favicon_url'])
+            ->and($public['favicon_url'])->toContain($current->faviconMedia->uuid);
+        Storage::disk('local')->assertExists($current->logoMedia->storage_key);
+        Storage::disk('local')->assertExists($current->faviconMedia->storage_key);
+    });
+});
+
+test('failed branding update rolls back the media and its file', function (): void {
+    $tenant = Tenant::factory()->create();
+    $tenant->run(function () use ($tenant): void {
+        Storage::fake('local');
+        $actor = profileEditor();
+        $actor->givePermissionTo(Permission::findByName('shop.branding.update', 'tenant'));
+        $shop = Shop::sole();
+        $service = app(ShopProfileService::class);
+        $before = $shop->only(['logo_media_id', 'favicon_media_id']);
+
+        expect(fn () => $service->update($actor, ['expected_state' => $service->token($shop)],
+            UploadedFile::fake()->image('logo.png'), UploadedFile::fake()->create('invalid.txt', 1, 'text/plain'), brandingOnly: true))
+            ->toThrow(ValidationException::class);
+        expect(Shop::sole()->only(array_keys($before)))->toBe($before)
+            ->and(Storage::disk('local')->allFiles('shops/'.$tenant->uuid.'/branding'))->toBe([]);
+    });
+});
+
+test('profile without obsolete appearance fields preserves stored settings and branding', function (): void {
+    $tenant = Tenant::factory()->create();
+    $tenant->run(function (): void {
+        $actor = profileEditor();
+        $shop = Shop::sole();
+        $shop->forceFill(['theme_code' => 'legacy', 'colors' => ['primary' => '#ABCDEF', 'secondary' => '#112233']])->save();
+        $before = $shop->only(['theme_code', 'colors', 'logo_media_id', 'favicon_media_id']);
+        $payload = profilePayload($shop);
+        unset($payload['theme_code'], $payload['colors']);
+        $payload['description'] = 'New description only';
+        app(ShopProfileService::class)->update($actor, $payload, null, null);
+        expect(Shop::sole()->only(array_keys($before)))->toBe($before)
+            ->and(Shop::sole()->description)->toBe('New description only');
+    });
+});
+
+test('identity update requires branding permission and preserves all other profile fields', function (): void {
+    $tenant = Tenant::factory()->create();
+    $tenant->run(function (): void {
+        Storage::fake('local');
+        $actor = profileEditor();
+        $shop = Shop::sole();
+        $service = app(ShopProfileService::class);
+        $payload = ['expected_state' => $service->token($shop), 'description' => 'Not an identity field'];
+        expect(fn () => $service->update($actor, $payload, UploadedFile::fake()->image('denied.png'), null, brandingOnly: true))
+            ->toThrow(AuthorizationException::class);
+        $actor->givePermissionTo(Permission::findByName('shop.branding.update', 'tenant'));
+        $before = $shop->only(['description', 'theme_code', 'colors', 'cart_lifetime_days', 'favicon_media_id']);
+        $service->update($actor, $payload, UploadedFile::fake()->image('brand.png'), null, brandingOnly: true);
+        $after = Shop::sole();
+        expect($after->only(array_keys($before)))->toBe($before)
+            ->and($after->logo_media_id)->not->toBeNull();
+        expect(fn () => $service->update($actor, $payload, UploadedFile::fake()->image('stale.png'), null, brandingOnly: true))
+            ->toThrow(ValidationException::class);
     });
 });

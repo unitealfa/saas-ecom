@@ -15,6 +15,7 @@ use Stancl\Tenancy\Database\Concerns\TenantConnection;
  * Address only. SOCIAL rows are never returned by this model.
  *
  * @property ShopProfileRecordTypeEnum $record_type
+ * @property array<string, mixed>|null $payload
  */
 class ShopAddress extends Model
 {

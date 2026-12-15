@@ -15,6 +15,7 @@ use App\Services\Tenant\Storefront\AppearanceService;
 use App\Services\Tenant\Storefront\PublicCatalog;
 use App\Services\Tenant\Storefront\TemplateRegistry;
 use Illuminate\Contracts\View\View;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -36,25 +37,31 @@ final class AppearanceController extends Controller
         return $this->screen('Vue de la boutique', $data['category'] ?? 'home');
     }
 
-    public function templates(Request $request): View
+    public function templates(Request $request): View|RedirectResponse
     {
         abort_unless(TenantAccess::allows($this->tenantActor(), 'shop.storefront.view'), 403);
         $data = $request->validate(['page' => ['nullable', 'string', 'max:36']]);
         $selection = $data['page'] ?? 'home';
-        if (! in_array($selection, ['home', 'category-default'], true)) {
+        if ($selection === 'category-default') {
+            return redirect()->route('tenant.admin.storefront.templates', ['page' => 'home']);
+        }
+        if ($selection !== 'home') {
             abort_unless(Str::isUuid($selection), 404);
-            Category::where('record_type', 1)->where('uuid', $selection)->firstOrFail();
+            Category::where('record_type', 1)->where('uuid', $selection)->where('is_active', true)->firstOrFail();
         }
 
         return $this->screen('Templates', $selection);
     }
 
-    public function categories(Request $request): View
+    public function categories(Request $request): RedirectResponse
     {
         abort_unless(TenantAccess::allows($this->tenantActor(), 'shop.storefront.view'), 403);
-        $search = $request->validate(['search' => ['nullable', 'string', 'max:100']])['search'] ?? '';
+        $data = $request->validate(['category' => ['nullable', 'uuid']]);
+        if (isset($data['category'])) {
+            Category::where('uuid', $data['category'])->where('record_type', 1)->where('is_active', true)->firstOrFail();
+        }
 
-        return $this->screen('Pages catégories', search: $search);
+        return redirect()->route('tenant.admin.storefront.index', $data);
     }
 
     public function header(Request $request): View
@@ -79,34 +86,35 @@ final class AppearanceController extends Controller
         return $this->screen('Pied de page', layoutCandidate: $data['candidate'] ?? null);
     }
 
-    private function screen(string $section, string $selection = 'home', string $search = '', ?string $layoutCandidate = null): View
+    private function screen(string $section, string $selection = 'home', ?string $layoutCandidate = null): View
     {
         $actor = $this->tenantActor();
         abort_unless(TenantAccess::allows($actor, 'shop.storefront.view'), 403);
         $shop = app(ShopProfileService::class)->shop();
         $draft = Appearance::where('state', AppearanceState::DRAFT->value)->first();
+        $published = Appearance::where('state', AppearanceState::PUBLISHED->value)->first();
         $pages = $draft?->pages()->with('category')->get() ?? collect();
         $query = Category::where('record_type', 1)->orderBy('position')
             ->select(['categories.id', 'categories.parent_id', 'categories.uuid', 'categories.name', 'categories.slug', 'categories.description', 'categories.is_active']);
-        if ($section === 'Pages catégories') {
-            $query->with('parent:id,name')->addSelect(['public_products_count' => app(PublicCatalog::class)
-                ->visibleProducts()->selectRaw('count(*)')->whereColumn('products.category_id', 'categories.id')]);
-            if ($search !== '') {
-                $query->where('name', 'like', '%'.addcslashes($search, '%_\\').'%');
-            }
-        }
         $categories = $query->get();
         $selectedCategory = $selection === 'home' ? null : $categories->firstWhere('uuid', $selection);
         $selectedPage = $selection === 'home' ? $pages->firstWhere('page_key', 'home')
             : $pages->first(fn ($page): bool => $page->category?->uuid === $selection);
+        $publishedPage = $section === 'Vue de la boutique' && $published !== null
+            ? $published->pages()->where('category_id', $selectedCategory?->id)->with('images.media')->first() : null;
         $images = $section === 'Vue de la boutique' && $selectedPage !== null && (TenantAccess::allows($actor, 'shop.storefront.preview') || TenantAccess::allows($actor, 'shop.storefront.media.update'))
             ? $this->media->draftImages($actor, $selectedPage->uuid) : [];
 
+        $canPreviewLayout = in_array($section, ['En-tête', 'Pied de page'], true) && $published !== null
+            && TenantAccess::allows($actor, 'shop.storefront.preview');
+        $layoutProfile = $canPreviewLayout ? app(ShopProfileCatalog::class)->publicProfile() : [];
+        $layoutNavigation = $canPreviewLayout ? app(PublicCatalog::class)->navigation() : [];
+
         return view('tenant.pages.admin.storefront.index', ['section' => $section, 'shop' => $shop,
-            'draft' => $draft, 'pages' => $pages, 'categories' => $categories, 'selectedCategory' => $selectedCategory,
-            'selectedPage' => $selectedPage, 'images' => $images,
-            'registry' => app(TemplateRegistry::class), 'actor' => $actor, 'selection' => $selection, 'search' => $search,
-            'layoutCandidate' => $layoutCandidate]);
+            'draft' => $draft, 'published' => $published, 'pages' => $pages, 'categories' => $categories, 'selectedCategory' => $selectedCategory,
+            'selectedPage' => $selectedPage, 'publishedPage' => $publishedPage, 'images' => $images,
+            'registry' => app(TemplateRegistry::class), 'actor' => $actor, 'selection' => $selection,
+            'layoutCandidate' => $layoutCandidate, 'layoutProfile' => $layoutProfile, 'layoutNavigation' => $layoutNavigation]);
     }
 
     public function initialize(): RedirectResponse
@@ -123,9 +131,10 @@ final class AppearanceController extends Controller
         $actor = $this->tenantActor();
         abort_unless(TenantAccess::allows($actor, 'shop.storefront.preview'), 403);
         $data = $request->validate(['category' => ['nullable', 'uuid'], 'candidate' => ['nullable', 'string', 'max:255'],
-            'preview_family' => ['nullable', 'in:home,category,header,footer']]);
+            'preview_family' => ['nullable', 'in:home,category,header,footer'], 'editor' => ['nullable', 'boolean'],
+            'template_preview' => ['nullable', 'boolean']]);
         $category = empty($data['category']) ? null : Category::where('uuid', $data['category'])
-            ->where('record_type', 1)->firstOrFail();
+            ->where('record_type', 1)->where('is_active', true)->firstOrFail();
         $candidateFamily = $data['preview_family'] ?? ($category !== null ? 'category' : 'home');
         $family = $category !== null ? 'category' : ($candidateFamily === 'category' ? 'category' : 'home');
         if ($category !== null && $candidateFamily === 'home') {
@@ -135,16 +144,35 @@ final class AppearanceController extends Controller
         if ($candidate !== null) {
             app(TemplateRegistry::class)->resolve($candidateFamily, $candidate);
         }
+        $templatePreview = (bool) ($data['template_preview'] ?? false);
+        abort_if($templatePreview && ((bool) ($data['editor'] ?? false) || ! in_array($candidateFamily, ['home', 'category', 'header', 'footer'], true)), 422);
+        abort_if($templatePreview && $family === 'category' && $category === null, 422);
+        $snapshot = $templatePreview ? $this->appearance->publishedSnapshot($category?->id) : null;
         $draft = Appearance::where('state', AppearanceState::DRAFT->value)->firstOrFail();
-        $page = $family === 'category' && $category === null ? null : $draft->pages()->where('category_id', $category?->id)->first();
+        $page = $templatePreview || ($family === 'category' && $category === null) ? null : $draft->pages()->where('category_id', $category?->id)->first();
+        $editor = (bool) ($data['editor'] ?? false);
+        $layout = $editor ? (Appearance::where('state', AppearanceState::PUBLISHED->value)->first() ?? $draft) : $draft;
+        $layoutPage = $editor && $category !== null ? $layout->pages()->where('category_id', $category->id)->first() : $page;
         $profile = $profiles->publicProfile();
-        $images = $page === null ? [] : array_map(fn (array $image): array => [
+        $images = $snapshot !== null ? $snapshot['images'] : ($page === null ? [] : array_map(fn (array $image): array => [
             'url' => route('tenant.admin.storefront.preview-image', ['page' => $page->uuid, 'media' => $image['uuid']], absolute: false), 'alt' => '', 'uuid' => $image['uuid'],
-        ], $this->media->draftImages($actor, $page->uuid));
+        ], $this->media->draftImages($actor, $page->uuid)));
         $layoutPreview = in_array($candidateFamily, ['header', 'footer'], true) && $candidate !== null ? ['preview_family' => $candidateFamily, 'candidate' => $candidate] : [];
-        $previewLinks = function (array $items) use (&$previewLinks, $layoutPreview): array {
-            return array_map(function (array $item) use (&$previewLinks, $layoutPreview): array {
-                $item['url'] = route('tenant.admin.storefront.preview', ['category' => $item['uuid'], ...$layoutPreview], absolute: false);
+        $previewParameters = $editor ? ['editor' => 1, ...$layoutPreview] : $layoutPreview;
+        $homeParameters = $previewParameters;
+        if ($templatePreview) {
+            $previewParameters = ['template_preview' => 1, ...$layoutPreview];
+            $homeParameters = $previewParameters;
+            if ($candidate !== null && $candidateFamily === 'home') {
+                $homeParameters += ['preview_family' => 'home', 'candidate' => $candidate];
+            }
+            if ($candidate !== null && $candidateFamily === 'category') {
+                $previewParameters += ['preview_family' => 'category', 'candidate' => $candidate];
+            }
+        }
+        $previewLinks = function (array $items) use (&$previewLinks, $previewParameters): array {
+            return array_map(function (array $item) use (&$previewLinks, $previewParameters): array {
+                $item['url'] = route('tenant.admin.storefront.preview', ['category' => $item['uuid'], ...$previewParameters], absolute: false);
                 $item['children'] = $previewLinks($item['children']);
 
                 return $item;
@@ -152,19 +180,20 @@ final class AppearanceController extends Controller
         };
         if ($category !== null) {
             $products = $catalog->products($category, $profile['currency'] ?? 'DZD');
-            $products->appends($request->only(['category', 'preview_family', 'candidate']));
+            $products->appends($request->only(['category', 'preview_family', 'candidate', 'editor', 'template_preview']));
         } else {
             $products = [];
         }
         $data = ['profile' => $profile, 'active_page' => $category->uuid ?? 'home', 'categories' => $previewLinks($catalog->navigation()),
-            'home_url' => route('tenant.admin.storefront.preview', $layoutPreview, absolute: false),
-            'title' => $category ? $category->name : $page?->title, 'body' => $category ? $category->description : ($page->body ?? $profile['description']), 'images' => $images,
-            'category' => ['name' => $category->name ?? 'Catégorie'], 'products' => $products];
+            'home_url' => route('tenant.admin.storefront.preview', $homeParameters, absolute: false),
+            'title' => $category ? $category->name : ($snapshot !== null ? $snapshot['configuration']['title'] : $page?->title),
+            'body' => $category ? $category->description : (($snapshot !== null ? $snapshot['configuration']['body'] : $page?->body) ?? $profile['description']), 'images' => $images,
+            'category' => $family === 'category' ? ['name' => $category->name ?? 'Catégorie'] : null, 'products' => $products];
 
         return response()->view('storefront.layouts.app', ['data' => $data, 'family' => $family, 'templates' => [
-            'header' => $candidateFamily === 'header' && $candidate !== null ? $candidate : $draft->header_template,
-            'footer' => $candidateFamily === 'footer' && $candidate !== null ? $candidate : $draft->footer_template,
-            'page' => ($layoutPreview === [] ? $candidate : null) ?? ($family === 'home' ? $draft->home_template : ($page->template ?? $draft->category_template)),
+            'header' => $candidateFamily === 'header' && $candidate !== null ? $candidate : ($snapshot !== null ? $snapshot['configuration']['header'] : $layout->header_template),
+            'footer' => $candidateFamily === 'footer' && $candidate !== null ? $candidate : ($snapshot !== null ? $snapshot['configuration']['footer'] : $layout->footer_template),
+            'page' => ($layoutPreview === [] ? $candidate : null) ?? ($snapshot !== null ? $snapshot['configuration']['page'] : ($family === 'home' ? $layout->home_template : ($layoutPage->template ?? $layout->category_template))),
         ]])->header('Cache-Control', 'private, no-store')->header('X-Robots-Tag', 'noindex, nofollow');
     }
 
@@ -179,16 +208,16 @@ final class AppearanceController extends Controller
 
     public function updateTemplates(Request $request): RedirectResponse
     {
-        $data = $request->validate(['version' => ['required', 'integer', 'min:1'], 'page' => ['required', 'string', 'max:36'], 'template' => ['nullable', 'string', 'max:255']]);
+        $data = $request->validate(['version' => ['required', 'integer', 'min:1'], 'published_version' => ['required', 'integer', 'min:1'], 'page' => ['required', 'string', 'max:36'], 'template' => ['nullable', 'string', 'max:255']]);
         if (in_array($data['page'], ['home', 'category-default'], true)) {
             $field = $data['page'] === 'home' ? 'home_template' : 'category_template';
             abort_unless(isset($data['template']), 422);
-            $this->appearance->updateDraftTemplates($this->tenantActor(), (int) $data['version'], [$field => $data['template']]);
+            app(AppearancePublicationService::class)->applyTemplate($this->tenantActor(), (int) $data['version'], (int) $data['published_version'], $field, $data['template']);
         } else {
-            $this->appearance->updateCategoryTemplate($this->tenantActor(), (int) $data['version'], $data['page'], $data['template'] ?? null);
+            app(AppearancePublicationService::class)->applyTemplate($this->tenantActor(), (int) $data['version'], (int) $data['published_version'], 'category_override', $data['template'] ?? null, $data['page']);
         }
 
-        return redirect()->route('tenant.admin.storefront.templates', ['page' => $data['page']])->with('status', 'Brouillon mis à jour.');
+        return redirect()->route('tenant.admin.storefront.templates', ['page' => $data['page']])->with('status', 'Template appliqué.');
     }
 
     public function updateHeader(Request $request): RedirectResponse
@@ -203,11 +232,11 @@ final class AppearanceController extends Controller
 
     private function updateSingle(Request $request, string $field): RedirectResponse
     {
-        $data = $request->validate(['version' => ['required', 'integer', 'min:1'], 'template' => ['required', 'string', 'max:255']]);
-        $this->appearance->updateDraftTemplates($this->tenantActor(), (int) $data['version'], [$field => $data['template']]);
+        $data = $request->validate(['version' => ['required', 'integer', 'min:1'], 'published_version' => ['required', 'integer', 'min:1'], 'template' => ['required', 'string', 'max:255'], 'replace_draft' => ['sometimes', 'accepted']]);
+        app(AppearancePublicationService::class)->applyTemplate($this->tenantActor(), (int) $data['version'], (int) $data['published_version'], $field, $data['template'], replaceDraft: isset($data['replace_draft']));
 
         return redirect()->route($field === 'header_template' ? 'tenant.admin.storefront.header' : 'tenant.admin.storefront.footer')
-            ->with('status', 'Brouillon mis à jour.');
+            ->with('status', 'Template appliqué.');
     }
 
     public function updateContent(Request $request): RedirectResponse
@@ -229,8 +258,8 @@ final class AppearanceController extends Controller
 
     public function updateCategoryTemplate(Request $request): RedirectResponse
     {
-        $data = $request->validate(['version' => ['required', 'integer', 'min:1'], 'category' => ['required', 'uuid'], 'template' => ['nullable', 'string', 'max:255']]);
-        $this->appearance->updateCategoryTemplate($this->tenantActor(), (int) $data['version'], $data['category'], $data['template'] ?? null);
+        $data = $request->validate(['version' => ['required', 'integer', 'min:1'], 'published_version' => ['required', 'integer', 'min:1'], 'category' => ['required', 'uuid'], 'template' => ['nullable', 'string', 'max:255']]);
+        app(AppearancePublicationService::class)->applyTemplate($this->tenantActor(), (int) $data['version'], (int) $data['published_version'], 'category_override', $data['template'] ?? null, $data['category']);
 
         return $this->done();
     }
@@ -267,12 +296,30 @@ final class AppearanceController extends Controller
         return $this->done($data['category'] ?? null);
     }
 
-    public function publish(Request $request, AppearancePublicationService $service): RedirectResponse
+    public function publish(Request $request, AppearancePublicationService $service): RedirectResponse|JsonResponse
     {
-        $data = $request->validate(['version' => ['required', 'integer', 'min:1']]);
-        $service->publish($this->tenantActor(), (int) $data['version']);
+        $data = $request->validate(['version' => ['required', 'integer', 'min:1'], 'published_version' => ['required', 'integer', 'min:1'], 'category' => ['nullable', 'uuid'],
+            'title' => ['nullable', 'string', 'max:255'], 'body' => ['nullable', 'string', 'max:10000'],
+            'content_present' => ['required', 'boolean'], 'images_present' => ['required', 'boolean'], 'images' => ['sometimes', 'array'],
+            'images.*' => ['required', 'uuid', 'distinct'], 'new_images' => ['sometimes', 'array'],
+            'new_images.*' => ['required', 'file', 'max:5120']]);
+        $uploads = $request->file('new_images', []);
+        abort_unless(is_array($uploads), 422);
+        abort_if(! (bool) $data['images_present'] && ($uploads !== [] || isset($data['images'])), 422);
+        $service->publishPage($this->tenantActor(), (int) $data['version'], (int) $data['published_version'], $data['category'] ?? null,
+            $data['title'] ?? null, $data['body'] ?? null, (bool) $data['images_present'] ? ($data['images'] ?? []) : null,
+            $uploads, (bool) $data['content_present']);
 
-        return $this->done();
+        $parameters = empty($data['category']) ? [] : ['category' => $data['category']];
+        if ($request->expectsJson()) {
+            $request->session()->flash('status', 'Page publiée.');
+
+            return response()->json(['message' => 'Page publiée.',
+                'redirect' => route('tenant.admin.storefront.index', $parameters, absolute: false)]);
+        }
+
+        return redirect()->route('tenant.admin.storefront.index', $parameters)
+            ->with('status', 'Page publiée.');
     }
 
     public function discard(Request $request): RedirectResponse

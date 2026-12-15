@@ -9,6 +9,7 @@ use App\Models\Central\Subscriptions\Subscription;
 use App\Models\Central\Subscriptions\SubscriptionRequest;
 use App\Models\Central\Users\User;
 use App\Notifications\Central\Subscriptions\SubscriptionWorkflowNotification;
+use App\Services\Central\Tenants\DemoDeliveryIsolation;
 use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -87,6 +88,9 @@ class SubscriptionWorkflowNotifier
 
     private function afterCommit(string $event, Closure $send): void
     {
+        if (DemoDeliveryIsolation::active()) {
+            return;
+        }
         DB::afterCommit(function () use ($event, $send): void {
             try {
                 $send();

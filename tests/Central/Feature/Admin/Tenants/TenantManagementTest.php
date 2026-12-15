@@ -7,9 +7,11 @@ use App\Jobs\Central\ProvisionTenantDatabase;
 use App\Jobs\Central\SyncTenantProfile;
 use App\Models\Central\Audit\Activity;
 use App\Models\Central\Deployments\TenantSchemaDeployment;
+use App\Models\Central\Features\Feature;
 use App\Models\Central\Roles\Role;
 use App\Models\Central\Tenants\Tenant;
 use App\Models\User;
+use App\Services\Central\Plans\FreePlanCatalog;
 use App\Services\Central\Tenants\TenantProfileProjection;
 use App\Services\Central\Tenants\TenantStatusService;
 use Database\Seeders\Central\AuthorizationSeeder;
@@ -128,6 +130,9 @@ test('tenant readers search shops owners and domains without access to mutation 
 
 test('a delegated creator reserves an idempotent shop under the free quota without user management rights', function (): void {
     $this->seed(FreePlanSeeder::class);
+    app(FreePlanCatalog::class)->current()->features()
+        ->whereHas('feature', fn ($query) => $query->where('code', Feature::SHOPS_CODE))
+        ->firstOrFail()->update(['limit' => 2]);
     module05Admin();
     $actor = module05Actor('saas.tenants.create');
     $owner = User::factory()->create();

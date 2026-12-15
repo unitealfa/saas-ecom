@@ -100,3 +100,25 @@ git diff --check HEAD
 - Audit des secrets de l'historique Git et revue de la sélection finale. `demande.txt` et `demande2.txt` sont des fichiers de travail à conserver localement, hors du commit technique proposé.
 
 Résultats observés avant ce guide : PHPStan niveau 7 sans erreur ; 107 tests Laravel ciblés et 530 assertions ; 77 tests Python et 12 scénarios PowerShell ; reconstruction réelle après suppression d'un fichier de test, 8 services opérationnels, HTTP 200, arrêt propre et aucun marqueur. Ces résultats ne remplacent pas les validations encore ouvertes.
+
+## Récupération DEV et diagnostic des incidents de synchronisation
+
+Le lanceur reste l'unique point d'entrée normal. Les sources locales sont la référence de DEV, non celles d'un conteneur modifié. `operation.lock` sérialise les opérations ; `dev-watch.lock` protège une session Python. Arrêter la session par Ctrl+C et attendre la fin du lot avant une opération manuelle. Aucun SIGKILL volontaire, aucun montage du code local, aucune purge de volumes.
+
+| Symptôme | Diagnostic et action |
+|---|---|
+| Docker indisponible | Ouvrir Docker Desktop Linux, vérifier `docker --context desktop-linux info`, puis `./aydra.ps1 status`. |
+| Port 8080/5173 occupé | Vérifier `Get-NetTCPConnection -State Listen`, libérer le service concurrent sans modifier les volumes. |
+| `Source modifiee pendant la preparation` | Le synchroniseur ne copie aucun octet incompatible avec le manifeste ; il archive le lot non muté, attend une source stable et retente au maximum quatre fois par cycle. |
+| `dev-sync-incomplete.json` | `dev` valide le marqueur et son SHA-256, les journaux de maintenance et le profil DEV, exécute A9 en lecture seule, reconstruit les services de code puis vérifie l'inventaire, les empreintes, les workers, Horizon et `/up`. Le marqueur original n'est archivé qu'après réussite. En cas d'interruption il reste présent. |
+| MySQL code 137, OOM false | Seul ce cas d'arrêt anormal est admissible automatiquement. A9 préserve une archive physique privée `dev/mysql-incident-*` puis utilise la consultation SQL-only et InnoDB. Cette archive n'est pas une sauvegarde portable validée. Les vérifications A6/A9 et les confirmations de maintenance restent requises. |
+| MySQL OOM/corruption, Redis AOF invalide | Refus/échec du démarrage : lire les logs ciblés et examiner la sauvegarde. Ne pas réparer l'AOF ni forcer MySQL automatiquement. |
+| `a6-prepare-incomplete.json` | `./aydra.ps1 plan dev -Prepare` et confirmation RECOVER-PREPARE, uniquement pour la consultation SQL. |
+| `a6-maintenance-incomplete.json`, journal orphelin | `./aydra.ps1 recover-maintenance` : diagnostic seulement. Ne pas réessayer, restaurer ou effacer automatiquement. |
+| STABLE update marker | Parcours STABLE dédié ; ne pas appliquer la récupération DEV. |
+
+### Contrôles par service (lecture seule)
+
+`docker --context desktop-linux logs --tail 80 aydra-dev-<service>-1` avec `nginx`, `php-fpm`, `vite`, `horizon`, `provisioning`, `scheduler`, `mysql` ou `redis`. Examiner les logs localement, ne jamais transmettre des secrets. `docker --context desktop-linux inspect aydra-dev-mysql-1 --format '{{json .State}}'` donne ExitCode/OOMKilled/Health. MySQL : rechercher `Shutdown complete`, `InnoDB`, `ready for connections`. Redis : vérifier AOF et healthcheck, jamais `FLUSHALL` ni `redis-check-aof --fix` sur DEV. Horizon : vérifier processus et healthcheck ; ne pas vider les jobs. Provisioning : file MySQL transactionnelle centrale, non Redis. Scheduler : vérifier processus `schedule:work`. Nginx/PHP : HTTP `/up` avec Host DEV ; Vite : port 5173 et healthcheck. Ne pas publier un `docker inspect` complet ni les fichiers de secrets.
+
+Le journal `dev-sync.log` est rotatif, et `dev-sync-aborted-*.json` documente les abandons prouvés avant mutation. `dev-sync-recovered-*.json` conserve le marqueur originel. Les archives privées restent hors Git. Les étapes A9 vérifient l'état des migrations et des seeders ; elles ne prouvent pas l'intégrité exhaustive de toutes les lignes métier. La récupération d'un lot interrompu refuse une maintenance ou une approbation de données en attente : ne pas forcer le démarrage dans ce cas. Un arrêt externe de Windows/Docker Desktop ne peut pas être garanti par PowerShell. L'arrêt direct pendant une session Watch active exige toujours Ctrl+C dans son terminal. Redis/STABLE ne disposent pas d'une récupération automatique nouvelle. La validation Windows/Docker des nouvelles branches de récupération reste indispensable.

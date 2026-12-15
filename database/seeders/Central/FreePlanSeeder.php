@@ -22,18 +22,6 @@ class FreePlanSeeder extends Seeder
         }
 
         DB::transaction(function (): void {
-            // Ne pas recréer ni modifier un plan déjà existant.
-            $existing = Plan::withTrashed()->where('code', 'free')
-                ->orderByDesc('version')
-                ->lockForUpdate()
-                ->first();
-
-            if ($existing !== null) {
-                app(FreePlanCatalog::class)->current();
-
-                return;
-            }
-
             // Fonctionnalité : nombre de boutiques par propriétaire.
             $feature = Feature::withTrashed()->firstOrCreate(
                 ['code' => Feature::SHOPS_CODE],
@@ -61,24 +49,46 @@ class FreePlanSeeder extends Seeder
                 );
             }
 
-            // Valeurs initiales du plan gratuit.
+            $plans = Plan::withTrashed()->orderBy('id')->lockForUpdate()->get();
+            $features = Feature::where('is_active', true)->orderBy('id')->lockForUpdate()->get();
+            $latestVersion = $plans->where('code', 'free')->max('version');
+            $current = $plans->first(fn (Plan $item): bool => (bool) $item->is_default);
+            if ($current !== null && $current->code === 'free' && $current->name === 'Gratuit complet'
+                && $current->is_active && ! $current->trashed()
+                && $current->monthly_price === '0.00' && $current->annual_price === '0.00') {
+                $grants = $current->features()->orderBy('feature_id')->lockForUpdate()->get();
+                if ($grants->count() === $features->count()
+                    && $grants->every(fn (PlanFeature $grant): bool => $grant->is_active && $grant->limit === null
+                        && $features->contains('id', $grant->feature_id))) {
+                    return;
+                }
+            }
+
             $plan = Plan::create([
                 'code' => 'free',
-                'version' => 1,
-                'name' => 'Gratuit',
-                'description' => 'Deux boutiques maximum par propriétaire.',
+                'version' => ($latestVersion ?? 0) + 1,
+                'name' => 'Gratuit complet',
+                'description' => 'Toutes les fonctionnalités commerciales actives.',
                 'monthly_price' => '0.00',
                 'annual_price' => '0.00',
-                'is_active' => true,
+                'is_active' => false,
             ]);
 
-            // Quota initial : 2 boutiques.
-            PlanFeature::create([
-                'plan_id' => $plan->id,
-                'feature_id' => $feature->id,
-                'is_active' => true,
-                'limit' => 2,
-            ]);
+            foreach ($features as $item) {
+                PlanFeature::create(['plan_id' => $plan->id, 'feature_id' => $item->id,
+                    'is_active' => true, 'limit' => null]);
+            }
+            if ($current !== null) {
+                $current->forceFill(['is_default' => null])->save();
+            }
+            foreach ($plans->where('code', 'free')->where('is_active', true) as $previous) {
+                $previous->forceFill(['is_active' => false])->save();
+            }
+            $plan->forceFill(['is_active' => true, 'is_default' => true])->save();
+            app(FreePlanCatalog::class)->current();
+            activity('central')->performedOn($plan)->event('free_plan_complete_created')
+                ->withProperties(['previous_plan_uuid' => $current?->uuid, 'version' => $plan->version])
+                ->log('Nouvelle version du plan gratuit par défaut créée.');
         }, 3);
     }
 }

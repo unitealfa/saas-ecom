@@ -1,4 +1,3 @@
-
 name: tests
 
 on:
@@ -7,24 +6,112 @@ on:
       - main
       - dev
   pull_request:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+    inputs:
+      module:
+        description: 'Suite à exécuter'
+        type: choice
+        options: [all, shop, geography]
+        default: all
 
 permissions:
   contents: read
 
-jobs:
-  ci:
-    runs-on: ubuntu-latest
+concurrency:
+  group: tests-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
+jobs:
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      suite: ${{ steps.scope.outputs.scope }}
+      docker_checks: ${{ steps.scope.outputs.docker_checks }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Select validation scope
+        id: scope
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          MANUAL_MODULE: ${{ inputs.module }}
+        run: |
+          set -euo pipefail
+          scope=full
+          reason='Push, nightly run, manual full suite, or unknown impact.'
+          if [[ "$EVENT" == workflow_dispatch && "$MANUAL_MODULE" == shop ]]; then
+            scope=shop
+            reason='Manual selection: tenant shop and security tests.'
+          elif [[ "$EVENT" == workflow_dispatch && "$MANUAL_MODULE" == geography ]]; then
+            scope=geography
+            reason='Manual selection: geography, isolation and security tests.'
+          elif [[ "$EVENT" == pull_request && "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            mapfile -d '' changed < <(git diff --name-only --no-renames -z "$BASE_SHA" HEAD)
+            shop=true
+            geography=true
+            if ((${#changed[@]} == 0)); then shop=false; geography=false; fi
+            for file in "${changed[@]}"; do
+              if [[ ! -f "$file" ]]; then shop=false; geography=false; fi
+              case "$file" in
+                resources/views/tenant/pages/admin/shop/*|tests/Tenant/Feature/Shop/*Test.php) ;;
+                *) shop=false ;;
+              esac
+              case "$file" in
+                resources/views/central/pages/admin/geography/*|resources/views/central/pages/admin/countries/*|tests/Central/Feature/Admin/Geography/*Test.php|tests/Central/Feature/Admin/Countries/*Test.php) ;;
+                *) geography=false ;;
+              esac
+            done
+            if [[ "$shop" == true ]]; then
+              scope=shop
+              reason='Only tenant shop views or their tests changed.'
+            elif [[ "$geography" == true ]]; then
+              scope=geography
+              reason='Only geography or country views or their tests changed.'
+            fi
+          fi
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
+          if [[ "$scope" == full ]]; then echo 'docker_checks=true' >> "$GITHUB_OUTPUT"; else echo 'docker_checks=false' >> "$GITHUB_OUTPUT"; fi
+          echo "### Validation scope: $scope" >> "$GITHUB_STEP_SUMMARY"
+          echo "$reason" >> "$GITHUB_STEP_SUMMARY"
+          case "$scope" in
+            shop) echo 'Laravel: tests/Tenant and central authorization; Docker scripts unchanged.' >> "$GITHUB_STEP_SUMMARY" ;;
+            geography) echo 'Laravel: geography, countries, reference catalogs, tenant isolation and central authorization; Docker scripts unchanged.' >> "$GITHUB_STEP_SUMMARY" ;;
+            *) echo 'Laravel: full suite; Docker: isolated Python and PowerShell maintenance suites.' >> "$GITHUB_STEP_SUMMARY" ;;
+          esac
+
+  ci:
+    needs: scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
     services:
       mysql:
         image: mysql:8.0.46
         env:
           MYSQL_DATABASE: aydra
           MYSQL_ROOT_PASSWORD: ci_test_password
+          MYSQL_ROOT_HOST: '%'
         ports:
           - 3306:3306
         options: >-
           --health-cmd="mysqladmin ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+      redis:
+        image: redis:8.10.3-alpine
+        ports:
+          - 16379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
           --health-interval=10s
           --health-timeout=5s
           --health-retries=10
@@ -37,10 +124,17 @@ jobs:
       DB_USERNAME: root
       DB_PASSWORD: ci_test_password
       DB_URL: ""
+      AYDRA_TEST_REDIS_PORT: '16379'
+      REDIS_HOST: 127.0.0.1
+      REDIS_PORT: '16379'
+      REDIS_URL: ""
 
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup PHP
         uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
@@ -48,6 +142,11 @@ jobs:
           php-version: '8.5'
           tools: composer:v2
           coverage: none
+          extensions: mbstring, pdo_mysql, gd, intl, zip, bcmath, pcntl, redis
+
+      - name: Verify required PHP extensions
+        run: |
+          php -r 'foreach (["pdo_mysql", "gd", "intl", "zip", "bcmath", "pcntl", "redis"] as $extension) { if (!extension_loaded($extension)) { fwrite(STDERR, "Missing PHP extension: $extension\n"); exit(1); } } if (!function_exists("imagewebp")) { fwrite(STDERR, "GD WebP is missing\n"); exit(1); }'
 
       - name: Setup Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
@@ -55,23 +154,112 @@ jobs:
           node-version: '24'
           cache: npm
 
+      - name: Cache Composer downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.cache/composer/files
+          key: composer-${{ runner.os }}-php85-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-php85-
+
+      - name: Cache PHPStan results
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: /tmp/phpstan
+          key: phpstan-${{ runner.os }}-php85-${{ hashFiles('composer.lock', 'phpstan.neon', 'phpstan/stubs/**') }}-${{ github.sha }}
+          restore-keys: phpstan-${{ runner.os }}-php85-${{ hashFiles('composer.lock', 'phpstan.neon', 'phpstan/stubs/**') }}-
+
+      - name: Cache compiled frontend
+        id: assets
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: public/build
+          key: assets-${{ runner.os }}-${{ hashFiles('package-lock.json', 'vite.config.js', 'resources/**', 'public/**') }}
+
       - name: Setup Application
         run: |
           composer install --prefer-dist --no-interaction
           cp .env.example .env
           php artisan key:generate --no-interaction
+
+      - name: Build frontend when inputs changed
+        if: steps.assets.outputs.cache-hit != 'true'
+        run: |
           npm ci
           npm run build
 
       - name: Validate storefront templates
         run: php artisan aydra:storefront-templates:validate
 
-      - name: Run CI Checks
-        run: composer ci:check
+      - name: Check PHP style
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT" != pull_request || ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            vendor/bin/pint --test
+          else
+            mapfile -d '' php_files < <(git diff --name-only --diff-filter=ACMR --no-renames -z "$BASE_SHA" HEAD -- '*.php')
+            if ((${#php_files[@]})); then vendor/bin/pint --test -- "${php_files[@]}"; fi
+          fi
+
+      - name: Static analysis
+        run: vendor/bin/phpstan analyse --memory-limit=512M --no-progress
+
+      - name: Full Laravel suite
+        if: needs.scope.outputs.suite == 'full'
+        run: php artisan test --compact
+
+      - name: Tenant and authorization regression suites
+        if: needs.scope.outputs.suite == 'shop'
+        run: php artisan test --compact tests/Tenant tests/Central/Feature/Authorization
+
+      - name: Geography, isolation and authorization regression suites
+        if: needs.scope.outputs.suite == 'geography'
+        run: >-
+          php artisan test --compact tests/Central/Feature/Admin/Geography
+          tests/Central/Feature/Admin/Countries tests/Central/Integration/GeographyIsolationTest.php
+          tests/Central/Integration/CountryCatalogTest.php tests/Central/Feature/Authorization
+          tests/Tenant/Feature/TenantAdministrationIsolationTest.php
+
+  docker-validation:
+    needs: scope
+    if: needs.scope.outputs.docker_checks == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run isolated Python maintenance tests
+        shell: pwsh
+        run: |
+          python -B -m unittest discover -s tests -p 'Aydra*Test.py' -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($script in @('AydraMaintenanceRecovery.py','AydraSeederAudit.py','AydraStartup.py','AydraBackupHistory.py','AydraMigrationSourceBaseline.py')) {
+            python -B "deployment/docker/$script" --self-test
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Run isolated PowerShell maintenance tests
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($entry in @(
+            @('tests/AydraStartupTest.ps1','deployment/docker/AydraStartup.ps1'),
+            @('tests/AydraFreePlanOrchestrationTest.ps1','deployment/docker/AydraMaintenance.ps1'),
+            @('tests/AydraFinalizeMaintenanceTest.ps1','deployment/docker/AydraMaintenance.ps1')
+          )) {
+            & powershell.exe -NoProfile -NonInteractive -File $entry[0] -Module (Join-Path $PWD $entry[1])
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
   publish-stable:
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
-    needs: ci
+    needs: [ci, docker-validation]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: write
       packages: write
@@ -83,6 +271,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Cache Docker build layers
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ${{ runner.temp }}/aydra-buildcache
+          key: buildkit-${{ runner.os }}-${{ hashFiles('deployment/docker/Dockerfile.alpine', 'composer.lock', 'package-lock.json') }}-${{ github.sha }}
+          restore-keys: buildkit-${{ runner.os }}-${{ hashFiles('deployment/docker/Dockerfile.alpine', 'composer.lock', 'package-lock.json') }}-
       - name: Build and publish coherent release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -102,9 +296,12 @@ jobs:
           fi
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GH_ACTOR" --password-stdin
           trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          docker buildx create --name aydra-ci --driver docker-container --use
           for kind in web worker nginx; do
             image="ghcr.io/unitealfa/aydra-$kind:$SHA"
-            docker build --file deployment/docker/Dockerfile.alpine --target "$kind" \
+            docker buildx build --load --file deployment/docker/Dockerfile.alpine --target "$kind" \
+              --cache-from "type=local,src=$RUNNER_TEMP/aydra-buildcache/$kind" \
+              --cache-to "type=local,dest=$RUNNER_TEMP/aydra-buildcache/$kind,mode=max" \
               --label "org.opencontainers.image.revision=$SHA" \
               --label "org.opencontainers.image.source=https://github.com/$GH_REPO" \
               --tag "$image" .

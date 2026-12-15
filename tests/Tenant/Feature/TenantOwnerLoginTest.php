@@ -15,6 +15,7 @@ use App\Models\Tenant\Products\Product;
 use App\Models\Tenant\Storefront\Appearance;
 use App\Models\Tenant\Users\User as LocalUser;
 use App\Models\User;
+use App\Services\Central\Plans\FreePlanCatalog;
 use App\Services\Central\Subscriptions\DefaultSubscription;
 use App\Services\Tenant\Auth\OwnerLoginService;
 use App\Services\Tenant\Authorization\AuthorizationUpgradeService;
@@ -118,9 +119,11 @@ test('verified owners enter their shop once through a browser-bound signed grant
     $this->get($base.'/admin/apparence')->assertOk()->assertSee('Vue de la boutique');
     $this->post($base.'/admin/apparence/initialiser')->assertRedirect();
     $this->get($base.'/admin/apparence')->assertOk()->assertSee('Contenu')
-        ->assertSee('Aperçu privé du brouillon')->assertSee('Voir la version publiée');
+        ->assertSee('Aperçu privé du brouillon')->assertSee('Voir la version publiée')
+        ->assertDontSee('Enregistrer le brouillon')->assertDontSee('Abandonner le brouillon')
+        ->assertDontSee('Pages catégories');
     $this->get($base.'/admin/apparence/en-tete')->assertOk()->assertSee('Classique')
-        ->assertSee('Template sélectionné dans le brouillon')->assertSee('Aperçu privé de l’en-tête')
+        ->assertSee('Template actif')->assertSee('Aperçu privé de l’en-tête')
         ->assertSee('Ordinateur')->assertSee('Mobile');
     $this->get($base.'/admin/apparence/en-tete?candidate=classic')->assertOk();
     $this->get($base.'/admin/apparence/en-tete?candidate=unknown')->assertRedirect();
@@ -128,7 +131,7 @@ test('verified owners enter their shop once through a browser-bound signed grant
     $this->get($base.'/admin/apparence/apercu?preview_family=header&candidate=classic')
         ->assertOk()->assertSee('Accueil')->assertDontSee('Sous-catégories de');
     $this->get($base.'/admin/apparence/pied-de-page')->assertOk()->assertSee('Classique')
-        ->assertSee('Template sélectionné dans le brouillon')->assertSee('Aperçu privé du pied de page')
+        ->assertSee('Template actif')->assertSee('Aperçu privé du pied de page')
         ->assertSee('Ordinateur')->assertSee('Mobile');
     $this->get($base.'/admin/apparence/pied-de-page?candidate=classic')->assertOk();
     $this->get($base.'/admin/apparence/pied-de-page?candidate=unknown')->assertRedirect();
@@ -150,12 +153,16 @@ test('verified owners enter their shop once through a browser-bound signed grant
     $tenant->run(fn () => LocalUser::where('central_user_uuid', $owner->uuid)->sole()->givePermissionTo('shop.storefront.preview'));
     $version = $tenant->run(fn () => Appearance::where('state', 1)->sole()->version);
     expect($version)->toBe(1);
-    $this->put($base.'/admin/apparence/templates', ['version' => $version, 'page' => 'home', 'template' => 'classic'])->assertRedirect();
-    $this->put($base.'/admin/apparence/templates', ['version' => $version, 'page' => 'home', 'template' => 'classic'])->assertRedirect();
+    $this->put($base.'/admin/apparence/templates', ['version' => $version, 'published_version' => 1, 'page' => 'home', 'template' => 'classic'])->assertRedirect();
+    $this->put($base.'/admin/apparence/templates', ['version' => $version, 'published_version' => 1, 'page' => 'home', 'template' => 'classic'])->assertRedirect();
     expect(request()->session()->get('errors.default.messages.version'))->not->toBeEmpty();
     $this->put($base.'/admin/apparence/contenu', ['version' => 2, 'title' => 'Titre brouillon', 'body' => 'Texte privé'])->assertRedirect();
     $this->get($base.'/admin/apparence/apercu')->assertOk()->assertSee('Titre brouillon')->assertSee('Texte privé');
     $this->get($base)->assertOk()->assertDontSee('Titre brouillon')->assertDontSee('Texte privé');
+    $this->withCredentials()->postJson($base.'/admin/apparence/publier', ['version' => 3, 'published_version' => 2, 'content_present' => 1, 'images_present' => 1,
+        'title' => 'Titre publié en un clic', 'body' => 'Texte publié', 'images' => []])
+        ->assertOk()->assertJsonPath('message', 'Page publiée.');
+    $this->get($base)->assertOk()->assertSee('Titre publié en un clic')->assertSee('Texte publié');
     $this->get($base.'/admin/apparence/apercu')->assertOk()
         ->assertHeader('X-Robots-Tag', 'noindex, nofollow')
         ->assertHeader('Cache-Control', 'no-store, private');
@@ -182,16 +189,16 @@ test('verified owners enter their shop once through a browser-bound signed grant
     $parentUuid = $tenant->run(fn () => Category::where('slug', 'vetements')->sole()->uuid);
     $this->get($base.'/admin/apparence?category='.$parentUuid)->assertOk()
         ->assertSee('Vêtements')->assertSee('Aperçu privé du brouillon');
-    $this->get($base.'/admin/apparence/categories?search=Vêtements')->assertOk()
-        ->assertSee('Vêtements')->assertSee('Produits publics : 0')->assertSee('Personnaliser');
+    $this->get($base.'/admin/apparence/categories?category='.$parentUuid)
+        ->assertRedirect(route('tenant.admin.storefront.index', ['category' => $parentUuid]));
     $this->get($base.'/admin/apparence/apercu?preview_family=header&candidate=classic')
         ->assertOk()->assertSee('Vêtements')->assertSee('preview_family=header');
     $this->get($base.'/admin/apparence/apercu?preview_family=footer&candidate=classic')
         ->assertOk()->assertSee('Vêtements')->assertSee('preview_family=footer');
-    $this->put($base.'/admin/apparence/contenu', ['version' => 3, 'category' => $parentUuid,
+    $this->put($base.'/admin/apparence/contenu', ['version' => 4, 'category' => $parentUuid,
         'title' => 'Présentation catégorie', 'body' => 'Texte catégorie'])->assertRedirect();
     expect(request()->session()->get('errors.default.messages.category'))->not->toBeEmpty();
-    $this->put($base.'/admin/apparence/contenu', ['version' => 3, 'category' => $parentUuid])->assertRedirect();
+    $this->put($base.'/admin/apparence/contenu', ['version' => 4, 'category' => $parentUuid])->assertRedirect();
     $preview = $this->get($base.'/admin/apparence/apercu?category='.$parentUuid)->assertOk()
         ->assertSee('Vêtements')->assertSee('Description de la catégorie')->assertDontSee('Présentation catégorie');
     $public = $this->get($base.'/categories/vetements')->assertOk()->assertSee('Description de la catégorie')->assertDontSee('Présentation catégorie');
@@ -347,7 +354,7 @@ test('verified owners enter their shop once through a browser-bound signed grant
     confirmQuotaFixture($owner, [$tenant->uuid]);
     $effectivePlanId = app(DefaultSubscription::class)->ensure($owner)->plan_id;
     expect(DB::table('merchant_quota_choices')->where('user_id', $owner->id)->exists())->toBeFalse()
-        ->and($effectivePlanId)->toBe(app(\App\Services\Central\Plans\FreePlanCatalog::class)->current()->id)
+        ->and($effectivePlanId)->toBe(app(FreePlanCatalog::class)->current()->id)
         ->and($effectivePlanId)->not->toBe($plan->id)
         ->and($tenant->run(fn () => LocalUser::where('uuid', $collaboratorUuid)->sole()->quota_disabled_at))->not->toBeNull();
     $this->get($base.'/admin')->assertOk()

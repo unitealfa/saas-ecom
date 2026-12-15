@@ -1,7 +1,11 @@
 <?php
 
+use App\Http\Controllers\Tenant\Admin\Shop\ShopProfileController;
 use App\Http\Controllers\Tenant\Admin\Storefront\AppearanceController;
 use Illuminate\Support\Facades\Route;
+
+Route::get('admin/apparence/identite-visuelle', [ShopProfileController::class, 'identity'])->name('admin.storefront.identity');
+Route::put('admin/apparence/identite-visuelle', [ShopProfileController::class, 'updateIdentity'])->name('admin.storefront.identity.update');
 
 Route::controller(AppearanceController::class)->prefix('admin/apparence')->name('admin.storefront.')->group(function (): void {
     Route::get('/', 'index')->name('index');

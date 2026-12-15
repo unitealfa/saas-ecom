@@ -16,8 +16,6 @@ class FreePlanCatalog
 
     private const string ZERO_PRICE = '0.00';
 
-    private const int SHOP_LIMIT = 2;
-
     public function current(): Plan
     {
         if (tenancy()->initialized) {
@@ -44,7 +42,6 @@ class FreePlanCatalog
         $hasQuota = PlanFeature::where('plan_id', $plan->id)
             ->where('feature_id', $feature->id)
             ->where('is_active', true)
-            ->when(! $plan->is_default, fn ($query) => $query->where('limit', self::SHOP_LIMIT))
             ->exists();
 
         if (! $hasQuota) {

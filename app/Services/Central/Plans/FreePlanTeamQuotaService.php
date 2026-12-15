@@ -193,7 +193,7 @@ final class FreePlanTeamQuotaService
                     }
                 }
 
-                // Revalidation du quota shops=2 sur la version source par FreePlanCatalog.
+                // Revalidation du quota boutiques sur la version source.
                 // Toutes les fonctionnalités hors équipe y compris shops sont copiées à l'identique.
                 $wasDefault = (bool) $current->is_default;
                 $current->forceFill(['is_active' => false, 'is_default' => null])->save();
@@ -211,8 +211,10 @@ final class FreePlanTeamQuotaService
     {
         $plan = Plan::where('code', 'free')->where('is_active', true)->orderByDesc('version')->first();
         if ($plan === null || $plan->monthly_price !== '0.00' || $plan->annual_price !== '0.00'
-            || ! $plan->features()->where('is_active', true)->where('limit', 2)
-                ->whereHas('feature', fn ($query) => $query->where('code', Feature::SHOPS_CODE)->where('is_active', true))->exists()) {
+            || ! $plan->features()->where('is_active', true)
+                ->whereHas('feature', fn ($query) => $query->where('code', Feature::SHOPS_CODE)->where('is_active', true)
+                    ->where('value_type', ValueTypeEnum::QUANTITY)->where('quota_scope', QuotaScopeEnum::OWNER)
+                    ->where('period', PeriodEnum::LIFETIME))->exists()) {
             $this->fail('plan', 'L’offre gratuite active ou son quota de boutiques est invalide.');
         }
 
