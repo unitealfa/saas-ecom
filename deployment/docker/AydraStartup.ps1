@@ -87,14 +87,10 @@ function Invoke-AydraStorefrontDemo($Profile,[string]$Root,[string]$Repo,$Profil
     }
     Assert-DemoContainerSource
     if ($createDemoConfig) {
-        # Unique fictional identity, local-only password; no real SMTP address.
-        # No secrets are passed in command-line arguments or written to the repo.
-        $generatedEmail = 'demo-' + [guid]::NewGuid().ToString('N') + '@aydra.example.test'
-        $randomBytes = New-Object byte[] 24
-        $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
-        try { $rng.GetBytes($randomBytes) } finally { $rng.Dispose() }
-        $generatedPassword = 'Aydra!9a' + [Convert]::ToBase64String($randomBytes).Replace('+','-').Replace('/','_').TrimEnd('=')
-        [Array]::Clear($randomBytes,0,$randomBytes.Length)
+        # AYDRA FIXED DEV DEMO v2: public test credentials, never production secrets.
+        # Existing private configurations are deliberately preserved.
+        $generatedEmail = 'merchant@example.test'
+        $generatedPassword = 'LocalTest!2026-Owner'
         $hashCode = 'echo password_hash(stream_get_contents(STDIN), PASSWORD_BCRYPT, ["cost" => 12]);'
         $passwordHash = (Invoke-AydraCompose -Profile $Profile -Arguments @('exec','-T','provisioning','php','-r',$hashCode) -InputText $generatedPassword -Timeout 60).Trim()
         if ($passwordHash -cnotmatch '^\$2y\$12\$[./A-Za-z0-9]{53}$') { throw 'Invalid generated demo password hash.' }
@@ -130,7 +126,7 @@ function Invoke-AydraStorefrontDemo($Profile,[string]$Root,[string]$Repo,$Profil
         Write-Host 'DEV demo credentials created locally. Save them in your password manager.' -ForegroundColor Green
         Write-Host ('Demo email    : ' + $generatedEmail)
         Write-Host ('Demo password : ' + $generatedPassword)
-        Write-Host 'Password shown only now. Do not share this console output.' -ForegroundColor Yellow
+        Write-Host 'Fixed DEV demo password. Never reuse it outside local DEV.' -ForegroundColor Yellow
         $generatedPassword = $null
     }
     Write-Host 'Initializing DEV demonstration shops (normal tenant provisioning; no real email).' -ForegroundColor Cyan
