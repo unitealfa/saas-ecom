@@ -5,6 +5,7 @@ use App\Http\Controllers\Tenant\Admin\Catalog\CategoryController;
 use App\Http\Controllers\Tenant\Admin\Catalog\TagController;
 use App\Http\Controllers\Tenant\Admin\Dashboard\DashboardController;
 use App\Http\Controllers\Tenant\Admin\Products\ProductController;
+use App\Http\Controllers\Tenant\Admin\Stock\StockController;
 use App\Http\Controllers\Tenant\Admin\Products\ProductPromotionController;
 use App\Http\Controllers\Tenant\Admin\Products\ProductReviewModerationController;
 use App\Http\Controllers\Tenant\Admin\Products\ProductImageController;
@@ -71,6 +72,12 @@ Route::middleware([
     require __DIR__.'/tenant/admin/shop-profile.php';
 
     Route::middleware(['auth:tenant', EnsureActiveTenantAccount::class])->group(function (): void {
+        Route::controller(StockController::class)->prefix('admin/stock')->name('admin.stock.')->group(function (): void {
+            Route::get('/', 'index')->name('index');
+            Route::get('{variant}', 'show')->whereUuid('variant')->name('show');
+            Route::post('{variant}/movements', 'store')->whereUuid('variant')->name('store');
+            Route::post('{variant}/transformations', 'transform')->whereUuid('variant')->name('transform');
+        });
         Route::get('admin/products/{product}/reviews', [ProductReviewModerationController::class, 'index'])->whereUuid('product')->name('admin.products.reviews');
         Route::patch('admin/products/{product}/reviews/{review}', [ProductReviewModerationController::class, 'update'])->whereUuid(['product', 'review'])->name('admin.products.reviews.update');
         Route::get('admin/products/{product}/promotions', [ProductPromotionController::class, 'index'])->whereUuid('product')->name('admin.products.promotions');
