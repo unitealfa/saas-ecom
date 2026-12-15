@@ -16,7 +16,7 @@ class Dashboard
     public function __construct(private CentralUserAccess $access) {}
 
     /**
-     * @return array{shops: Collection<int, array{uuid: string, name: string, status: string, ready: bool, status_value: value-of<StatusEnum>}>, staff: bool}
+     * @return array{shops: Collection<int, array{uuid: string, name: string, status: string, ready: bool, status_value: value-of<StatusEnum>, can_edit_profile: bool}>, staff: bool}
      */
     public function forUser(User $user): array
     {
@@ -60,6 +60,7 @@ class Dashboard
             if ($local === null) {
                 return false;
             }
+
             return $db->table('model_has_permissions as grants')->join('permissions', 'permissions.id', '=', 'grants.permission_id')
                 ->where('grants.model_type', 'shop_user')->where('grants.model_id', $local->id)
                 ->where('permissions.guard_name', 'tenant')->whereIn('permissions.name', ['shop.profile.view', 'shop.profile.update'])

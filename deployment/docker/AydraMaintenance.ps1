@@ -186,7 +186,7 @@ function Invoke-AydraMaintenance($Profile,[string]$Root,[string]$Repo,[switch]$R
     $freeSelected = [bool]($FreePlanUpgrade -and -not $snapshot.free_plan_ready)
     if ($FreePlanUpgrade -and $pending.Count) { throw 'Resolve central migrations before free plan maintenance.' }
     $freeSources = [ordered]@{
-        'database/seeders/Central/FreePlanSeeder.php' = '40557bff3bbcccbdf361858435e17510adb480cba6bee0a65ad64dea507070f4'
+        'database/seeders/Central/FreePlanSeeder.php' = '91d3905ad59c83938a9d1b734607553fd7dee80cef9252e98be21a8a21feae7b'
         'app/Services/Central/Plans/FreePlanCatalog.php' = '62f0fef6b81f8f28810dd386bfa30efd29df16c18b9651aae6eb7263aa8e8ec9'
         'app/Models/Central/Features/Feature.php' = 'cd58a021b7e35998b78e30ba23ce85274ef2630d3cbb81e6daf2e541b951baac'
         'app/Models/Central/Plans/Plan.php' = 'c69a15de2f444ec4be7e9891f86cefed6e549da60b59b430a5ffd9c6731565f5'

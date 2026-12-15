@@ -26,7 +26,10 @@ final class AppearancePublicationService
 
     public function __construct(private readonly AppearanceMediaService $media, private readonly TemplateRegistry $templates) {}
 
-    /** @param list<string>|null $imageUuids @param list<UploadedFile> $uploads */
+    /**
+     * @param  list<string>|null  $imageUuids
+     * @param  array<array-key, UploadedFile|array<array-key, UploadedFile>|null>  $uploads
+     */
     public function publishPage(User $actor, int $expectedVersion, int $expectedPublishedVersion, ?string $categoryUuid, ?string $title, ?string $body, ?array $imageUuids, array $uploads = [], bool $includeContent = true): void
     {
         abort_unless(tenancy()->initialized && tenant() !== null, 403);
@@ -117,7 +120,7 @@ final class AppearancePublicationService
                 }
                 foreach ([[$draft, $draftPage], [$published, $publishedPage]] as [$appearance, $page]) {
                     $page ??= (new AppearancePage)->forceFill(['appearance_id' => $appearance->id, 'category_id' => $category?->id,
-                        'page_key' => $category?->uuid ?? 'home']);
+                        'page_key' => $category === null ? 'home' : $category->uuid]);
                     if ($category === null && $includeContent) {
                         $page->forceFill(['title' => $title, 'body' => $body]);
                     }

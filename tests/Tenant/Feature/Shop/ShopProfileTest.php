@@ -4,16 +4,27 @@ use App\Enums\Tenant\Users\MembershipStatusEnum;
 use App\Enums\Tenant\Users\StatusEnum;
 use App\Models\Central\Tenants\Tenant;
 use App\Models\Tenant\Audit\Activity;
+use App\Models\Tenant\Catalog\Category;
 use App\Models\Tenant\Media\Media;
 use App\Models\Tenant\Permissions\Permission;
 use App\Models\Tenant\Shop\Shop;
+use App\Models\Tenant\Shop\ShopAddress;
+use App\Models\Tenant\Storefront\Appearance;
 use App\Models\Tenant\Users\User;
+use App\Services\Tenant\Authorization\TenantPermissionCatalog;
+use App\Services\Tenant\Shop\ShopAddressService;
 use App\Services\Tenant\Shop\ShopProfileCatalog;
 use App\Services\Tenant\Shop\ShopProfileService;
+use App\Services\Tenant\Shop\ShopSocialLinkService;
+use App\Services\Tenant\Storefront\AppearanceMediaService;
+use App\Services\Tenant\Storefront\AppearancePublicationService;
+use App\Services\Tenant\Storefront\AppearanceService;
 use App\Services\Tenant\Storefront\TemplateRegistry;
 use Database\Seeders\Tenant\ShopProfilePermissionSeeder;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
@@ -68,8 +79,8 @@ test('combined storefront changes never cross shop databases or media', function
     $second = Tenant::factory()->create();
     $prepare = function (string $label) use ($geography): array {
         $actor = profileEditor();
-        \App\Services\Tenant\Authorization\TenantPermissionCatalog::seed();
-        \Illuminate\Support\Facades\DB::table('tenant_authorization_state')->where('id', 1)->update(['individual_only' => true]);
+        TenantPermissionCatalog::seed();
+        DB::table('tenant_authorization_state')->where('id', 1)->update(['individual_only' => true]);
         $actor->givePermissionTo(['shop.branding.update', 'shop.addresses.create', 'shop.social-links.create',
             'shop.storefront.publish', 'shop.storefront.content.update', 'shop.storefront.media.update',
             'shop.storefront.templates.update', 'shop.storefront.header.update', 'shop.storefront.footer.update']);
@@ -78,28 +89,28 @@ test('combined storefront changes never cross shop databases or media', function
         $payload = profilePayload($shop);
         $payload['contact_email'] = strtolower($label).'@example.test';
         $profile->update($actor, $payload, UploadedFile::fake()->image('logo.png'), UploadedFile::fake()->image('icon.png'));
-        $addressService = app(\App\Services\Tenant\Shop\ShopAddressService::class);
+        $addressService = app(ShopAddressService::class);
         $addressService->save($actor, [...$geography, 'label' => $label, 'address' => 'Adresse '.$label,
             'position' => 0, 'visible' => true, 'is_primary' => true,
             'opening_hours' => ['mon' => [['opens_at' => '09:00', 'closes_at' => '17:00', 'closes_next_day' => false]]]]);
-        $address = \App\Models\Tenant\Shop\ShopAddress::sole();
-        app(\App\Services\Tenant\Shop\ShopSocialLinkService::class)->save($actor, ['label' => $label,
+        $address = ShopAddress::sole();
+        app(ShopSocialLinkService::class)->save($actor, ['label' => $label,
             'network' => 'Instagram', 'url' => 'https://example.test/'.strtolower($label),
             'address_uuid' => $address->uuid, 'position' => 0, 'visible' => true]);
-        $category = new \App\Models\Tenant\Catalog\Category;
+        $category = new Category;
         $category->forceFill(['record_type' => 1, 'name' => $label, 'slug' => strtolower($label), 'position' => 0, 'is_active' => true])->save();
-        $appearance = app(\App\Services\Tenant\Storefront\AppearanceService::class);
+        $appearance = app(AppearanceService::class);
         $appearance->initialize();
-        $publication = app(\App\Services\Tenant\Storefront\AppearancePublicationService::class);
+        $publication = app(AppearancePublicationService::class);
         $publication->publishPage($actor, 1, 1, null, 'Titre '.$label, 'Texte '.$label, [], [UploadedFile::fake()->image('page.png')]);
         $templates = $label === 'BoutiqueA'
             ? ['home_template' => 'contrast', 'category_override' => 'minimal', 'header_template' => 'editorial', 'footer_template' => 'contrast']
             : ['home_template' => 'minimal', 'category_override' => 'contrast', 'header_template' => 'classic', 'footer_template' => 'editorial'];
         foreach ($templates as $field => $template) {
-            $version = \App\Models\Tenant\Storefront\Appearance::where('state', 1)->sole()->version;
+            $version = Appearance::where('state', 1)->sole()->version;
             $publication->applyTemplate($actor, $version, $version, $field, $template, $field === 'category_override' ? $category->uuid : null);
         }
-        $page = \App\Models\Tenant\Storefront\Appearance::where('state', 2)->sole()->pages()->whereNull('category_id')->sole();
+        $page = Appearance::where('state', 2)->sole()->pages()->whereNull('category_id')->sole();
         $media = $page->images()->with('media')->sole()->media;
 
         return ['actor' => $actor, 'category' => $category->uuid, 'page' => $page->uuid, 'media' => $media->uuid,
@@ -115,17 +126,17 @@ test('combined storefront changes never cross shop databases or media', function
         ->and($a['home']['footer'])->not->toBe($b['home']['footer'])
         ->and($a['home']['page'])->not->toBe($b['home']['page']);
     $second->run(function () use ($a, $b): void {
-        $appearance = app(\App\Services\Tenant\Storefront\AppearanceService::class);
-        $category = \App\Models\Tenant\Catalog\Category::where('uuid', $b['category'])->sole();
+        $appearance = app(AppearanceService::class);
+        $category = Category::where('uuid', $b['category'])->sole();
         expect(app(ShopProfileCatalog::class)->publicProfile())->toEqual($b['profile'])
             ->and($appearance->published())->toEqual($b['home'])
             ->and($appearance->publishedImages())->toEqual($b['images'])
             ->and($appearance->published($category->id))->toEqual($b['category_config']);
-        expect(fn () => app(\App\Services\Tenant\Storefront\AppearanceMediaService::class)->publishedImage($a['page'], $a['media']))
-            ->toThrow(\Illuminate\Database\Eloquent\ModelNotFoundException::class);
-        expect(fn () => app(\App\Services\Tenant\Storefront\AppearancePublicationService::class)
+        expect(fn () => app(AppearanceMediaService::class)->publishedImage($a['page'], $a['media']))
+            ->toThrow(ModelNotFoundException::class);
+        expect(fn () => app(AppearancePublicationService::class)
             ->applyTemplate($b['actor'], 6, 6, 'category_override', 'classic', $a['category']))
-            ->toThrow(\Illuminate\Database\Eloquent\ModelNotFoundException::class);
+            ->toThrow(ModelNotFoundException::class);
     });
 });
 
@@ -291,7 +302,6 @@ test('failed branding update rolls back the media and its file', function (): vo
             ->and(Storage::disk('local')->allFiles('shops/'.$tenant->uuid.'/branding'))->toBe([]);
     });
 });
-
 
 test('profile without obsolete appearance fields preserves stored settings and branding', function (): void {
     $tenant = Tenant::factory()->create();

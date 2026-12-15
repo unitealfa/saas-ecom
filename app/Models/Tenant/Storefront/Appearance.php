@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Stancl\Tenancy\Database\Concerns\TenantConnection;
 
+/** @property AppearanceState $state */
 class Appearance extends Model
 {
     use HasPublicUuid, TenantConnection;
