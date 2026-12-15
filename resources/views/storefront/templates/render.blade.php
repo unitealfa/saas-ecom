@@ -228,7 +228,9 @@
                     <p data-storefront-preview-body class="whitespace-pre-line" @if (empty($data['body'])) hidden @endif>{{ $data['body'] ?? '' }}</p>
                     @break
                 @case('images')
-                    <div data-storefront-preview-images class="min-h-16">@include('storefront.components.images', ['images' => $data['images'] ?? [], 'imageClass' => $imageClass])</div>
+                    @if ($template['family'] === 'home')
+                        <div data-storefront-preview-images class="min-h-16">@include('storefront.components.images', ['images' => $data['images'] ?? [], 'imageClass' => $imageClass])</div>
+                    @endif
                     @break
                 @case('products')
                     @forelse ($data['products'] ?? [] as $product)
