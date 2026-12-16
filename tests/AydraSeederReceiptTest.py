@@ -60,11 +60,30 @@ class SeederPlanGuardTest(unittest.TestCase):
 
     def test_all_declared_dependencies_have_fixed_hashes(self):
         import re
-        self.assertEqual(len(self.planner.SPECS),25)
+        self.assertEqual(len(self.planner.SPECS),26)
+        self.assertIn('LandingPageQuotaFeatureSeeder', self.planner.SPECS)
         self.assertNotIn('FreePlanSeeder', self.planner.SPECS)
         deps = [h for s in self.planner.SPECS.values() for h in s['dependencies'].values()]
         self.assertTrue(deps)
         self.assertTrue(all(isinstance(h,str) and re.fullmatch('[0-9a-f]{64}',h) for h in deps))
+
+    def test_landing_spec_matches_runner_and_has_fixed_dependencies(self):
+        root = Path(__file__).resolve().parents[1]
+        import re
+        runner = (root / 'deployment/docker/AydraMaintenance.php').read_text(encoding='utf-8-sig')
+        entries = json.loads(re.search(r"<<<'A7SPEC'\n(.*?)\nA7SPEC,", runner, re.S).group(1))
+        self.assertEqual(set(entries), set(self.planner.SPECS))
+        spec = self.planner.SPECS['LandingPageQuotaFeatureSeeder']
+        self.assertEqual(digest((root / spec['path']).read_bytes()), spec['sha256'])
+        self.assertEqual(entries['LandingPageQuotaFeatureSeeder']['models'], [['App\\Models\\Central\\Features\\Feature', ['code']]])
+        for name, expected in self.planner.SPECS.items():
+            self.assertEqual(entries[name]['sha256'], expected['sha256'])
+            self.assertEqual(set(entries[name]['dependencies']), set(expected['dependencies']))
+            for path, value in entries[name]['dependencies'].items():
+                if value is not None:
+                    self.assertEqual(value, expected['dependencies'][path])
+        for path, value in spec['dependencies'].items():
+            self.assertEqual(digest((root / path).read_bytes()), value)
 
     def test_signature_format_is_unchanged(self):
         with self.patch.object(self.planner, 'SPECS', self.specs):

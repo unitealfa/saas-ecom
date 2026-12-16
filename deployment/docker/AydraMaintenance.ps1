@@ -1,5 +1,39 @@
 #Requires -Version 5.1
 # A6 explicit DEV maintenance. Runs under the launcher's existing operation lock.
+# New receipts carry the exact optional grant state; old receipts keep their original checks.
+function Get-AydraLandingFreePlanSql($Free) {
+    $codes = @('landing_pages','landing_page_urls_per_page')
+    if ($null -eq $Free.landing_grants -or ($Free.features -isnot [int] -and $Free.features -isnot [long]) -or $Free.features -lt 1) { throw 'Invalid landing grant evidence.' }
+    $fields = @($Free.landing_grants.PSObject.Properties.Name | Sort-Object)
+    if (($fields -join '|') -cne (($codes | Sort-Object) -join '|')) { throw 'Invalid landing grant keys.' }
+    $clauses = @()
+    foreach ($code in $codes) {
+        $grant = $Free.landing_grants.PSObject.Properties[$code].Value
+        $predicate = "SELECT 1 FROM aydra.plan_features pf JOIN aydra.features f ON f.id=pf.feature_id WHERE pf.plan_id=p.id AND f.code='$code'"
+        if ($null -eq $grant) { $clauses += "AND NOT EXISTS ($predicate)"; continue }
+        if ((@($grant.PSObject.Properties.Name | Sort-Object) -join '|') -cne 'is_active|limit' -or ($grant.is_active -isnot [int] -and $grant.is_active -isnot [long]) -or $grant.is_active -notin @(0,1)) { throw 'Invalid landing grant state.' }
+        $limitSql = 'pf.`limit` IS NULL'
+        if ($null -ne $grant.limit) {
+            if (($grant.limit -isnot [int] -and $grant.limit -isnot [long]) -or $grant.limit -lt 0) { throw 'Invalid landing grant limit.' }
+            $limitSql = 'pf.`limit`=' + $grant.limit.ToString([Globalization.CultureInfo]::InvariantCulture)
+        }
+        $clauses += "AND EXISTS ($predicate AND pf.is_active=$($grant.is_active) AND $limitSql)"
+    }
+    $sql = @'
+START TRANSACTION READ ONLY;
+SELECT COUNT(*) FROM aydra.plans p WHERE p.is_default=1 AND p.is_active=1 AND p.deleted_at IS NULL AND p.code='free' AND p.name='Gratuit complet' AND p.monthly_price=0 AND p.annual_price=0
+AND (SELECT COUNT(*) FROM aydra.plans WHERE is_default=1)=1
+AND (SELECT COUNT(*) FROM aydra.plan_features pf WHERE pf.plan_id=p.id)={0}
+AND EXISTS (SELECT 1 FROM aydra.features f WHERE f.code='shops' AND f.is_active=1 AND f.deleted_at IS NULL AND f.value_type=2 AND f.quota_scope=1 AND f.period=1)
+AND NOT EXISTS (SELECT 1 FROM aydra.features f WHERE f.is_active=1 AND f.deleted_at IS NULL AND f.code NOT IN ('landing_pages','landing_page_urls_per_page') AND NOT EXISTS
+ (SELECT 1 FROM aydra.plan_features pf WHERE pf.plan_id=p.id AND pf.feature_id=f.id AND pf.is_active=1 AND pf.`limit` IS NULL))
+AND NOT EXISTS (SELECT 1 FROM aydra.plan_features pf LEFT JOIN aydra.features f ON f.id=pf.feature_id WHERE pf.plan_id=p.id AND (f.id IS NULL OR f.is_active<>1 OR f.deleted_at IS NOT NULL OR (f.code NOT IN ('landing_pages','landing_page_urls_per_page') AND (pf.is_active<>1 OR pf.`limit` IS NOT NULL))))
+{1};
+ROLLBACK;
+'@
+    return ($sql -f $Free.features, ($clauses -join "`n"))
+}
+
 function Invoke-AydraFinalizeFreePlanMaintenance([string]$Root, [string]$Repo) {
     Assert-AydraNoDevWatcher $Root
     if (Test-Path -LiteralPath (Join-Path $Root 'dev-sync-incomplete.json')) { throw 'DEV sync recovery required.' }
@@ -66,6 +100,9 @@ START TRANSACTION READ ONLY;
 SELECT COUNT(*) FROM aydra.plans p WHERE p.is_default=1 AND p.is_active=1 AND p.deleted_at IS NULL AND p.code='free' AND p.name='Gratuit complet' AND p.monthly_price=0 AND p.annual_price=0 AND (SELECT COUNT(*) FROM aydra.features f WHERE f.is_active=1 AND f.deleted_at IS NULL)=$expectedFeatures AND NOT EXISTS (SELECT 1 FROM aydra.features f WHERE f.is_active=1 AND f.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM aydra.plan_features pf WHERE pf.plan_id=p.id AND pf.feature_id=f.id AND pf.is_active=1 AND pf.``limit`` IS NULL)) AND NOT EXISTS (SELECT 1 FROM aydra.plan_features pf LEFT JOIN aydra.features f ON f.id=pf.feature_id WHERE pf.plan_id=p.id AND (pf.is_active<>1 OR pf.``limit`` IS NOT NULL OR f.id IS NULL OR f.is_active<>1 OR f.deleted_at IS NOT NULL));
 ROLLBACK;
 "@
+        if ($done.result.free_plan_upgrade.sources -and $done.result.free_plan_upgrade.sources.PSObject.Properties['database/seeders/Central/FreePlanSeeder.php'].Value -ceq 'e879f542c3622aa757342246fa7a5f16c6fe9788e71b48e1650adda8d7eec1ca') {
+            $sql = Get-AydraLandingFreePlanSql $done.result.free_plan_upgrade
+        }
         if ((Invoke-AydraRootSql $profile $sql).Trim() -cne '1') { throw 'Free plan postcondition changed.' }
         foreach ($table in $done.result.business_counts.PSObject.Properties) {
             if ($table.Name -cnotmatch '^(aydra|boutique_[A-Za-z0-9_-]{1,55})\.(users|tenants|products|orders|categories|media)$' -or $table.Value -isnot [int] -and $table.Value -isnot [long]) { throw 'Invalid business count evidence.' }
@@ -132,6 +169,7 @@ function Invoke-AydraMaintenancePhp($Profile,$Plan,[string]$PlanPath,[string]$Re
             if ($free.sources.PSObject.Properties[$path].Value -cne $Plan.free_plan_sources[$path]) { throw 'Free plan execution source mismatch.' }
         }
         if (@($free.sources.PSObject.Properties).Count -ne $Plan.free_plan_sources.Count) { throw 'Unexpected free plan sources.' }
+        $null = Get-AydraLandingFreePlanSql $free
     } elseif ($null -ne $result.free_plan_upgrade) { throw 'Unexpected free plan execution.' }
     $wanted = @($Plan.snapshot.databases.aydra.pending | Where-Object { $_ })
     $actual = @($result.central_applied | Where-Object { $_ })
@@ -174,7 +212,8 @@ function Invoke-AydraMaintenance($Profile,[string]$Root,[string]$Repo,[switch]$R
     . (Join-Path $Repo 'deployment/docker/AydraDevPlan.ps1')
     . (Join-Path $Repo 'deployment/docker/AydraDevPrepare.ps1')
     $fingerprint = Get-AydraDevBuildFingerprint
-    $outputs = @(Invoke-AydraDevPrepare -Profile $Profile -Root $Root -Repo $Repo -Fingerprint $fingerprint -MaintenancePlan -StartupInspection:$startup -CheckFreePlan:$FreePlanUpgrade)
+    $automaticConsultation = [bool]($Rehearse -or ($Apply -and $SeedPending))
+    $outputs = @(Invoke-AydraDevPrepare -Profile $Profile -Root $Root -Repo $Repo -Fingerprint $fingerprint -MaintenancePlan -StartupInspection:$startup -CheckFreePlan:$FreePlanUpgrade -AutomaticConsultation:$automaticConsultation)
     $snapshots = @($outputs | Where-Object { $_ -is [pscustomobject] -and $_.kind -ceq 'dev_data_state_snapshot' })
     if ($snapshots.Count -ne 1) { throw 'Maintenance plan cancelled or invalid.' }
     foreach ($item in $outputs) {
@@ -186,9 +225,9 @@ function Invoke-AydraMaintenance($Profile,[string]$Root,[string]$Repo,[switch]$R
     $freeSelected = [bool]($FreePlanUpgrade -and -not $snapshot.free_plan_ready)
     if ($FreePlanUpgrade -and $pending.Count) { throw 'Resolve central migrations before free plan maintenance.' }
     $freeSources = [ordered]@{
-        'database/seeders/Central/FreePlanSeeder.php' = '91d3905ad59c83938a9d1b734607553fd7dee80cef9252e98be21a8a21feae7b'
+        'database/seeders/Central/FreePlanSeeder.php' = 'e879f542c3622aa757342246fa7a5f16c6fe9788e71b48e1650adda8d7eec1ca'
         'app/Services/Central/Plans/FreePlanCatalog.php' = '62f0fef6b81f8f28810dd386bfa30efd29df16c18b9651aae6eb7263aa8e8ec9'
-        'app/Models/Central/Features/Feature.php' = 'cd58a021b7e35998b78e30ba23ce85274ef2630d3cbb81e6daf2e541b951baac'
+        'app/Models/Central/Features/Feature.php' = 'a01f97ffadd8395e8f3448c77419d9bc0c1e44f98f28a752484f9db862b85b75'
         'app/Models/Central/Plans/Plan.php' = 'c69a15de2f444ec4be7e9891f86cefed6e549da60b59b430a5ffd9c6731565f5'
         'app/Models/Central/Plans/PlanFeature.php' = '375930da43e5625edafe40918ee4f56ad7668fd1800713986ee1be0adfa1429a'
         'app/Services/Central/Plans/PublicPlanCatalog.php' = 'c3016c574aad7ee0d7cfb60c74078def0822993e1d6432ba13f36cf7643b98f0'
@@ -239,7 +278,7 @@ function Invoke-AydraMaintenance($Profile,[string]$Root,[string]$Repo,[switch]$R
         if ($LASTEXITCODE -ne 0 -or $a7Json.Count -ne 1) { throw 'A7 source review refused.' }
         $a7Plan = $a7Json[0] | ConvertFrom-Json -ErrorAction Stop
         $a7Selected = @($a7Plan.selected | Where-Object { $_ })
-        if ($a7Plan.version -ne 1 -or $a7Selected.Count -gt 25 -or (-not $SeedPending -and $a7Selected.Count -ne 25)) { throw 'A7 invalid seeder plan.' }
+        if ($a7Plan.version -ne 1 -or $a7Selected.Count -gt 26 -or (-not $SeedPending -and $a7Selected.Count -ne 26)) { throw 'A7 invalid seeder plan.' }
         Write-Host ('A7 pending: '+$a7Selected.Count+'; previously executed with same signature: '+@($a7Plan.already_executed | Where-Object { $_ }).Count)
         foreach ($seed in $a7Selected) { Write-Host ('A7 CANDIDATE: '+$seed.name+' / '+$seed.signature) }
         Write-Host ('A7 excluded or unreviewed: '+($a7Plan.unqualified -join ', '))
@@ -273,6 +312,8 @@ function Invoke-AydraMaintenance($Profile,[string]$Root,[string]$Repo,[switch]$R
     # migrations still require the original explicit review; clone success cannot prove
     # that an arbitrary migration is non-destructive.
     $autoMaintenance = ($startup -and [bool]$StartupState.automatic -and ($pending.Count -eq 0) -and ($a7Selected.Count -gt 0 -or $freeSelected)) -or ($AutomaticFreePlan -and $freeSelected)
+    # Explicit -Apply -SeedPending authorizes only the reviewed additive batch, never pending migrations.
+    if (-not $startup -and $Apply -and $SeedPending -and $pending.Count -eq 0 -and $a7Selected.Count -gt 0) { $autoMaintenance = $true }
     if ($startup -and $StartupState.automatic -and $pending.Count) { Write-Warning 'New central migrations require explicit review. Backup and clone checks remain mandatory.' }
     if ($startup -and -not $autoMaintenance -and [Console]::IsInputRedirected) { throw 'Interactive maintenance confirmation required; DEV remains stopped.' }
     if (-not $Rehearse -and -not $Apply) { Write-Host 'Review only. Use -Rehearse for isolated execution.'; return }
@@ -280,6 +321,7 @@ function Invoke-AydraMaintenance($Profile,[string]$Root,[string]$Repo,[switch]$R
         if ($freeSelected) { Write-Host 'A9 automatic: creating verified backup and rehearsing the free plan upgrade.' }
         else { Write-Host 'A9 automatic: creating verified backup and rehearsing reviewed additive seeders.' }
     }
+    elseif ($Rehearse -and -not $Apply) { Write-Host 'AYDRA: explicit -Rehearse; creating backup and testing only on a clone.' }
     elseif ((Read-Host 'Review exact migration files and seeder dependencies. Create portable backup and run only on a fresh clone? Type REHEARSE') -cne 'REHEARSE') { Write-Host 'Rehearsal cancelled.'; return }
     function Assert-A6Sources {
         if ($startup) { Assert-AydraStartupInputs $Repo $StartupState.inputs }
@@ -477,18 +519,10 @@ function Invoke-AydraMaintenance($Profile,[string]$Root,[string]$Repo,[switch]$R
         if ((Get-FileHash -LiteralPath $planPath).Hash -cne $intent.plan_sha256) { throw 'Maintenance plan changed.' }
         $liveResult = Invoke-AydraMaintenancePhp $Profile $plan $planPath $Repo $backup $candidate $liveNet $meta.volumes.storage $livePhp $liveLabel 'dev' $runnerPath $runnerHash
         if ($freeSelected -and ($liveResult.free_plan_upgrade.created -ne $cloneResult.free_plan_upgrade.created -or
-            $liveResult.free_plan_upgrade.features -ne $cloneResult.free_plan_upgrade.features)) { throw 'Free plan live result differs from rehearsal; recovery marker retained.' }
+            $liveResult.free_plan_upgrade.features -ne $cloneResult.free_plan_upgrade.features -or
+            ($liveResult.free_plan_upgrade.landing_grants | ConvertTo-Json -Depth 4 -Compress) -cne ($cloneResult.free_plan_upgrade.landing_grants | ConvertTo-Json -Depth 4 -Compress))) { throw 'Free plan live result differs from rehearsal; recovery marker retained.' }
         if ($freeSelected) {
-            $sql = @'
-START TRANSACTION READ ONLY;
-SELECT COUNT(*) FROM aydra.plans p WHERE p.is_default=1 AND p.is_active=1 AND p.deleted_at IS NULL
-AND p.code='free' AND p.name='Gratuit complet' AND p.monthly_price=0 AND p.annual_price=0
-AND NOT EXISTS (SELECT 1 FROM aydra.features f WHERE f.is_active=1 AND f.deleted_at IS NULL AND NOT EXISTS
- (SELECT 1 FROM aydra.plan_features pf WHERE pf.plan_id=p.id AND pf.feature_id=f.id AND pf.is_active=1 AND pf.`limit` IS NULL))
-AND NOT EXISTS (SELECT 1 FROM aydra.plan_features pf LEFT JOIN aydra.features f ON f.id=pf.feature_id
- WHERE pf.plan_id=p.id AND (pf.is_active<>1 OR pf.`limit` IS NOT NULL OR f.id IS NULL OR f.is_active<>1 OR f.deleted_at IS NOT NULL));
-ROLLBACK;
-'@
+            $sql = Get-AydraLandingFreePlanSql $liveResult.free_plan_upgrade
             if ((Invoke-AydraRootSql $Profile $sql).Trim() -cne '1') { throw 'Free plan independent postcondition failed; recovery marker retained.' }
         }
         if (($liveResult.business_counts | ConvertTo-Json -Compress) -cne ($cloneResult.business_counts | ConvertTo-Json -Compress)) { throw 'Live selected business counts differ from rehearsed backup.' }

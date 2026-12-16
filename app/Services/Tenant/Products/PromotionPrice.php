@@ -2,13 +2,17 @@
 
 namespace App\Services\Tenant\Products;
 
+use App\Models\Tenant\Products\ProductPromotion;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Illuminate\Support\Collection;
 
 final class PromotionPrice
 {
-    /** @return array{price: string, promotion: ?object} */
+    /**
+     * @param  Collection<int, ProductPromotion>  $promotions
+     * @return array{price: string, promotion: ?ProductPromotion}
+     */
     public function calculate(string $basePrice, int $variantId, int $quantity, Collection $promotions): array
     {
         $base = BigDecimal::of($basePrice);

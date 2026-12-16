@@ -5,6 +5,7 @@ use Database\Seeders\Central\CartLifetimeFeatureSeeder;
 use Database\Seeders\Central\CountrySeeder;
 use Database\Seeders\Central\DomainQuotaFeatureSeeder;
 use Database\Seeders\Central\FreePlanSeeder;
+use Database\Seeders\Central\LandingPageQuotaFeatureSeeder;
 use Database\Seeders\Central\GeographicAreaSeeder;
 use Database\Seeders\Central\LocalAuthenticationSeeder;
 use Database\Seeders\Central\LocalDevelopmentSeeder;
@@ -60,6 +61,7 @@ test('the default seeder initializes authorization before demonstration accounts
         DomainQuotaFeatureSeeder::class,
         CartLifetimeFeatureSeeder::class,
         ProductQuotaFeatureSeeder::class,
+        LandingPageQuotaFeatureSeeder::class,
         FreePlanSeeder::class,
         AuthorizationSeeder::class,
         LocalDevelopmentSeeder::class,

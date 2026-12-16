@@ -28,9 +28,12 @@ $dockerDir=Join-Path $PSScriptRoot 'deployment/docker'
 . (Join-Path $dockerDir 'AydraRuntime.ps1')
 . (Join-Path $dockerDir 'AydraProfiles.ps1')
 . (Join-Path $dockerDir 'AydraOperations.ps1')
+. (Join-Path $dockerDir 'AydraDevSession.ps1')
 $root=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'AydraDocker'
 $lock=$null
 $stableSessionLock=$null
+$devStopEvent=$null
+$takeoverApproved=$false
 
 function Wait-AydraOperationLock {
     param([string]$Path)
@@ -166,7 +169,14 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
         if ($LASTEXITCODE -ne 0) { throw 'DEV recovery refused or failed; marker retained.' }
         return
     }
-    # One official mutating operation at a time, across both profiles. Stop Watch with Ctrl+C first.
+    # Ask before requesting the current launcher to drain its watcher and stop DEV.
+    # Never signal other operations or hold operation.lock during the cooperative stop.
+    if ($Command -ceq 'dev' -or ($Command -ceq 'maintain' -and $Mode -ceq 'dev')) {
+        $takeover = Request-AydraDevTakeover $root
+        if ($takeover -ceq 'cancelled') { return }
+        $takeoverApproved = $takeover -ceq 'approved'
+    }
+    # One official mutating operation at a time, across both profiles.
     $lockPath=Join-Path $root 'operation.lock'
     if (Test-Path -LiteralPath $lockPath) { $null=Get-AydraPrivateFile $lockPath }
     try { $lock=[IO.File]::Open($lockPath,[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None) }
@@ -717,6 +727,7 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
         Assert-AydraNoMaintenanceIncident $root
         $dev = @($profiles | Where-Object Mode -ceq 'dev')
         if ($dev.Count -ne 1 -or -not $dev[0].Initialized) { throw 'Initialized DEV profile required.' }
+        if (-not (Stop-AydraDevBeforeOperation $dev[0] $root $takeoverApproved)) { return }
         . (Join-Path $dockerDir 'AydraMaintenance.ps1')
         Invoke-AydraMaintenance -Profile $dev[0] -Root $root -Repo $PSScriptRoot -Rehearse:$Rehearse -Apply:$Apply -SeedCountry:$SeedCountry -SeedAdditive:$SeedAdditive -SeedPending:$SeedPending -FreePlanUpgrade:$FreePlanUpgrade
         return
@@ -1063,6 +1074,7 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
     if($Command -eq 'dev'){
         Assert-AydraNoDevWatcher $root
         Assert-AydraNoMaintenanceIncident $root
+        if (-not (Stop-AydraDevBeforeOperation $profile $root $takeoverApproved)) { return }
         if(-not $NoWatch){
             $python=Get-Command python.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
             if(-not $python){throw 'Python 3.10+ is required for DEV synchronization. Install Python or use dev -NoWatch.'}
@@ -1109,8 +1121,9 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
         if(-not $NoWatch){
             # Python acquires operation.lock then dev-watch.lock itself. Never hold the
             # same lock in the parent. An intervening operation causes a fail-closed check.
+            $devStopEvent = New-AydraDevStopEvent $root
             $lock.Dispose();$lock=$null
-            Write-Host 'DEV session: Ctrl+C requests graceful shutdown.' -ForegroundColor Cyan
+            Write-Host 'DEV session: Ctrl+C or an approved new DEV operation requests graceful shutdown.' -ForegroundColor Cyan
             Write-Host 'Wait for AYDRA SYNC ACTIF. No business operations during backend batches.'
 
             if ([Console]::IsInputRedirected) {
@@ -1200,6 +1213,11 @@ public static class AydraProcessConsoleRelay
                 $syncProcess.StandardInput.AutoFlush = $true
 
                 while (-not $syncProcess.HasExited) {
+                    if (-not $stopRequested -and $devStopEvent.WaitOne(0)) {
+                        $stopRequested = $true
+                        Write-Host 'Arret DEV confirme depuis un autre terminal.' -ForegroundColor Yellow
+                        $syncProcess.StandardInput.WriteLine('STOP')
+                    }
                     if ([Console]::KeyAvailable) {
                         $key = [Console]::ReadKey($true)
 
@@ -1305,8 +1323,10 @@ public static class AydraProcessConsoleRelay
             $stableSessionLock.Dispose()
         }
     } finally {
-        if ($lock) {
-            $lock.Dispose()
+        try {
+            if ($lock) { $lock.Dispose() }
+        } finally {
+            if ($devStopEvent) { $devStopEvent.Dispose() }
         }
     }
 }

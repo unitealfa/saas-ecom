@@ -7,16 +7,19 @@ use App\Enums\Tenant\Products\PublicationStatusEnum;
 use App\Models\Tenant\Catalog\Category;
 use App\Models\Tenant\Media\Media;
 use App\Models\Tenant\Products\Product;
-use App\Models\Tenant\Products\ProductVariant;
 use App\Models\Tenant\Products\ProductPromotion;
+use App\Models\Tenant\Products\ProductVariant;
 use App\Services\Tenant\Products\PromotionPrice;
 use Brick\Math\BigDecimal;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 final class PublicCatalog
 {
     public function __construct(private readonly PromotionPrice $promotionPrice) {}
+
     /** @return list<array<string, mixed>> */
     public function navigation(): array
     {
@@ -92,7 +95,8 @@ final class PublicCatalog
             $maximum = $priced->last();
             $selectedPromotion = $minimum['promotion'];
             $items[] = [
-                'name' => $product->name, 'price' => $minimum['price'], 'currency' => $currency,
+                'name' => $product->name, 'url' => route('tenant.storefront.product', $product->uuid, absolute: false),
+                'price' => $minimum['price'], 'currency' => $currency,
                 'reviews_url' => route('tenant.storefront.reviews', $product->uuid, absolute: false),
                 'multiple_prices' => ! BigDecimal::of($minimum['price'])->isEqualTo($maximum['price']),
                 'promotion' => $selectedPromotion !== null && BigDecimal::of($minimum['price'])->isLessThan($minimum['base']) ? [
@@ -107,5 +111,113 @@ final class PublicCatalog
 
         return new LengthAwarePaginator($items, $products->total(), $products->perPage(),
             $products->currentPage(), $products->getOptions());
+    }
+
+    /** @return array<string, mixed> */
+    public function product(string $uuid, string $currency): array
+    {
+        $product = $this->visibleProducts()->where('uuid', $uuid)
+            ->firstOrFail(['products.id', 'products.uuid', 'products.name', 'products.brand', 'products.short_description', 'products.description', 'products.allows_customization', 'products.customization_instructions']);
+        $variants = $product->variants()->where('is_active', true)->orderBy('position')->orderBy('id')
+            ->get(['id', 'uuid', 'label', 'sale_price']);
+        $promotions = $this->activePromotions((int) $product->id);
+        $db = DB::connection('tenant');
+        $rows = $db->table('product_options')->where('product_id', $product->id)->whereNull('deleted_at')
+            ->orderBy('position')->orderBy('id')->get(['id', 'uuid', 'parent_id', 'record_type', 'name', 'display_type', 'color_hex']);
+        $axes = $rows->filter(fn ($row) => (int) $row->record_type === 1)->keyBy('id');
+        $values = $rows->filter(fn ($row) => (int) $row->record_type === 2)->keyBy('id');
+        $parts = $db->table('variant_option_values')->where('product_id', $product->id)
+            ->whereIn('variant_id', $variants->modelKeys())->get(['variant_id', 'option_id', 'value_id'])->groupBy('variant_id');
+        $variantData = [];
+        $used = [];
+        foreach ($variants as $variant) {
+            $selection = [];
+            foreach ($parts->get($variant->id, collect()) as $part) {
+                $axis = $axes->get($part->option_id);
+                $value = $values->get($part->value_id);
+                abort_unless($axis !== null && $value !== null && (int) $value->parent_id === (int) $axis->id, 404);
+                $selection[$axis->uuid] = $value->uuid;
+                $used[$value->uuid] = true;
+            }
+            abort_unless(count($selection) === $axes->count(), 404);
+            $calculated = $this->promotionPrice->calculate($variant->sale_price, $variant->id, 1, $promotions);
+            $variantData[] = ['uuid' => $variant->uuid, 'label' => $variant->label, 'price' => $calculated['price'], 'base_price' => $variant->sale_price, 'option_values' => $selection, 'promotion' => $this->publicPromotion($calculated['promotion'], $variant->sale_price, $calculated['price'])];
+        }
+        abort_if($variantData === [], 404);
+        $options = [];
+        foreach ($axes as $axis) {
+            $axisValues = [];
+            foreach ($values as $value) {
+                if ((int) $value->parent_id !== (int) $axis->id || ! isset($used[$value->uuid])) {
+                    continue;
+                }
+                $color = is_string($value->color_hex) && preg_match('/^#[0-9a-fA-F]{6}$/D', $value->color_hex) === 1 ? $value->color_hex : null;
+                $axisValues[] = ['uuid' => $value->uuid, 'name' => $value->name, 'color' => $color];
+            }
+            $options[] = ['uuid' => $axis->uuid, 'name' => $axis->name, 'display_type' => (int) $axis->display_type, 'values' => $axisValues];
+        }
+        $variantType = (new ProductVariant)->getMorphClass();
+        $variantUuids = $variants->pluck('uuid', 'id');
+        $media = Media::where('collection_name', 'gallery')->where('visibility', MediaVisibilityEnum::PUBLIC->value)
+            ->where('disk', 'local')->whereIn('mime_type', ['image/jpeg', 'image/png', 'image/webp'])
+            ->where(function ($query) use ($product, $variants, $variantType): void {
+                $query->where(fn ($q) => $q->where('model_type', (new Product)->getMorphClass())->where('model_id', $product->id))
+                    ->orWhere(fn ($q) => $q->where('model_type', $variantType)->whereIn('model_id', $variants->modelKeys()));
+            })->orderByDesc('is_primary')->orderBy('position')->orderBy('id')->get(['uuid', 'alt_text', 'model_type', 'model_id']);
+
+        return [
+            'name' => $product->name, 'brand' => $product->brand,
+            'short_description' => $product->short_description, 'description' => $product->description,
+            'allows_customization' => (bool) $product->allows_customization,
+            'customization_instructions' => $product->allows_customization ? $product->customization_instructions : null,
+            'currency' => $currency,
+            'reviews_url' => route('tenant.storefront.reviews', $product->uuid, absolute: false),
+            'quote_url' => route('tenant.storefront.product.quote', $product->uuid, absolute: false),
+            'images' => $media->map(fn (Media $image): array => [
+                'url' => route('tenant.storefront.product-image', $image->uuid, absolute: false), 'alt' => $image->alt_text ?? '',
+                'variant_uuid' => $image->model_type === $variantType ? $variantUuids->get($image->model_id) : null,
+            ])->all(),
+            'options' => $options,
+            'variants' => $variantData,
+        ];
+    }
+
+    /** @return array{variant_uuid: string, quantity: int, price: string, base_price: string, subtotal: string, promotion: array{label: string, discount_percentage: ?string, discount_amount: string}|null} */
+    public function quote(string $uuid, string $variantUuid, int $quantity): array
+    {
+        if ($quantity < 1 || $quantity > 2147483647) {
+            throw ValidationException::withMessages(['quantity' => 'Quantité invalide.']);
+        }
+        $product = $this->visibleProducts()->where('uuid', $uuid)->firstOrFail(['products.id']);
+        $variant = $product->variants()->where('uuid', $variantUuid)->where('is_active', true)->firstOrFail(['id', 'uuid', 'sale_price']);
+        $calculated = $this->promotionPrice->calculate($variant->sale_price, $variant->id, $quantity, $this->activePromotions((int) $product->id));
+
+        return ['variant_uuid' => $variant->uuid, 'quantity' => $quantity, 'price' => $calculated['price'],
+            'base_price' => $variant->sale_price, 'subtotal' => (string) BigDecimal::of($calculated['price'])->multipliedBy($quantity)->toScale(2),
+            'promotion' => $this->publicPromotion($calculated['promotion'], $variant->sale_price, $calculated['price'])];
+    }
+
+    /** @return array{label: string, discount_percentage: ?string, discount_amount: string}|null */
+    private function publicPromotion(?ProductPromotion $promotion, string $base, string $price): ?array
+    {
+        if ($promotion === null || ! BigDecimal::of($price)->isLessThan($base)) {
+            return null;
+        }
+
+        return [
+            'label' => $promotion->name,
+            'discount_percentage' => (int) $promotion->discount_type === 1 ? $promotion->value : null,
+            'discount_amount' => (string) BigDecimal::of($base)->minus($price)->toScale(2),
+        ];
+    }
+
+    /** @return \Illuminate\Support\Collection<int, ProductPromotion> */
+    private function activePromotions(int $productId): \Illuminate\Support\Collection
+    {
+        $now = now();
+
+        return ProductPromotion::where('product_id', $productId)->where('is_active', true)
+            ->where(fn ($query) => $query->whereNull('started_at')->orWhere('started_at', '<=', $now))
+            ->where(fn ($query) => $query->whereNull('ended_at')->orWhere('ended_at', '>', $now))->get();
     }
 }
