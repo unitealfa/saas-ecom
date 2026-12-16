@@ -150,14 +150,7 @@ final class LocalStorefrontDemoSeeder extends Seeder
             $email = Str::lower(trim((string) $this->command->ask('E-mail du propriétaire de démonstration')));
         }
         Validator::make(['email' => $email], ['email' => ['required', 'email', 'max:254']])->validate();
-        $defaultPlan = app(FreePlanCatalog::class)->current();
-        $activeFeatures = Feature::where('is_active', true)->pluck('id');
-        $grants = $defaultPlan->features()->where('is_active', true)->whereNull('limit')->pluck('feature_id');
-        if ($defaultPlan->code !== 'free' || $defaultPlan->name !== 'Gratuit complet'
-            || ! $defaultPlan->is_default || $defaultPlan->monthly_price !== '0.00' || $defaultPlan->annual_price !== '0.00'
-            || $activeFeatures->diff($grants)->isNotEmpty()) {
-            throw new LogicException('Le plan Gratuit complet doit être préparé avant la démonstration.');
-        }
+        $this->assertDefaultPlanReady();
         // The probe is read-only and avoids rebuilding or writing on ordinary startups.
         if ($mode === 'probe') {
             $emailOwner = User::withTrashed()->where('email', $email)->first();
@@ -303,6 +296,21 @@ final class LocalStorefrontDemoSeeder extends Seeder
                 }
             }
             $central->selectOne('SELECT RELEASE_LOCK(?) AS released', [$lock]);
+        }
+    }
+
+    /** The demo requires the historical free-plan grants, not optional landing entitlements. */
+    private function assertDefaultPlanReady(): void
+    {
+        $defaultPlan = app(FreePlanCatalog::class)->current();
+        $activeFeatures = Feature::where('is_active', true)
+            ->whereNotIn('code', [Feature::LANDING_PAGES_CODE, Feature::LANDING_PAGE_URLS_CODE])
+            ->pluck('id');
+        $grants = $defaultPlan->features()->where('is_active', true)->whereNull('limit')->pluck('feature_id');
+        if ($defaultPlan->code !== 'free' || $defaultPlan->name !== 'Gratuit complet'
+            || ! $defaultPlan->is_default || $defaultPlan->monthly_price !== '0.00' || $defaultPlan->annual_price !== '0.00'
+            || $activeFeatures->diff($grants)->isNotEmpty()) {
+            throw new LogicException('Le plan Gratuit complet doit être préparé avant la démonstration.');
         }
     }
 

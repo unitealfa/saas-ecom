@@ -62,6 +62,27 @@ function Invoke-AydraStartupMaintenance($Profile,[string]$Root,[string]$Repo,[sw
 }
 
 
+# Optional demo failures are tolerated only before the mutating demo phase.
+# Keep all startup/source/incident checks outside this exception boundary.
+function Invoke-AydraOptionalDemoReadOnly($Profile,[string]$Root,[string]$Repo,[string]$Expected,[scriptblock]$Action,[switch]$Manual) {
+    try {
+        $output = & $Action
+        return [pscustomobject]@{available=$true;output=$output}
+    } catch {
+        if ($Manual) { throw }
+        Assert-AydraNoDevWatcher $Root
+        Assert-AydraNoInterruptedSync $Root
+        Assert-AydraNoMaintenanceIncident $Root
+        if ((Get-AydraStartupInputs $Repo $Root) -cne $Expected) { throw 'DEV sources changed during demo probe. Restart refused.' }
+        Assert-AydraDevDataReview $Root
+        # Do not tolerate a failed health check or a failed data/source guard.
+        Show-AydraReady $Profile | Out-Host
+        Write-Warning 'DEMO non disponible: verification facultative en echec, avant toute initialisation. DEV reste actif. Aucune boutique demo recreee ni reparation destructive.'
+        Write-Host '[SKIP] DEV_DEMO_READ_ONLY_FAILED (not a demo success)' -ForegroundColor Yellow
+        return [pscustomobject]@{available=$false;output=$null}
+    }
+}
+
 # Runs under operation.lock after a verified DEV startup, before the watcher.
 function Invoke-AydraStorefrontDemo($Profile,[string]$Root,[string]$Repo,$Profiles,[string]$HistoricalDirectory,[switch]$Manual) {
     if ($Profile.Mode -cne 'dev' -or -not $Profile.Initialized -or $script:AydraSyncRecoveryHash) { throw 'Demo startup requires normal initialized DEV.' }
@@ -85,7 +106,10 @@ function Invoke-AydraStorefrontDemo($Profile,[string]$Root,[string]$Repo,$Profil
         $proof = (Invoke-AydraCompose -Profile $Profile -Arguments @('exec','-T','provisioning','sha256sum','/app/database/seeders/Central/LocalStorefrontDemoSeeder.php')).Trim()
         if ($proof -cnotmatch ('^'+$expected+'\s+/app/database/seeders/Central/LocalStorefrontDemoSeeder\.php$')) { throw 'DEV demo seeder does not match reviewed source.' }
     }
-    Assert-DemoContainerSource
+    $sourceResult = Invoke-AydraOptionalDemoReadOnly -Profile $Profile -Root $Root -Repo $Repo -Expected $initial -Manual:$Manual -Action {
+        Assert-DemoContainerSource
+    }
+    if (-not $sourceResult.available) { return }
     if ($createDemoConfig) {
         # AYDRA FIXED DEV DEMO v2: public test credentials, never production secrets.
         # Existing private configurations are deliberately preserved.
@@ -99,7 +123,11 @@ function Invoke-AydraStorefrontDemo($Profile,[string]$Root,[string]$Repo,$Profil
     }
     $command = @('provisioning','/usr/local/bin/aydra-with-secrets','php','artisan','db:seed','--class=Database\Seeders\Central\LocalStorefrontDemoSeeder','--no-interaction')
     $demoEnv = @('-e','MAIL_MAILER=array','-e','AYDRA_GMAIL_SMTP=0','-e','MAIL_URL=')
-    $probe = Invoke-AydraCompose -Profile $Profile -Arguments (@('exec','-T') + $demoEnv + @('-e','AYDRA_DEMO_MODE=probe') + $command) -InputText $credentials -Timeout 120
+    $probeResult = Invoke-AydraOptionalDemoReadOnly -Profile $Profile -Root $Root -Repo $Repo -Expected $initial -Manual:$Manual -Action {
+        Invoke-AydraCompose -Profile $Profile -Arguments (@('exec','-T') + $demoEnv + @('-e','AYDRA_DEMO_MODE=probe') + $command) -InputText $credentials -Timeout 120
+    }
+    if (-not $probeResult.available) { return }
+    $probe = $probeResult.output
     if ($probe -match '\[PASS\] DEMO_ALREADY_INITIALIZED') { Write-Host '[PASS] DEMO_ALREADY_INITIALIZED' -ForegroundColor Green; return }
     if ($probe -match '\[SKIP\] DEMO_ACCOUNT_ARCHIVED') { Write-Warning 'DEMO skipped: the configured account is archived. No account or password changed.'; return }
     if ($probe -match '\[SKIP\] DEMO_ACCOUNT_CONFLICT') { Write-Warning 'DEMO skipped: account identity or eligibility conflict. No account or password changed.'; return }

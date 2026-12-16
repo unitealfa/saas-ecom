@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Stancl\Tenancy\Database\Concerns\TenantConnection;
 
+/** @property string $value */
 final class ProductPromotion extends Model
 {
     use HasPublicUuid, SoftDeletes, TenantConnection;

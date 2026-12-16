@@ -33,7 +33,7 @@ final class ProductPromotionManager
             $promotion->forceFill(['product_id' => $product->id, 'variant_id' => $variant?->id, 'sales_page_id' => null,
                 'name' => $data['name'], 'discount_type' => (int) $data['discount_type'], 'value' => $data['value'],
                 'minimum_quantity' => $data['minimum_quantity'], 'priority' => $data['priority'],
-                'started_at' => $data['started_at'] ?? null, 'ended_at' => $data['ended_at'] ?? null, 'is_active' => true])->save();
+                'started_at' => PromotionSchedule::utc($data['started_at'] ?? null, 'started_at'), 'ended_at' => PromotionSchedule::utc($data['ended_at'] ?? null, 'ended_at'), 'is_active' => true])->save();
             activity()->causedBy($actor)->performedOn($product)->event('product_promotion_created')->withProperties(['promotion_uuid' => $promotion->uuid])->log('Promotion créée.');
         }, 3);
     }

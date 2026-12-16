@@ -18,6 +18,6 @@ final class StoreProductPromotionRequest extends FormRequest
         return ['name' => ['required', 'string', 'max:255'], 'variant_uuid' => ['nullable', 'uuid'],
             'discount_type' => ['required', 'integer', 'in:1,2,3'], 'value' => ['required', 'numeric', 'min:0', 'max:999999999999.99', 'decimal:0,2'],
             'minimum_quantity' => ['required', 'integer', 'min:1', 'max:2147483647'], 'priority' => ['required', 'integer', 'min:-2147483648', 'max:2147483647'],
-            'started_at' => ['nullable', 'date'], 'ended_at' => ['nullable', 'date', ...($this->filled('started_at') ? ['after:started_at'] : [])]];
+            'started_at' => ['nullable', 'date_format:Y-m-d\TH:i'], 'ended_at' => ['nullable', 'date_format:Y-m-d\TH:i', ...($this->filled('started_at') ? ['after:started_at'] : [])]];
     }
 }

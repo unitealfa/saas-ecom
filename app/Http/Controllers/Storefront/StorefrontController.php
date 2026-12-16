@@ -8,6 +8,8 @@ use App\Models\Central\Domains\Domain;
 use App\Services\Tenant\Shop\ShopProfileCatalog;
 use App\Services\Tenant\Storefront\AppearanceService;
 use App\Services\Tenant\Storefront\PublicCatalog;
+use App\Services\Tenant\Storefront\OrderFormPreparation;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -71,6 +73,38 @@ class StorefrontController extends Controller
                 'categories' => $products->navigation(), 'title' => $category->name,
                 'body' => $category->description, 'images' => $snapshot['images'] ?? [],
                 'products' => $products->products($category, $profile['currency'] ?? 'DZD')],
+        ]);
+    }
+
+    public function productQuote(Request $request, string $product, PublicCatalog $products): JsonResponse
+    {
+        $domain = DomainTenantResolver::$currentDomain;
+        abort_unless($domain instanceof Domain && $domain->verification_status === VerificationStatusEnum::VERIFIED, 404);
+        $data = $request->validate(['variant' => ['required', 'uuid'], 'quantity' => ['required', 'integer', 'min:1', 'max:2147483647']]);
+
+        return response()->json($products->quote($product, $data['variant'], (int) $data['quantity']))->header('Cache-Control', 'no-store');
+    }
+
+    public function product(Request $request, string $product, ShopProfileCatalog $catalog, AppearanceService $appearance, PublicCatalog $products, OrderFormPreparation $form): Response|RedirectResponse
+    {
+        $domain = DomainTenantResolver::$currentDomain;
+        abort_unless($domain instanceof Domain && $domain->verification_status === VerificationStatusEnum::VERIFIED, 404);
+        $primary = $this->primaryToRedirectTo($request, $domain);
+        if ($primary !== null) {
+            return redirect()->to(rtrim($primary->publicUrl(), '/').$request->getPathInfo())->header('Cache-Control', 'no-store');
+        }
+
+        $profile = $catalog->publicProfile();
+        $snapshot = Schema::connection('tenant')->hasTable('storefront_appearances') ? $appearance->publishedSnapshot() : null;
+
+        $orderForm = $form->definition($product, $profile['currency'] ?? 'DZD');
+
+        return response()->view('storefront.products.show', [
+            'profile' => $profile,
+            'templates' => $snapshot['configuration'] ?? [],
+            'categories' => $products->navigation(),
+            'product' => $orderForm['product'],
+            'orderForm' => $orderForm,
         ]);
     }
 

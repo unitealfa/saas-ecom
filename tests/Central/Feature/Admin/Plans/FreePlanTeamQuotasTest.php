@@ -19,8 +19,8 @@ test('complete free plan replaces the commercial offer without changing historic
     Feature::factory()->create(['is_active' => false]);
     $freeSubscription = Subscription::factory()->create(['plan_id' => $old->id]);
     $paidSubscription = Subscription::factory()->create(['plan_id' => $paid->id]);
-    $freeBefore = $freeSubscription->getRawOriginal();
-    $paidBefore = $paidSubscription->getRawOriginal();
+    $freeBefore = $freeSubscription->fresh()->getRawOriginal();
+    $paidBefore = $paidSubscription->fresh()->getRawOriginal();
 
     $this->seed(FreePlanSeeder::class);
 
@@ -59,6 +59,14 @@ test('free offer team quotas create an active version while preserving historica
 
     $current = app(FreePlanCatalog::class)->current();
     $current->forceFill(['is_default' => true])->save();
+
+    // Configure the shop quota explicitly in the test fixture.
+    $shopFeature = Feature::where('code', Feature::SHOPS_CODE)->sole();
+    $current->features()
+        ->where('feature_id', $shopFeature->id)
+        ->sole()
+        ->forceFill(['limit' => 2])
+        ->save();
     $owner = User::factory()->create();
     $previousSubscription = Subscription::factory()->create([
         'user_id' => $owner->id, 'plan_id' => $current->id,

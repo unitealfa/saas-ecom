@@ -24,7 +24,15 @@ COPY vite.config.js ./
 COPY resources/ resources/
 COPY public/ public/
 COPY --from=dependencies /app/vendor/ vendor/
-RUN npm run build
+RUN set -eu; \
+    log="$(mktemp)"; trap 'rm -f "$log"' EXIT; attempt=1; \
+    while :; do \
+        if npm run build >"$log" 2>&1; then cat "$log"; break; else rc=$?; fi; \
+        cat "$log"; \
+        if [ "$attempt" -ge 4 ] || ! grep -Fq '[plugin laravel:fonts]' "$log" || ! grep -Eq 'getaddrinfo (EAI_AGAIN|ENOTFOUND) fonts[.]bunny[.]net' "$log"; then exit "$rc"; fi; \
+        echo "AYDRA: temporary font DNS failure; retry $attempt/3"; \
+        sleep "$((attempt * 5))"; attempt=$((attempt + 1)); \
+    done
 
 FROM php-base AS runtime
 COPY --chmod=755 deployment/docker/aydra-with-secrets.sh /usr/local/bin/aydra-with-secrets

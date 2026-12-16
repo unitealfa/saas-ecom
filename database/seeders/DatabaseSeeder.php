@@ -7,6 +7,7 @@ use Database\Seeders\Central\CartLifetimeFeatureSeeder;
 use Database\Seeders\Central\CountrySeeder;
 use Database\Seeders\Central\DomainQuotaFeatureSeeder;
 use Database\Seeders\Central\FreePlanSeeder;
+use Database\Seeders\Central\LandingPageQuotaFeatureSeeder;
 use Database\Seeders\Central\GeographicAreaSeeder;
 use Database\Seeders\Central\LocalAuthenticationSeeder;
 use Database\Seeders\Central\LocalDevelopmentSeeder;
@@ -35,6 +36,7 @@ class DatabaseSeeder extends Seeder
         $this->call(DomainQuotaFeatureSeeder::class);
         $this->call(CartLifetimeFeatureSeeder::class);
         $this->call(ProductQuotaFeatureSeeder::class);
+        $this->call(LandingPageQuotaFeatureSeeder::class);
         $this->call(FreePlanSeeder::class);
         $this->call(AuthorizationSeeder::class);
 

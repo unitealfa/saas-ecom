@@ -12,6 +12,7 @@ export default defineConfig({
                 'resources/css/app.css',
                 'resources/js/app.js',
                 'resources/js/passkeys.js',
+                'resources/js/storefront/product-selection.js',
             ],
             refresh: true,
             ...(dockerDev ? { hotFile: '/app/vite-state/hot' } : {}),
