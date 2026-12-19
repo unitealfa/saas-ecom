@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Str;
 use Stancl\Tenancy\Database\Concerns\TenantConnection;
 
+/** @property string $sale_price */
 class ProductVariant extends Model
 {
     use HasPublicUuid, SoftDeletes, TenantConnection;

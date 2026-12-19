@@ -53,13 +53,19 @@ class FreePlanSeeder extends Seeder
             $features = Feature::where('is_active', true)->orderBy('id')->lockForUpdate()->get();
             $latestVersion = $plans->where('code', 'free')->max('version');
             $current = $plans->first(fn (Plan $item): bool => (bool) $item->is_default);
+            // Landing entitlements are opt-in: preserve explicit grants, never auto-grant them.
+            $manualIds = $features->whereIn('code', [Feature::LANDING_PAGES_CODE, Feature::LANDING_PAGE_URLS_CODE])->pluck('id');
+            $manualGrants = $current !== null && $current->code === 'free'
+                ? $current->features()->whereIn('feature_id', $manualIds)->orderBy('feature_id')->lockForUpdate()->get()->keyBy('feature_id')
+                : collect();
+            $features = $features->reject(fn (Feature $item): bool => $manualIds->contains($item->id) && ! $manualGrants->has($item->id));
             if ($current !== null && $current->code === 'free' && $current->name === 'Gratuit complet'
                 && $current->is_active && ! $current->trashed()
                 && $current->monthly_price === '0.00' && $current->annual_price === '0.00') {
                 $grants = $current->features()->orderBy('feature_id')->lockForUpdate()->get();
                 if ($grants->count() === $features->count()
-                    && $grants->every(fn (PlanFeature $grant): bool => $grant->is_active && $grant->limit === null
-                        && $features->contains('id', $grant->feature_id))) {
+                    && $grants->every(fn (PlanFeature $grant): bool => $features->contains('id', $grant->feature_id)
+                        && ($manualIds->contains($grant->feature_id) || ($grant->is_active && $grant->limit === null)))) {
                     return;
                 }
             }
@@ -75,8 +81,10 @@ class FreePlanSeeder extends Seeder
             ]);
 
             foreach ($features as $item) {
+                $manual = $manualGrants->get($item->id);
                 PlanFeature::create(['plan_id' => $plan->id, 'feature_id' => $item->id,
-                    'is_active' => true, 'limit' => null]);
+                    'is_active' => $manual instanceof PlanFeature ? $manual->is_active : true,
+                    'limit' => $manual instanceof PlanFeature ? $manual->limit : null]);
             }
             if ($current !== null) {
                 $current->forceFill(['is_default' => null])->save();

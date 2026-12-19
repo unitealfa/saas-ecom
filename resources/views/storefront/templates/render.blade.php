@@ -236,8 +236,10 @@
                     @forelse ($data['products'] ?? [] as $product)
                         @if ($loop->first)<div class="grid {{ $grid }} gap-4">@endif
                         <article class="{{ $card }} {{ $radius }} p-4">
-                            @include('storefront.components.images', ['images' => $product['images'] ?? [], 'imageClass' => $imageClass])
-                            <h2 class="font-semibold">{{ $product['name'] }}</h2>
+                            @if (! empty($product['url']))<a href="{{ $product['url'] }}" class="block">@endif
+                                @include('storefront.components.images', ['images' => $product['images'] ?? [], 'imageClass' => $imageClass])
+                                <h2 class="font-semibold">{{ $product['name'] }}</h2>
+                            @if (! empty($product['url']))</a>@endif
                             @include('storefront.components.product-price', ['product' => $product, 'priceClass' => $priceClass, 'promotionStyle' => $style])
                             @if (! empty($product['reviews_url']))<a class="mt-3 inline-block underline" href="{{ $product['reviews_url'] }}">Voir et écrire un avis</a>@endif
                         </article>

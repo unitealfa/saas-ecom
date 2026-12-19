@@ -34,6 +34,10 @@ class Feature extends Model
 
     public const string PRODUCTS_CODE = 'products';
 
+    public const string LANDING_PAGES_CODE = 'landing_pages';
+
+    public const string LANDING_PAGE_URLS_CODE = 'landing_page_urls_per_page';
+
     public const string SHOPS_CODE = 'shops';
 
     public const string TEAM_CUSTOM_ROLES_CODE = 'team.custom_roles';
@@ -88,6 +92,7 @@ class Feature extends Model
     {
         return in_array($this->code, [
             self::SHOPS_CODE, self::PRODUCTS_CODE, self::TEAM_CUSTOM_ROLES_CODE, self::TEAM_MEMBERS_CODE, self::CART_LIFETIME_CODE, self::DOMAINS_CODE,
+            self::LANDING_PAGES_CODE, self::LANDING_PAGE_URLS_CODE,
         ], true);
     }
 

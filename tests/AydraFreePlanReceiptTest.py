@@ -27,6 +27,16 @@ class FreePlanReceiptTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     planner.free_plan_qualification(root)
 
+    def test_landing_grant_evidence_strictly_validated(self):
+        good = {'landing_pages': {'is_active': 1, 'limit': 3}, 'landing_page_urls_per_page': None}
+        self.assertEqual(planner.validate_landing_grants(good), good)
+        for bad in ({}, None, {'landing_pages': None},
+                    dict(good, landing_pages={'is_active': True, 'limit': 3}),
+                    dict(good, landing_pages={'is_active': 1, 'limit': -1}),
+                    dict(good, landing_pages={'is_active': 1, 'limit': '3'})):
+            with self.assertRaises(ValueError):
+                planner.validate_landing_grants(bad)
+
     def test_incomplete_free_operation_is_not_treated_as_success(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
@@ -91,6 +101,28 @@ class FreePlanReceiptTest(unittest.TestCase):
             path('completed.json').write_text(json.dumps(done), encoding='utf-8')
             with patch.object(planner, 'FREE_PLAN_SOURCES', sources):
                 self.assertEqual(planner.free_plan_evidence(folder,path('completed.json'),server)['status'], 'verified')
+                # New source receipts must retain exact opt-in state on clone and live.
+                sources['database/seeders/Central/FreePlanSeeder.php'] = 'e879f542c3622aa757342246fa7a5f16c6fe9788e71b48e1650adda8d7eec1ca'
+                path('plan.json').write_text(json.dumps(plan), encoding='utf-8')
+                intent['plan_sha256'] = planner.digest(path('plan.json').read_bytes())
+                path('started.json').write_text(json.dumps(intent), encoding='utf-8')
+                clone['plan_sha256'] = intent['plan_sha256']
+                path('clone.json').write_text(json.dumps(clone), encoding='utf-8')
+                path('completed.json').write_text(json.dumps(done), encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, 'landing grants evidence'):
+                    planner.free_plan_evidence(folder,path('completed.json'),server)
+                grants = {'landing_pages': {'is_active': 1, 'limit': 3}, 'landing_page_urls_per_page': None}
+                clone['result']['free_plan_upgrade']['landing_grants'] = grants
+                done['result']['free_plan_upgrade']['landing_grants'] = grants
+                path('clone.json').write_text(json.dumps(clone), encoding='utf-8')
+                path('completed.json').write_text(json.dumps(done), encoding='utf-8')
+                self.assertEqual(planner.free_plan_evidence(folder,path('completed.json'),server)['status'], 'verified')
+                done['result']['free_plan_upgrade']['landing_grants'] = dict(grants, landing_pages=None)
+                path('completed.json').write_text(json.dumps(done), encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, 'landing grants differ'):
+                    planner.free_plan_evidence(folder,path('completed.json'),server)
+                done['result']['free_plan_upgrade']['landing_grants'] = grants
+                path('completed.json').write_text(json.dumps(done), encoding='utf-8')
                 (backup / 'data.bin').write_bytes(b'broken')
                 with self.assertRaisesRegex(ValueError, 'integrity mismatch'):
                     planner.free_plan_evidence(folder,path('completed.json'),server)

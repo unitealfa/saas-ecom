@@ -1,6 +1,7 @@
 #Requires -Version 5.1
 # SQL-only consultation: never runs Laravel, migrations, seeders or workers.
-function Invoke-AydraDevPrepare($Profile,[string]$Root,[string]$Repo,[string]$Fingerprint,[switch]$ApproveDataChanges,[switch]$RecordDataSnapshot,[switch]$MaintenancePlan,[switch]$StartupInspection,[switch]$CheckFreePlan) {
+function Invoke-AydraDevPrepare($Profile,[string]$Root,[string]$Repo,[string]$Fingerprint,[switch]$ApproveDataChanges,[switch]$RecordDataSnapshot,[switch]$MaintenancePlan,[switch]$StartupInspection,[switch]$CheckFreePlan,[switch]$AutomaticConsultation) {
+    if ($AutomaticConsultation -and (-not $MaintenancePlan -or $ApproveDataChanges -or $RecordDataSnapshot)) { throw 'Invalid automatic SQL inspection arguments.' }
     if ($CheckFreePlan -and -not $MaintenancePlan) { throw 'Free plan inspection requires a maintenance plan.' }
     if ($StartupInspection -and (-not $MaintenancePlan -or $ApproveDataChanges -or $RecordDataSnapshot)) { throw 'Invalid A9 SQL inspection arguments.' }
     if ($Profile.Mode -cne 'dev' -or -not $Profile.Initialized) { throw 'DEV profile required.' }
@@ -88,7 +89,7 @@ function Invoke-AydraDevPrepare($Profile,[string]$Root,[string]$Repo,[string]$Fi
         } | Sort-Object)
         if (-not $manifest[$scope].Count) { throw 'Empty migration manifest.' }
     }
-    if ($StartupInspection) { Write-Host 'A9: starting only DEV MySQL for read-only SQL preflight.' }
+    if ($StartupInspection -or $AutomaticConsultation) { Write-Host 'AYDRA: automatic read-only SQL preflight (DEV MySQL only).' }
     elseif ((Read-Host 'Start only DEV MySQL for read-only SQL consultation? Type PLAN') -cne 'PLAN') { Write-Host 'Consultation cancelled.'; return }
     $requested = $false
     $complete = $false
@@ -131,10 +132,10 @@ SELECT CASE WHEN (SELECT COUNT(*) FROM aydra.plans WHERE is_default=1)=1 AND EXI
  SELECT 1 FROM aydra.plans p WHERE p.is_default=1 AND p.code='free' AND p.name='Gratuit complet'
  AND p.is_active=1 AND p.deleted_at IS NULL AND p.monthly_price=0 AND p.annual_price=0
  AND EXISTS (SELECT 1 FROM aydra.features f WHERE f.code='shops' AND f.is_active=1 AND f.deleted_at IS NULL AND f.value_type=2 AND f.quota_scope=1 AND f.period=1)
- AND NOT EXISTS (SELECT 1 FROM aydra.features f WHERE f.is_active=1 AND f.deleted_at IS NULL AND NOT EXISTS
+ AND NOT EXISTS (SELECT 1 FROM aydra.features f WHERE f.is_active=1 AND f.deleted_at IS NULL AND f.code NOT IN ('landing_pages','landing_page_urls_per_page') AND NOT EXISTS
      (SELECT 1 FROM aydra.plan_features pf WHERE pf.plan_id=p.id AND pf.feature_id=f.id AND pf.is_active=1 AND pf.`limit` IS NULL))
  AND NOT EXISTS (SELECT 1 FROM aydra.plan_features pf LEFT JOIN aydra.features f ON f.id=pf.feature_id
-     WHERE pf.plan_id=p.id AND (pf.is_active<>1 OR pf.`limit` IS NOT NULL OR f.id IS NULL OR f.is_active<>1 OR f.deleted_at IS NOT NULL))
+     WHERE pf.plan_id=p.id AND (f.id IS NULL OR f.is_active<>1 OR f.deleted_at IS NOT NULL OR (f.code NOT IN ('landing_pages','landing_page_urls_per_page') AND (pf.is_active<>1 OR pf.`limit` IS NOT NULL))))
 ) THEN 1 ELSE 0 END;
 '@
             $observedFree = @(Read-PrepareSql $query)

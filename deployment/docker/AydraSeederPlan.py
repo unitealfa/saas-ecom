@@ -24,7 +24,7 @@ SPECS = {'ActivityPermissionSeeder': {'dependencies': {'app/Models/Central/Permi
  'CartLifetimeFeatureSeeder': {'dependencies': {'app/Enums/Central/Features/PeriodEnum.php': '4f6fff8dc3b0c7f09dccaecddb88f86bec8031bc0f63d08b693147b070571cf3',
                                                 'app/Enums/Central/Features/QuotaScopeEnum.php': '46b0f6480515fbea173c6662f1b6df7800b3a9da7d20a13ee42ebd55c9f71e47',
                                                 'app/Enums/Central/Features/ValueTypeEnum.php': 'ba6f32a6760b8fb3739f57a130ab38bc9727272c94451d0c253f8f0870fb1cf9',
-                                                'app/Models/Central/Features/Feature.php': 'cd58a021b7e35998b78e30ba23ce85274ef2630d3cbb81e6daf2e541b951baac'},
+                                                'app/Models/Central/Features/Feature.php': 'a01f97ffadd8395e8f3448c77419d9bc0c1e44f98f28a752484f9db862b85b75'},
                                'path': 'database/seeders/Central/CartLifetimeFeatureSeeder.php',
                                'sha256': '0711110f9c7356813148c6abb8043e0a2c7f94d48646e2cb486d6eb3c2791b54'},
  'CountrySeeder': {'dependencies': {'app/Models/Central/Countries/Country.php': '5cd36450d2d8b2a4d8b87e4133590726f73720e3f17b4bd0eb4f5e37e5cdf67a'},
@@ -53,7 +53,7 @@ SPECS = {'ActivityPermissionSeeder': {'dependencies': {'app/Models/Central/Permi
  'DomainQuotaFeatureSeeder': {'dependencies': {'app/Enums/Central/Features/PeriodEnum.php': '4f6fff8dc3b0c7f09dccaecddb88f86bec8031bc0f63d08b693147b070571cf3',
                                                'app/Enums/Central/Features/QuotaScopeEnum.php': '46b0f6480515fbea173c6662f1b6df7800b3a9da7d20a13ee42ebd55c9f71e47',
                                                'app/Enums/Central/Features/ValueTypeEnum.php': 'ba6f32a6760b8fb3739f57a130ab38bc9727272c94451d0c253f8f0870fb1cf9',
-                                               'app/Models/Central/Features/Feature.php': 'cd58a021b7e35998b78e30ba23ce85274ef2630d3cbb81e6daf2e541b951baac'},
+                                               'app/Models/Central/Features/Feature.php': 'a01f97ffadd8395e8f3448c77419d9bc0c1e44f98f28a752484f9db862b85b75'},
                               'path': 'database/seeders/Central/DomainQuotaFeatureSeeder.php',
                               'sha256': 'd3c1a121afac5065e805a0c91685703221b9455811a4fbd7c96001cbf20b04f9'},
  'FeaturePermissionSeeder': {'dependencies': {'app/Models/Central/Permissions/Permission.php': '94d0c10c2e2b4594110285042893d8c83e2cb4de25ec197647b0aea2d8f99b10',
@@ -91,7 +91,7 @@ SPECS = {'ActivityPermissionSeeder': {'dependencies': {'app/Models/Central/Permi
  'ProductQuotaFeatureSeeder': {'dependencies': {'app/Enums/Central/Features/PeriodEnum.php': '4f6fff8dc3b0c7f09dccaecddb88f86bec8031bc0f63d08b693147b070571cf3',
                                                 'app/Enums/Central/Features/QuotaScopeEnum.php': '46b0f6480515fbea173c6662f1b6df7800b3a9da7d20a13ee42ebd55c9f71e47',
                                                 'app/Enums/Central/Features/ValueTypeEnum.php': 'ba6f32a6760b8fb3739f57a130ab38bc9727272c94451d0c253f8f0870fb1cf9',
-                                                'app/Models/Central/Features/Feature.php': 'cd58a021b7e35998b78e30ba23ce85274ef2630d3cbb81e6daf2e541b951baac'},
+                                                'app/Models/Central/Features/Feature.php': 'a01f97ffadd8395e8f3448c77419d9bc0c1e44f98f28a752484f9db862b85b75'},
                                'path': 'database/seeders/Central/ProductQuotaFeatureSeeder.php',
                                'sha256': '9f5a502259704a4109ed0b41c0c1438d27cb8663ebe06577a7d83e661403eccc'},
  'QuotaPermissionSeeder': {'dependencies': {'app/Models/Central/Permissions/Permission.php': '94d0c10c2e2b4594110285042893d8c83e2cb4de25ec197647b0aea2d8f99b10',
@@ -114,9 +114,11 @@ SPECS = {'ActivityPermissionSeeder': {'dependencies': {'app/Models/Central/Permi
  'TenantTeamQuotaFeatureSeeder': {'dependencies': {'app/Enums/Central/Features/PeriodEnum.php': '4f6fff8dc3b0c7f09dccaecddb88f86bec8031bc0f63d08b693147b070571cf3',
                                                    'app/Enums/Central/Features/QuotaScopeEnum.php': '46b0f6480515fbea173c6662f1b6df7800b3a9da7d20a13ee42ebd55c9f71e47',
                                                    'app/Enums/Central/Features/ValueTypeEnum.php': 'ba6f32a6760b8fb3739f57a130ab38bc9727272c94451d0c253f8f0870fb1cf9',
-                                                   'app/Models/Central/Features/Feature.php': 'cd58a021b7e35998b78e30ba23ce85274ef2630d3cbb81e6daf2e541b951baac'},
+                                                   'app/Models/Central/Features/Feature.php': 'a01f97ffadd8395e8f3448c77419d9bc0c1e44f98f28a752484f9db862b85b75'},
                                   'path': 'database/seeders/Central/TenantTeamQuotaFeatureSeeder.php',
                                   'sha256': '20dbc35dab4a3b96a5b0f082fe74b895f69f14d5dd46787cb8575dbf0fd6f639'}}
+
+SPECS['LandingPageQuotaFeatureSeeder'] = {'dependencies': {'app/Enums/Central/Features/PeriodEnum.php': '4f6fff8dc3b0c7f09dccaecddb88f86bec8031bc0f63d08b693147b070571cf3', 'app/Enums/Central/Features/QuotaScopeEnum.php': '46b0f6480515fbea173c6662f1b6df7800b3a9da7d20a13ee42ebd55c9f71e47', 'app/Enums/Central/Features/ValueTypeEnum.php': 'ba6f32a6760b8fb3739f57a130ab38bc9727272c94451d0c253f8f0870fb1cf9', 'app/Models/Central/Features/Feature.php': 'a01f97ffadd8395e8f3448c77419d9bc0c1e44f98f28a752484f9db862b85b75'}, 'path': 'database/seeders/Central/LandingPageQuotaFeatureSeeder.php', 'sha256': 'c7212407470731b02f1b773dc5051135ae41dc2840eacf81889f54b8ab0b0699'}
 
 def digest(x):
     return hashlib.sha256(x).hexdigest()
@@ -125,9 +127,9 @@ def canonical(x):
     return json.dumps(x, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode('ascii')
 
 FREE_PLAN_SOURCES = {
-    'database/seeders/Central/FreePlanSeeder.php': '91d3905ad59c83938a9d1b734607553fd7dee80cef9252e98be21a8a21feae7b',
+    'database/seeders/Central/FreePlanSeeder.php': 'e879f542c3622aa757342246fa7a5f16c6fe9788e71b48e1650adda8d7eec1ca',
     'app/Services/Central/Plans/FreePlanCatalog.php': '62f0fef6b81f8f28810dd386bfa30efd29df16c18b9651aae6eb7263aa8e8ec9',
-    'app/Models/Central/Features/Feature.php': 'cd58a021b7e35998b78e30ba23ce85274ef2630d3cbb81e6daf2e541b951baac',
+    'app/Models/Central/Features/Feature.php': 'a01f97ffadd8395e8f3448c77419d9bc0c1e44f98f28a752484f9db862b85b75',
     'app/Models/Central/Plans/Plan.php': 'c69a15de2f444ec4be7e9891f86cefed6e549da60b59b430a5ffd9c6731565f5',
     'app/Models/Central/Plans/PlanFeature.php': '375930da43e5625edafe40918ee4f56ad7668fd1800713986ee1be0adfa1429a',
     'app/Services/Central/Plans/PublicPlanCatalog.php': 'c3016c574aad7ee0d7cfb60c74078def0822993e1d6432ba13f36cf7643b98f0',
@@ -184,6 +186,18 @@ def free_record(path):
     return read_record(path)
 
 
+def validate_landing_grants(grants):
+    require(isinstance(grants, dict) and set(grants) == {'landing_pages', 'landing_page_urls_per_page'}, 'Invalid landing grants evidence')
+    for value in grants.values():
+        if value is None:
+            continue
+        require(isinstance(value, dict) and set(value) == {'is_active', 'limit'}
+                and type(value['is_active']) is int and value['is_active'] in (0, 1)
+                and (value['limit'] is None or (type(value['limit']) is int and 0 <= value['limit'] <= 9223372036854775807)),
+                'Invalid landing grant values')
+    return grants
+
+
 def free_plan_evidence(folder, completed_path, server):
     from AydraSeederAudit import check_path
     from pathlib import PureWindowsPath
@@ -225,6 +239,10 @@ def free_plan_evidence(folder, completed_path, server):
                 and type(upgrade.get('features')) is int and upgrade['features'] > 0 and upgrade.get('repeated') is repeat,
                 'Invalid free plan execution evidence')
     require(clone['result']['free_plan_upgrade']['features'] == result['free_plan_upgrade']['features'], 'Free plan clone and live differ')
+    if sources.get('database/seeders/Central/FreePlanSeeder.php') == 'e879f542c3622aa757342246fa7a5f16c6fe9788e71b48e1650adda8d7eec1ca':
+        first = validate_landing_grants(clone['result']['free_plan_upgrade'].get('landing_grants'))
+        second = validate_landing_grants(result['free_plan_upgrade'].get('landing_grants'))
+        require(first == second, 'Free plan landing grants differ')
     require(done.get('free_plan_final_checks') == {'default_plan':True,'migration_ledger':True,'backup_integrity':True}, 'Free plan final checks missing')
     backup = Path(intent['backup']).absolute()
     require(backup.parent == folder and re.fullmatch(r'backup-\d{8}-\d{6}-[0-9a-f]{8}', backup.name)

@@ -2565,3 +2565,9 @@ La route utilise la liste paginée. Mesures Herd à chaud, hors charge du benchm
 Revue des tests existants : offre par défaut ajoutée aux fixtures de provisionnement, version de migration temporaire postérieure aux migrations présentes, ordre vérifié des seeders aligné sur l'orchestrateur inchangé. Les deux scénarios de renvoi sont exécutés hors transaction englobante et gardent toutes leurs assertions. Aucun test déjà validé n'a été relancé pour cette revue.
 
 La réception SMTP réelle reste à vérifier selon [la procédure dédiée](asynchrone.md#validation-smtp-de-bout-en-bout). La restauration du code utilise le manifeste `20261129-094851-6fb9a61c`, après bascule coordonnée vers MySQL et arrêt des workers. Le script préserve `.env`.
+
+## Fiches produits et pages de vente — travail en cours
+
+Une première fiche publique en lecture seule utilise le filtre du catalogue, les variantes actives, les promotions existantes et les médias publics de la boutique. Le panier est désactivé et aucune commande n'est créée. Le test ciblé des produits et quotas a réussi sur Docker TEST isolé : deux scénarios, douze assertions.
+
+Le formulaire universel, la sélection dynamique des options, les pages de vente, leurs quotas, les CGV et le moteur de validation HTML/CSS avec isolation navigateur restent à développer et à valider. Aucune publication de page marchande n'est ajoutée avant ces protections. PHPStan signale dix erreurs dans les modules promotions et stock ; Pint signale quatre fichiers hors de ce premier lot.
