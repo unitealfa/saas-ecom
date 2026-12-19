@@ -1,3 +1,14 @@
+import HSLayoutSplitter from 'preline/plugins/layout-splitter-non-auto';
+import HSOverlay from 'preline/plugins/overlay-non-auto';
+
+function initializeTenantSidebar() {
+    HSLayoutSplitter.autoInit();
+    HSOverlay.autoInit();
+}
+
+document.addEventListener('DOMContentLoaded', initializeTenantSidebar);
+document.addEventListener('livewire:navigated', initializeTenantSidebar);
+
 // Keep the current page usable when navigation is cancelled or fails.
 let pageLoadingTimer;
 let pageLoadingFallback;
@@ -67,6 +78,40 @@ document.addEventListener('submit', (event) => {
 });
 
 document.addEventListener('alpine:init', () => {
+    Alpine.data('tenantSidebar', () => ({
+        mini: false,
+        mobile: window.matchMedia('(max-width: 1023px)').matches,
+        init() {
+            this.media = window.matchMedia('(max-width: 1023px)');
+            this.onMediaChange = event => {
+                this.mobile = event.matches;
+                if (!event.matches) {
+                    const overlay = HSOverlay.getInstance('#tenant-sidebar', true)?.element;
+                    if (overlay?.el.classList.contains('opened')) overlay.close();
+                }
+            };
+            this.media.addEventListener('change', this.onMediaChange);
+            try { this.mini = localStorage.getItem('aydra.tenant.sidebar.mini') === '1'; } catch { /* Storage is optional. */ }
+        },
+        destroy() { this.media?.removeEventListener('change', this.onMediaChange); },
+        toggle() {
+            this.mini = !this.mini;
+            try { localStorage.setItem('aydra.tenant.sidebar.mini', this.mini ? '1' : '0'); } catch { /* Storage is optional. */ }
+        },
+        resize(amount) {
+            if (this.mini || this.mobile) return;
+            const splitter = HSLayoutSplitter.getInstance(this.$el, true)?.element;
+            const sidebar = this.$el.querySelector('#tenant-sidebar');
+            const content = this.$el.querySelector('.aydra-tenant-content');
+            if (!splitter || !sidebar || !content) return;
+            const width = this.$el.getBoundingClientRect().width;
+            const current = sidebar.getBoundingClientRect().width / width * 100;
+            const next = Math.min(360 / width * 100, Math.max(208 / width * 100, current + amount));
+            splitter.setSplitterItemSize(sidebar, next);
+            splitter.setSplitterItemSize(content, 100 - next);
+        },
+    }));
+
     Alpine.data('sidebarResize', () => ({
         width: 256,
         resizing: false,

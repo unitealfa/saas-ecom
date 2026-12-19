@@ -1,10 +1,67 @@
 @import 'tailwindcss';
+@import '../../node_modules/preline/variants.css';
 @import '../../vendor/livewire/flux/dist/flux.css';
 
 @source '../views';
+@source '../../node_modules/preline/dist/*.js';
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 @source '../../vendor/livewire/flux-pro/stubs/**/*.blade.php';
 @source '../../vendor/livewire/flux/stubs/**/*.blade.php';
+
+/* Boutique navigation: Preline overlay on mobile, splitter on desktop. */
+.aydra-tenant-shell { display: flex; min-height: 100dvh; width: 100%; }
+.aydra-tenant-nav { background: #fff; color: #253c63; border-right: 1px solid #d6e2f7; z-index: 60; }
+.aydra-tenant-nav-inner { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+.aydra-tenant-brand { display: flex; align-items: center; justify-content: space-between; min-height: 72px; padding: 16px; }
+.aydra-tenant-shop { margin: 0 12px 12px; padding: 12px; background: #f3f7ff; border-radius: 10px; min-width: 0; }
+.aydra-tenant-shop span { display: block; color: #526c95; font-size: 12px; }
+.aydra-tenant-shop strong { display: block; margin-top: 2px; overflow-wrap: anywhere; font-size: 14px; }
+.aydra-tenant-nav-links { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 0 10px; scrollbar-width: thin; scrollbar-color: #a8bfdf transparent; }
+.aydra-tenant-nav-links::-webkit-scrollbar { width: 6px; }
+.aydra-tenant-nav-links::-webkit-scrollbar-track { background: transparent; }
+.aydra-tenant-nav-links::-webkit-scrollbar-thumb { background: #a8bfdf; border: 2px solid transparent; border-radius: 999px; background-clip: padding-box; }
+.aydra-tenant-nav-section { margin-top: 18px; }
+.aydra-tenant-nav-section > p { margin: 0 10px 6px; color: #526c95; font-size: 12px; font-weight: 600; }
+.aydra-tenant-nav-group > summary { list-style: none; cursor: pointer; }
+.aydra-tenant-nav-group > summary::-webkit-details-marker { display: none; }
+.aydra-tenant-group-chevron { transition: transform 150ms ease; }
+.aydra-tenant-nav-group[open] > summary .aydra-tenant-group-chevron { transform: rotate(180deg); }
+.aydra-tenant-group-items { padding-left: 12px; }
+.aydra-tenant-link { display: flex; align-items: center; gap: 11px; min-height: 40px; padding: 8px 10px; border-radius: 8px; font-size: 14px; font-weight: 500; color: #3c5682; transition: background-color 150ms ease, color 150ms ease; }
+.aydra-tenant-link:hover { background: #eaf1ff; color: #2748bd; }
+.aydra-tenant-link.is-current { background: #e4edff; color: #2748bd; font-weight: 650; }
+.aydra-tenant-nav-footer { padding: 10px; border-top: 1px solid #e2ebfa; }
+.aydra-tenant-icon-button { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; flex-shrink: 0; border-radius: 8px; color: #3c5682; }
+.aydra-tenant-icon-button:hover { background: #eaf1ff; color: #2748bd; }
+.aydra-tenant-link:focus-visible, .aydra-tenant-icon-button:focus-visible, .aydra-tenant-resize:focus-visible { outline: 2px solid #3459da; outline-offset: -2px; }
+.aydra-tenant-content { min-width: 0; }
+.aydra-tenant-header { display: flex; align-items: center; gap: 8px; min-height: 64px; padding: 8px 24px; background: #fff; border-bottom: 1px solid #d6e2f7; }
+.aydra-tenant-main { padding: 24px; }
+.aydra-tenant-resize { display: none; }
+.dark .aydra-tenant-nav, .dark .aydra-tenant-header { background: #151f3a; border-color: #314369; color: #e9f1ff; }
+.dark .aydra-tenant-shop { background: #1f3054; }
+.dark .aydra-tenant-shop span, .dark .aydra-tenant-nav-section > p { color: #a8bfdf; }
+.dark .aydra-tenant-link, .dark .aydra-tenant-icon-button { color: #c5d7f4; }
+.dark .aydra-tenant-link:hover, .dark .aydra-tenant-icon-button:hover { background: #263b65; color: #fff; }
+.dark .aydra-tenant-link.is-current { background: #304b81; color: #fff; }
+.dark .aydra-tenant-nav-footer { border-color: #314369; }
+.dark .aydra-tenant-nav-links { scrollbar-color: #526c95 transparent; }
+.dark .aydra-tenant-nav-links::-webkit-scrollbar-thumb { background-color: #526c95; }
+@media (max-width: 1023px) {
+    .aydra-tenant-nav { position: fixed; inset: 0 auto 0 0; width: min(300px, 85vw); }
+    .aydra-tenant-content { flex: 1 1 100% !important; }
+    .aydra-tenant-main { padding: 18px; }
+}
+@media (min-width: 1024px) {
+    .aydra-tenant-nav { position: sticky; top: 0; height: 100dvh; min-width: 208px; max-width: 360px; }
+    .aydra-tenant-resize { display: block; width: 6px; margin-left: -3px; margin-right: -3px; z-index: 2; cursor: col-resize; touch-action: none; }
+    .is-mini .aydra-tenant-nav { min-width: 72px; max-width: 72px; flex: 0 0 72px !important; }
+    .is-mini .aydra-tenant-brand { justify-content: center; }
+    .is-mini .aydra-tenant-link { justify-content: center; }
+    .is-mini .aydra-tenant-group-items { padding-left: 0; }
+    .is-mini .aydra-tenant-resize { visibility: hidden; }
+}
+@media (prefers-reduced-motion: reduce) { .aydra-tenant-link, .aydra-tenant-group-chevron { transition: none; } }
 
 @custom-variant dark (&:where(.dark, .dark *));
 
