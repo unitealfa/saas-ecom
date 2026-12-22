@@ -33,13 +33,17 @@ test('public product details respect publication, active variants and quota isol
             ->and($result['variants'][0])->not->toHaveKey('unit_cost');
         $html = view('storefront.products.show', [
             'profile' => ['shop_name' => 'Boutique test', 'locale' => 'fr'],
-            'templates' => [], 'categories' => [], 'product' => $result,
+            'templates' => [], 'categories' => [], 'product' => $result, 'salesTerms' => null,
             'orderForm' => app(\App\Services\Tenant\Storefront\OrderFormPreparation::class)->definition($product->uuid, 'DZD'),
         ])->render();
         expect($html)->toContain('Sac', '1200.00', 'disabled')
             ->not->toContain('500.00');
 
         $standard = $product->variants()->firstOrFail();
+        expect($result['variants'][0])->not->toHaveKey('available_stock')
+            ->and($catalog->product($product->uuid, 'DZD', true)['variants'][0]['available_stock'])->toBe(0)
+            ->and($catalog->quote($product->uuid, $standard->uuid, 3, true)['available_stock'])->toBe(0)
+            ->and($catalog->quote($product->uuid, $standard->uuid, 3))->not->toHaveKey('available_stock');
         expect($result['options'])->toBe([])
             ->and($result['variants'][0]['option_values'])->toBe([])
             ->and($catalog->quote($product->uuid, $standard->uuid, 3)['subtotal'])->toBe('3600.00');

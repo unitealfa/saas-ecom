@@ -22,9 +22,9 @@ final class OrderFormPreparation
     ) {}
 
     /** @return array<string, mixed> */
-    public function definition(string $productUuid, string $currency): array
+    public function definition(string $productUuid, string $currency, bool $includeStock = false): array
     {
-        $product = $this->catalog->product($productUuid, $currency);
+        $product = $this->catalog->product($productUuid, $currency, $includeStock);
 
         return [
             'schema_version' => 1,
@@ -56,7 +56,7 @@ final class OrderFormPreparation
             'payload.phone' => ['required', 'string', 'max:255'],
             'payload.province_uuid' => ['required', 'uuid'],
             'payload.municipality_uuid' => ['required', 'uuid'],
-            'payload.address' => ['required', 'string', 'max:1000'],
+            'payload.address' => ['nullable', 'string', 'max:1000'],
             'payload.items' => ['required', 'array', 'list', 'min:1', 'max:'.self::MAX_LINES],
             'payload.items.*' => ['required', 'array:variant_uuid,quantity,customization'],
             'payload.items.*.variant_uuid' => ['required', 'uuid'],
@@ -64,7 +64,7 @@ final class OrderFormPreparation
             'payload.items.*.customization' => ['nullable', 'string', 'max:4000'],
         ])->validate()['payload'];
 
-        foreach (['last_name', 'first_name', 'address'] as $field) {
+        foreach (['last_name', 'first_name'] as $field) {
             if (trim($data[$field]) === '') {
                 throw ValidationException::withMessages([$field => 'Ce champ est obligatoire.']);
             }

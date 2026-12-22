@@ -63,7 +63,7 @@
             .aydra-tenant-sidebar .aydra-nav-subitem { min-height: 32px; }
             .aydra-tenant-sidebar .aydra-nav-caption { color: var(--aydra-nav-text); }
             .aydra-tenant-sidebar .aydra-nav-rule { border-color: var(--aydra-nav-border); }
-            @media (prefers-reduced-motion: reduce) {
+            @@media (prefers-reduced-motion: reduce) {
                 .aydra-tenant-sidebar .aydra-nav-item { transition: none; }
             }
 
@@ -78,14 +78,14 @@
             .aydra-editor iframe { display: block; width: 100%; min-width: 0; }
             .aydra-editor .aydra-preview-shell:fullscreen { max-width: none; border-radius: 0; }
             .aydra-editor .aydra-preview-shell:fullscreen iframe { min-height: 0; flex: 1 1 0%; height: auto; }
-            @container (min-width: 800px) {
+            @@container (min-width: 800px) {
                 .aydra-editor-grid { grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr); }
                 .aydra-editor-controls { border-bottom-width: 0; border-inline-end-width: 1px; }
             }
-            @media (min-width: 1024px) {
+            @@media (min-width: 1024px) {
                 .aydra-editor > form { min-height: 100dvh; }
             }
-            @container (max-width: 479px) {
+            @@container (max-width: 479px) {
                 .aydra-editor > form > header, .aydra-editor-controls { padding: 16px; }
                 .aydra-editor select { max-width: 100%; }
             }
@@ -127,13 +127,23 @@
                 @endcan
                 @can('viewAny', \App\Models\Tenant\Products\Product::class)
                     <flux:sidebar.item icon="cube" :href="route('tenant.admin.products.index', absolute: false)" :current="request()->routeIs('tenant.admin.products.*')" class="aydra-nav-item {{ request()->routeIs('tenant.admin.products.*') ? 'aydra-nav-active' : '' }}">Produits</flux:sidebar.item>
-                @elsecan('create', \App\Models\Tenant\Products\Product::class)
-                    <flux:sidebar.item icon="cube" :href="route('tenant.admin.products.create', absolute: false)" :current="request()->routeIs('tenant.admin.products.*')" class="aydra-nav-item {{ request()->routeIs('tenant.admin.products.*') ? 'aydra-nav-active' : '' }}">Créer un produit</flux:sidebar.item>
+                @else
+                    @can('create', \App\Models\Tenant\Products\Product::class)
+                        <flux:sidebar.item icon="cube" :href="route('tenant.admin.products.create', absolute: false)" :current="request()->routeIs('tenant.admin.products.*')" class="aydra-nav-item {{ request()->routeIs('tenant.admin.products.*') ? 'aydra-nav-active' : '' }}">Créer un produit</flux:sidebar.item>
+                    @endcan
                 @endcan
+                @php
+                    $canManageContentPages = auth('tenant')->check() && \App\Services\Tenant\Authorization\TenantAccess::allows(auth('tenant')->user(), 'shop.storefront.content.update');
+                @endphp
+                @if ($canManageContentPages || (auth('tenant')->check() && (\App\Services\Tenant\Authorization\TenantAccess::allows(auth('tenant')->user(), 'shop.storefront.view') || \App\Services\Tenant\Authorization\TenantAccess::allows(auth('tenant')->user(), 'shop.storefront.media.update'))))
+                    <flux:sidebar.item icon="document-text" :href="route('tenant.admin.content-pages.index', absolute: false)" :current="request()->routeIs('tenant.admin.content-pages.*')" class="aydra-nav-item {{ request()->routeIs('tenant.admin.content-pages.*') ? 'aydra-nav-active' : '' }}">Pages de contenu</flux:sidebar.item>
+                @endif
                 @can('update', \App\Models\Tenant\Catalog\Tag::class)
                     <flux:sidebar.item icon="tag" :href="route('tenant.admin.tags.index', absolute: false)" :current="request()->routeIs('tenant.admin.tags.*')" class="aydra-nav-item {{ request()->routeIs('tenant.admin.tags.*') ? 'aydra-nav-active' : '' }}">Étiquettes</flux:sidebar.item>
-                @elsecan('create', \App\Models\Tenant\Catalog\Tag::class)
-                    <flux:sidebar.item icon="tag" :href="route('tenant.admin.tags.create', absolute: false)" :current="request()->routeIs('tenant.admin.tags.*')" class="aydra-nav-item {{ request()->routeIs('tenant.admin.tags.*') ? 'aydra-nav-active' : '' }}">Créer une étiquette</flux:sidebar.item>
+                @else
+                    @can('create', \App\Models\Tenant\Catalog\Tag::class)
+                        <flux:sidebar.item icon="tag" :href="route('tenant.admin.tags.create', absolute: false)" :current="request()->routeIs('tenant.admin.tags.*')" class="aydra-nav-item {{ request()->routeIs('tenant.admin.tags.*') ? 'aydra-nav-active' : '' }}">Créer une étiquette</flux:sidebar.item>
+                    @endcan
                 @endcan
 
                 @php
@@ -172,16 +182,20 @@
                 @endcan
                 @can('viewAny', \App\Models\Tenant\Products\Product::class)
                     <flux:sidebar.item icon="cube" :href="route('tenant.admin.products.index', absolute: false)" :current="request()->routeIs('tenant.admin.products.*')">Produits</flux:sidebar.item>
-                @elsecan('create', \App\Models\Tenant\Products\Product::class)
-                    <flux:sidebar.item icon="cube" :href="route('tenant.admin.products.create', absolute: false)" :current="request()->routeIs('tenant.admin.products.*')">Créer un produit</flux:sidebar.item>
+                @else
+                    @can('create', \App\Models\Tenant\Products\Product::class)
+                        <flux:sidebar.item icon="cube" :href="route('tenant.admin.products.create', absolute: false)" :current="request()->routeIs('tenant.admin.products.*')">Créer un produit</flux:sidebar.item>
+                    @endcan
                 @endcan
                 @can('viewAny', \App\Models\Tenant\Products\ProductVariant::class)
                     <flux:sidebar.item icon="archive-box" :href="route('tenant.admin.stock.index', absolute: false)" :current="request()->routeIs('tenant.admin.stock.*')">Stock</flux:sidebar.item>
                 @endcan
                 @can('update', \App\Models\Tenant\Catalog\Tag::class)
                     <flux:sidebar.item icon="tag" :href="route('tenant.admin.tags.index', absolute: false)" :current="request()->routeIs('tenant.admin.tags.*')">Étiquettes</flux:sidebar.item>
-                @elsecan('create', \App\Models\Tenant\Catalog\Tag::class)
-                    <flux:sidebar.item icon="tag" :href="route('tenant.admin.tags.create', absolute: false)" :current="request()->routeIs('tenant.admin.tags.*')">Créer une étiquette</flux:sidebar.item>
+                @else
+                    @can('create', \App\Models\Tenant\Catalog\Tag::class)
+                        <flux:sidebar.item icon="tag" :href="route('tenant.admin.tags.create', absolute: false)" :current="request()->routeIs('tenant.admin.tags.*')">Créer une étiquette</flux:sidebar.item>
+                    @endcan
                 @endcan
                 @if ($showPersonnel)
                     <flux:sidebar.group heading="Personnel" icon="user-group" expandable :expanded="request()->routeIs('tenant.admin.roles.*', 'tenant.admin.permissions.*', 'tenant.admin.users.*')" class="aydra-nav-group {{ request()->routeIs('tenant.admin.roles.*', 'tenant.admin.permissions.*', 'tenant.admin.users.*') ? 'aydra-nav-group-open' : '' }}">

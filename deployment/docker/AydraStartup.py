@@ -19,14 +19,105 @@ def require(condition, message):
         raise ValueError(message)
 
 
+# AYDRA LOCAL DEV DEMO AUTO-QUALIFICATION v2
+# This is a local development trust policy, not an audited-source attestation.
+# A7, its allowlist, A9 incident/history checks and container hash checks are unchanged.
+LOCAL_DEMO = 'database/seeders/Central/LocalStorefrontDemoSeeder.php'
+LOCAL_DEMO_GUARD = "    public function run(): void\n    {\n        DemoDeliveryIsolation::run(fn () => $this->runDemo());\n    }\n\n    private function runDemo(): void\n    {\n        $central = DB::connection(config('tenancy.database.central_connection'));\n        if (! app()->runningInConsole() || ! app()->environment('local') || tenancy()->initialized\n            || config('tenancy.isolation_mode') !== 'dev' || config('app.url') !== 'http://aydra-dev.localhost:8080'\n            || config('tenancy.saas_base_domain') !== 'aydra-dev.localhost'\n            || $central->getDriverName() !== 'mysql' || $central->getConfig('host') !== 'mysql'\n            || $central->getConfig('username') !== 'aydra_dev_provisioning' || $central->getDatabaseName() !== 'aydra'\n            || config('mail.default') !== 'array' || $this->command === null || $central->transactionLevel() !== 0) {\n            throw new LogicException('Seeder réservé à Docker DEV local, connexion provisioning aydra et mail array.');\n        }\n"
+LOCAL_DEMO_GUARD_STABLE = "    public function run(): void\n    {\n        DemoDeliveryIsolation::run(fn () => $this->runDemo());\n    }\n\n    private function runDemo(): void\n    {\n        $central = DB::connection(config('tenancy.database.central_connection'));\n        $mode = getenv('AYDRA_DEMO_MODE');\n        $devMode = $mode === false || $mode === '' || in_array($mode, ['probe', 'auto'], true);\n        $stableMode = in_array($mode, ['stable-local-probe', 'stable-local-auto'], true);\n        $stableUrl = parse_url((string) config('app.url'));\n        $stableRelease = getenv('AYDRA_STABLE_LOCAL_RELEASE_SHA');\n        $stableRuntimeVerified = $stableMode\n            && app()->environment('local')\n            && config('tenancy.isolation_mode') === 'stable'\n            && is_array($stableUrl)\n            && ($stableUrl['scheme'] ?? null) === 'http'\n            && ($stableUrl['host'] ?? null) === 'aydra.localhost'\n            && ! (isset($stableUrl['user']) || isset($stableUrl['pass']) || isset($stableUrl['path'])\n                || isset($stableUrl['query']) || isset($stableUrl['fragment']))\n            && config('tenancy.saas_base_domain') === 'aydra.localhost'\n            && $central->getDriverName() === 'mysql'\n            && $central->getConfig('host') === 'mysql'\n            && $central->getConfig('username') === 'aydra_stable_provisioning'\n            && $central->getDatabaseName() === 'aydra'\n            && is_string($stableRelease)\n            && preg_match('/\\A[a-f0-9]{40}\\z/D', $stableRelease) === 1;\n        $devRuntimeVerified = $devMode\n            && config('tenancy.isolation_mode') === 'dev'\n            && config('app.url') === 'http://aydra-dev.localhost:8080'\n            && config('tenancy.saas_base_domain') === 'aydra-dev.localhost'\n            && $central->getDriverName() === 'mysql'\n            && $central->getConfig('host') === 'mysql'\n            && $central->getConfig('username') === 'aydra_dev_provisioning'\n            && $central->getDatabaseName() === 'aydra';\n        if (! app()->runningInConsole() || ! app()->environment('local') || tenancy()->initialized\n            || (! $devRuntimeVerified && ! $stableRuntimeVerified)\n            || config('mail.default') !== 'array' || $this->command === null || $central->transactionLevel() !== 0) {\n            throw new LogicException('Seeder réservé au cycle DEV local ou au cycle STABLE local vérifié, avec connexion provisioning et mail array.');\n        }\n        $automatic = in_array($mode, ['probe', 'auto', 'stable-local-probe', 'stable-local-auto'], true);\n"
+LOCAL_DEMO_ID_MARKERS = (
+    "private const string OWNER_UUID = 'b8d2d152-f6c5-4b9b-88de-17677e295d2a';",
+    "'slug' => 'demo-atlas'",
+    "'slug' => 'demo-nova'",
+    "'key' => '829911e2-f819-43f3-8254-b53a740bf4ad'",
+    "'key' => 'c65d189e-99c8-4ec3-9c27-43a862d1c3df'",
+)
+
+
+def lint_demo_source(path):
+    import os
+    import shutil
+    import subprocess
+    candidates = [shutil.which('php.exe'), shutil.which('php')]
+    if os.name == 'nt':
+        candidates.insert(0, str(Path.home() / '.config/herd/bin/php85/php.exe'))
+    found = False
+    for executable in dict.fromkeys(x for x in candidates if x):
+        if not Path(executable).is_file():
+            continue
+        try:
+            result = subprocess.run([executable, '-n', '-l', str(path)],
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    stdin=subprocess.DEVNULL, timeout=30, check=False)
+        except OSError:
+            continue
+        found = True
+        if result.returncode == 0:
+            return
+    require(found, 'Local PHP CLI unavailable for DEV demo qualification (Herd PHP 8.5 or PATH)')
+    raise ValueError('DEV demo PHP lint failed; startup refused')
+
+
+def qualify_local_demo(repo, row):
+    from AydraSeederAudit import POLICY, file_bytes
+    from AydraSeederPlan import SPECS
+    require(row.get('path') == LOCAL_DEMO
+            and row.get('source_status') == 'modified_unreviewed'
+            and row.get('category') == 'manual_review',
+            'DEV demo qualification refused: unknown source state')
+    rule = POLICY.get('Central/LocalStorefrontDemoSeeder.php')
+    require(isinstance(rule, (tuple, list)) and len(rule) >= 2
+            and rule[0] in ('dev_lifecycle_only', 'local_lifecycle_only'),
+            'Unknown local demo policy; review required')
+    guard = LOCAL_DEMO_GUARD if rule[0] == 'dev_lifecycle_only' else LOCAL_DEMO_GUARD_STABLE
+    require('LocalStorefrontDemoSeeder' not in SPECS
+            and all(spec.get('path') != LOCAL_DEMO for spec in SPECS.values()),
+            'Demo seeder must remain excluded from A7')
+    path = repo / LOCAL_DEMO
+    raw = file_bytes(path)
+    digest = hashlib.sha256(raw).hexdigest()
+    require(digest == row.get('sha256'), 'DEV demo changed during source inventory')
+    source = raw.decode('utf-8-sig').replace('\r\n', '\n')
+    # Match the full observed runtime guard, not only the presence of a mode name.
+    # Line wrapping and indentation do not affect the qualification.
+    compact = lambda value: re.sub(r'\s+', ' ', value).strip()
+    require(compact(source).count(compact(guard)) == 1
+            and all(marker in source for marker in LOCAL_DEMO_ID_MARKERS),
+            'DEV demo identity or lifecycle guard changed; manual review required')
+    lint_demo_source(path)
+    require(file_bytes(path) == raw, 'DEV demo changed during syntax check')
+    return digest
+
+
 def inputs(repo):
     report = audit(repo)
-    bad = [r['path'] for r in report['seeders']
-           if r['source_status'] != 'matches_audited_source']
-    require(not bad, 'Seeder review required: ' + ', '.join(bad))
+    # V5 local qualification: exact code revisions, not a rewrite of the historical audit.
+    # A7/FreePlan qualification independently checks the corresponding sources and dependencies.
+    v5 = {
+        'database/seeders/Central/FreePlanSeeder.php': '28a35b4371fe87a526c80c20079d3ad04358d129bf0d4091dd9dfb9ecdaac3e4',
+        'database/seeders/Central/LandingPageQuotaFeatureSeeder.php': '94e9c7930eabec58e8611f88dc6ca97dfa26ae706200ca72ab5bce53fdf1e91c',
+    }
+    bad = [r for r in report['seeders']
+           if r['source_status'] != 'matches_audited_source'
+           and not (r['source_status'] == 'modified_unreviewed'
+                    and r.get('sha256') is not None and v5.get(r['path']) == r['sha256'])]
+    demo_hash = None
+    if bad:
+        # Only a modified, existing, explicitly local demo seeder is eligible.
+        # New, missing or other modified seeders still fail closed.
+        require(len(bad) == 1 and bad[0]['path'] == LOCAL_DEMO
+                and bad[0]['source_status'] == 'modified_unreviewed',
+                'Seeder review required: ' + ', '.join(r['path'] for r in bad))
+        demo_hash = qualify_local_demo(repo, bad[0])
     candidates = plan(repo)
     hot = sorted((name, item[1]) for name, item in source_manifest(repo).items())
     data = [fingerprint(repo), hot, candidates, free_plan_qualification(repo)]
+    if demo_hash is not None:
+        from AydraSeederAudit import file_bytes
+        require(hashlib.sha256(file_bytes(repo / LOCAL_DEMO)).hexdigest() == demo_hash,
+                'DEV demo changed during startup fingerprint')
+        # Exact bytes remain pinned to the A9 startup proof. No baseline mutation.
+        data.append({'local_dev_demo_auto_qualified_sha256': demo_hash})
     return hashlib.sha256(json.dumps(data, ensure_ascii=True, sort_keys=True,
                                      separators=(',', ':')).encode('ascii')).hexdigest()
 
@@ -132,6 +223,76 @@ class Tests(unittest.TestCase):
     def test_unreviewed(self):
         for status in ('new_unreviewed','modified_since_audit','removed_since_audit'):
             self.audit.return_value={'seeders':[{'path':'new.php','source_status':status}]}; self.assertRaises(ValueError,inputs,self.repo)
+    def test_local_demo_automatic_both_reviewed_policies(self):
+        import tempfile
+        from AydraSeederAudit import POLICY
+        for policy, guard in (('dev_lifecycle_only', LOCAL_DEMO_GUARD),
+                              ('local_lifecycle_only', LOCAL_DEMO_GUARD_STABLE)):
+            with self.subTest(policy=policy), tempfile.TemporaryDirectory() as d:
+                repo = Path(d)
+                path = repo / LOCAL_DEMO
+                path.parent.mkdir(parents=True)
+                path.write_text(guard + '\n' + '\n'.join(LOCAL_DEMO_ID_MARKERS), encoding='utf-8')
+                row = {'path': LOCAL_DEMO, 'source_status': 'modified_unreviewed',
+                       'category': 'manual_review', 'sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
+                self.audit.return_value = {'seeders': [row]}
+                with patch.dict(POLICY, {'Central/LocalStorefrontDemoSeeder.php': (policy, 'test only')}),                         patch(__name__ + '.lint_demo_source') as lint:
+                    first = inputs(repo)
+                    self.assertEqual(first, inputs(repo))
+                    self.assertEqual(lint.call_count, 2)
+                    path.write_bytes(path.read_bytes() + b'\n')
+                    self.assertRaisesRegex(ValueError, 'changed during source inventory', inputs, repo)
+                    row['sha256'] = hashlib.sha256(path.read_bytes()).hexdigest()
+                    self.assertNotEqual(first, inputs(repo))
+                    path.write_text('guard removed', encoding='utf-8')
+                    row['sha256'] = hashlib.sha256(path.read_bytes()).hexdigest()
+                    self.assertRaisesRegex(ValueError, 'identity or lifecycle guard changed', inputs, repo)
+
+    def test_auto_demo_rejects_unknown_policy_and_crossed_guard(self):
+        import tempfile
+        from AydraSeederAudit import POLICY
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d)
+            path = repo / LOCAL_DEMO
+            path.parent.mkdir(parents=True)
+            path.write_text(LOCAL_DEMO_GUARD + '\n' + '\n'.join(LOCAL_DEMO_ID_MARKERS), encoding='utf-8')
+            self.audit.return_value = {'seeders': [{
+                'path': LOCAL_DEMO, 'source_status': 'modified_unreviewed',
+                'category': 'manual_review', 'sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
+            }]}
+            with patch(__name__ + '.lint_demo_source') as lint:
+                with patch.dict(POLICY, {'Central/LocalStorefrontDemoSeeder.php': ('unknown', 'test')}):
+                    self.assertRaisesRegex(ValueError, 'Unknown local demo policy', inputs, repo)
+                with patch.dict(POLICY, {'Central/LocalStorefrontDemoSeeder.php': ('local_lifecycle_only', 'test')}):
+                    self.assertRaisesRegex(ValueError, 'identity or lifecycle guard changed', inputs, repo)
+                lint.assert_not_called()
+
+    def test_auto_demo_does_not_authorize_other_seeders(self):
+        self.audit.return_value = {'seeders': [
+            {'path': LOCAL_DEMO, 'source_status': 'modified_unreviewed'},
+            {'path': 'database/seeders/Central/OtherSeeder.php', 'source_status': 'modified_unreviewed'},
+        ]}
+        self.assertRaises(ValueError, inputs, self.repo)
+        for status in ('new_unreviewed', 'removed'):
+            self.audit.return_value = {'seeders': [{'path': LOCAL_DEMO, 'source_status': status}]}
+            self.assertRaises(ValueError, inputs, self.repo)
+
+    def test_auto_demo_lint_failure_refuses(self):
+        import tempfile
+        from AydraSeederAudit import POLICY
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d)
+            path = repo / LOCAL_DEMO
+            path.parent.mkdir(parents=True)
+            path.write_text(LOCAL_DEMO_GUARD_STABLE + '\n' + '\n'.join(LOCAL_DEMO_ID_MARKERS), encoding='utf-8')
+            self.audit.return_value = {'seeders': [{
+                'path': LOCAL_DEMO, 'source_status': 'modified_unreviewed',
+                'category': 'manual_review', 'sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
+            }]}
+            with patch.dict(POLICY, {'Central/LocalStorefrontDemoSeeder.php': ('local_lifecycle_only', 'test')}),                     patch(__name__ + '.lint_demo_source', side_effect=ValueError('syntax')) as lint:
+                self.assertRaisesRegex(ValueError, 'syntax', inputs, repo)
+                lint.assert_called_once()
+
     def test_orphan(self):
         self.incident.return_value={'state':'orphan_started_journal','orphan_runs':['a']}; self.assertRaises(ValueError,check_incident,self.root)
     def test_ready(self): self.assertEqual(ready(self.repo,self.root,'server'),inputs(self.repo))

@@ -12,6 +12,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\URL;
 
 class OwnerLoginController extends Controller
 {
@@ -53,12 +54,20 @@ class OwnerLoginController extends Controller
 
     public function logout(Request $request): RedirectResponse
     {
-        $this->tenantActor();
+        $actor = $this->tenantActor();
         Auth::guard('tenant')->logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
-        return to_route('tenant.login');
+        if (TenantAccess::isOwner($actor) && filled($actor->central_user_uuid)) {
+            $path = URL::temporarySignedRoute('owner.shops.logout', now()->addMinute(),
+                ['owner' => $actor->central_user_uuid], absolute: false);
+
+            return redirect()->away(rtrim(config('app.url'), '/').$path)
+                ->withHeaders(['Cache-Control' => 'no-store']);
+        }
+
+        return to_route('tenant.login')->withHeaders(['Cache-Control' => 'no-store']);
     }
 
     private function ownerAccessUrl(Request $request): string

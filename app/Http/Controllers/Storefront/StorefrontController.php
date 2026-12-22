@@ -3,8 +3,10 @@
 namespace App\Http\Controllers\Storefront;
 
 use App\Enums\VerificationStatusEnum;
+use App\Enums\Tenant\Storefront\ContentPageKindEnum;
 use App\Http\Controllers\Controller;
 use App\Models\Central\Domains\Domain;
+use App\Models\Tenant\Storefront\ContentPage;
 use App\Services\Tenant\Shop\ShopProfileCatalog;
 use App\Services\Tenant\Storefront\AppearanceService;
 use App\Services\Tenant\Storefront\PublicCatalog;
@@ -80,9 +82,9 @@ class StorefrontController extends Controller
     {
         $domain = DomainTenantResolver::$currentDomain;
         abort_unless($domain instanceof Domain && $domain->verification_status === VerificationStatusEnum::VERIFIED, 404);
-        $data = $request->validate(['variant' => ['required', 'uuid'], 'quantity' => ['required', 'integer', 'min:1', 'max:2147483647']]);
+        $data = $request->validate(['variant' => ['required', 'uuid'], 'quantity' => ['required', 'integer', 'min:1', 'max:2147483647'], 'availability' => ['sometimes', 'boolean']]);
 
-        return response()->json($products->quote($product, $data['variant'], (int) $data['quantity']))->header('Cache-Control', 'no-store');
+        return response()->json($products->quote($product, $data['variant'], (int) $data['quantity'], (bool) ($data['availability'] ?? false)))->header('Cache-Control', 'no-store');
     }
 
     public function product(Request $request, string $product, ShopProfileCatalog $catalog, AppearanceService $appearance, PublicCatalog $products, OrderFormPreparation $form): Response|RedirectResponse
@@ -98,6 +100,12 @@ class StorefrontController extends Controller
         $snapshot = Schema::connection('tenant')->hasTable('storefront_appearances') ? $appearance->publishedSnapshot() : null;
 
         $orderForm = $form->definition($product, $profile['currency'] ?? 'DZD');
+        $termsPage = ContentPage::where('page_kind', ContentPageKindEnum::CONTENT)->where('type', 'sales-terms')
+            ->where('is_published', true)->whereNotNull('published_at')->where('published_at', '<=', now())->first();
+        $salesTerms = $termsPage === null ? null : [
+            'url' => route('tenant.storefront.sales-terms'),
+            'version' => hash('sha256', (string) ($termsPage->content['text'] ?? '')),
+        ];
 
         return response()->view('storefront.products.show', [
             'profile' => $profile,
@@ -105,6 +113,7 @@ class StorefrontController extends Controller
             'categories' => $products->navigation(),
             'product' => $orderForm['product'],
             'orderForm' => $orderForm,
+            'salesTerms' => $salesTerms,
         ]);
     }
 

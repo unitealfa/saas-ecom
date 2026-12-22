@@ -101,10 +101,10 @@ function Invoke-AydraStorefrontDemo($Profile,[string]$Root,[string]$Repo,$Profil
     }
     $initial = Get-AydraStartupInputs $Repo $Root
     $sourcePath = Join-Path $Repo 'database/seeders/Central/LocalStorefrontDemoSeeder.php'
-    $expected = (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $seederHash = (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash.ToLowerInvariant()
     function Assert-DemoContainerSource {
         $proof = (Invoke-AydraCompose -Profile $Profile -Arguments @('exec','-T','provisioning','sha256sum','/app/database/seeders/Central/LocalStorefrontDemoSeeder.php')).Trim()
-        if ($proof -cnotmatch ('^'+$expected+'\s+/app/database/seeders/Central/LocalStorefrontDemoSeeder\.php$')) { throw 'DEV demo seeder does not match reviewed source.' }
+        if ($proof -cnotmatch ('^'+$seederHash+'\s+/app/database/seeders/Central/LocalStorefrontDemoSeeder\.php$')) { throw 'DEV demo seeder does not match reviewed source.' }
     }
     $sourceResult = Invoke-AydraOptionalDemoReadOnly -Profile $Profile -Root $Root -Repo $Repo -Expected $initial -Manual:$Manual -Action {
         Assert-DemoContainerSource
@@ -165,4 +165,236 @@ function Invoke-AydraStorefrontDemo($Profile,[string]$Root,[string]$Repo,$Profil
     $final = Invoke-AydraCompose -Profile $Profile -Arguments (@('exec','-T') + $demoEnv + @('-e','AYDRA_DEMO_MODE=probe') + $command) -InputText $credentials -Timeout 120
     if ($final -notmatch '\[PASS\] DEMO_ALREADY_INITIALIZED') { throw 'DEV demo completion receipt missing; data retained.' }
     Write-Host '[PASS] DEV_DEMO_STARTUP_COMPLETED' -ForegroundColor Green
+}
+
+function Invoke-AydraStableStorefrontDemo($Profile,[string]$Root,$Profiles,[string]$HistoricalDirectory) {
+    if ($Profile.Mode -cne 'stable' -or -not $Profile.Initialized) {
+        throw 'STABLE demo requires a verified local immutable release profile.'
+    }
+    if ($null -eq $Profile.Manifest) { throw 'STABLE release manifest missing.' }
+    $releaseSha = [string]$Profile.Manifest.sha
+    if ($releaseSha -cnotmatch '^[0-9a-f]{40}$') { throw 'STABLE release SHA invalid.' }
+    $expectedComposeDirectory = Join-Path $Profile.Directory ('release-'+$releaseSha)
+    if ($Profile.ComposeDirectory -cne $expectedComposeDirectory) { throw 'STABLE compose directory is not pinned to the verified release SHA.' }
+    Assert-AydraProfileSet $Profiles (Get-AydraInventory) $HistoricalDirectory
+    Get-AydraImageSet $Profile
+
+    $configPath = Join-Path $Profile.Directory 'storefront-demo.json'
+    $createDemoConfig = -not (Test-Path -LiteralPath $configPath)
+    $generatedPassword = $null
+    if ($createDemoConfig) {
+        $generatedPassword = New-AydraRandom -Base64
+        $hashCode = 'echo password_hash(stream_get_contents(STDIN), PASSWORD_BCRYPT, ["cost" => 12]);'
+        $passwordHash = (Invoke-AydraCompose -Profile $Profile -Arguments @('exec','-T','provisioning','php','-r',$hashCode) -InputText $generatedPassword -Timeout 60).Trim()
+        if ($passwordHash -cnotmatch '^\$2y\$12\$[./A-Za-z0-9]{53}$') {
+            $generatedPassword = $null
+            throw 'STABLE local demo credential preparation failed.'
+        }
+        $credentials = [ordered]@{email='merchant+stable@example.test';password_hash=$passwordHash} | ConvertTo-Json -Compress
+        $passwordHash = $null
+    } else {
+        $credentialFile = Get-AydraPrivateFile $configPath
+        $credentials = [IO.File]::ReadAllText($credentialFile.Path)
+        if ($credentials.Length -gt 4096) { throw 'Invalid private STABLE demo configuration.' }
+    }
+
+    $command = @('provisioning','/usr/local/bin/aydra-with-secrets','php','artisan','db:seed','--class=Database\Seeders\Central\LocalStorefrontDemoSeeder','--no-interaction')
+    $demoEnv = @('-e','MAIL_MAILER=array','-e','AYDRA_GMAIL_SMTP=0','-e','MAIL_URL=','-e',"AYDRA_STABLE_LOCAL_RELEASE_SHA=$releaseSha")
+    $probe = Invoke-AydraCompose -Profile $Profile -Arguments (@('exec','-T') + $demoEnv + @('-e','AYDRA_DEMO_MODE=stable-local-probe') + $command) -InputText $credentials -Timeout 120
+    if ($probe -match '\[PASS\] DEMO_ALREADY_INITIALIZED') {
+        $generatedPassword = $null
+        Write-Host '[PASS] STABLE_LOCAL_DEMO_ALREADY_INITIALIZED' -ForegroundColor Green
+        return
+    }
+    if ($probe -match '\[SKIP\] DEMO_ACCOUNT_ARCHIVED') { $generatedPassword = $null; Write-Warning 'STABLE demo skipped: configured account is archived; no account changed.'; return }
+    if ($probe -match '\[SKIP\] DEMO_ACCOUNT_CONFLICT') { $generatedPassword = $null; Write-Warning 'STABLE demo skipped: configured account conflicts with the reserved demo identity; no account changed.'; return }
+    if ($probe -notmatch '\[INFO\] DEMO_PENDING') { throw 'Invalid read-only STABLE demo probe.' }
+
+    if ($createDemoConfig) {
+        Write-AydraText $configPath $credentials -New
+        $credentialFile = Get-AydraPrivateFile $configPath
+        if ([IO.File]::ReadAllText($credentialFile.Path) -cne $credentials) { throw 'STABLE demo configuration verification failed.' }
+        Write-Host 'STABLE local demo credentials created in the private profile.' -ForegroundColor Green
+        Write-Host 'Demo email    : merchant+stable@example.test'
+        Write-Host ('Demo password : '+$generatedPassword)
+        Write-Host 'Save this local-only password in your password manager.' -ForegroundColor Yellow
+        $generatedPassword = $null
+    }
+
+    Write-Host 'Initializing STABLE local demonstration shops (isolated profile; no real email).' -ForegroundColor Cyan
+    Invoke-AydraCompose -Profile $Profile -Arguments (@('exec','-T') + $demoEnv + @('-e','AYDRA_DEMO_MODE=stable-local-auto') + $command) -InputText $credentials -Timeout 1800 -Interactive
+    $final = Invoke-AydraCompose -Profile $Profile -Arguments (@('exec','-T') + $demoEnv + @('-e','AYDRA_DEMO_MODE=stable-local-probe') + $command) -InputText $credentials -Timeout 120
+    if ($final -notmatch '\[PASS\] DEMO_ALREADY_INITIALIZED') { throw 'STABLE local demo completion receipt missing; data retained.' }
+    Write-Host '[PASS] STABLE_LOCAL_DEMO_STARTUP_COMPLETED' -ForegroundColor Green
+}
+
+# Exact local Landing Pages migration lifecycle. A7/A9 remain independent.
+function Get-AydraLocalLandingArgs($Profile) {
+    if ($Profile.Mode -cnotin @('dev','stable') -or -not $Profile.Initialized) { throw 'Verified local profile required.' }
+    $argsList = @('exec','-T')
+    if ($Profile.Mode -ceq 'stable') {
+        $sha = [string]$Profile.Manifest.sha
+        if ($sha -cnotmatch '^[0-9a-f]{40}$' -or $Profile.ComposeDirectory -cne (Join-Path $Profile.Directory ('release-'+$sha))) { throw 'Pinned STABLE release required.' }
+        $argsList += @('-e', "AYDRA_STABLE_LOCAL_RELEASE_SHA=$sha")
+    }
+    return $argsList
+}
+
+function Invoke-AydraLocalLandingUpgrade($Profile,[string]$Root,[string]$Repo,$StartupProof,$Profiles,[string]$HistoricalDirectory) {
+    $marker = Join-Path $Root ('local-landing-'+$Profile.Mode+'-incomplete.json')
+    if (Test-Path -LiteralPath $marker) { throw 'Previous Landing Pages deployment incomplete; backup retained. Inspect before retry.' }
+    $base = @(Get-AydraLocalLandingArgs $Profile)
+    $artisan = @('provisioning','/usr/local/bin/aydra-with-secrets','php','artisan')
+    $command = @('aydra:local-landing-upgrade','--no-ansi','--no-interaction')
+    if ($Profile.Mode -ceq 'dev') {
+        Assert-AydraStartupProof $StartupProof $Root $Repo
+        $sources = [ordered]@{
+            'provisioning' = @('app/Console/Commands/Central/LocalLandingUpgrade.php',
+                'app/Services/Tenant/Storefront/LandingPageManager.php',
+                'app/Services/Tenant/Storefront/LandingPageMarkup.php',
+                'app/Services/Tenant/Storefront/LandingPageTemplates.php',
+                'app/Services/Tenant/Authorization/TenantQuotaService.php',
+                'app/Models/Central/Features/Feature.php',
+                'database/migrations/tenant/2026_12_21_140000_allow_multiple_landing_pages_per_product.php')
+            'php-fpm' = @('app/Http/Controllers/Storefront/LandingPageController.php',
+                'app/Http/Controllers/Storefront/StorefrontController.php',
+                'app/Http/Controllers/Tenant/Admin/Storefront/LandingPageController.php',
+                'app/Http/Requests/Tenant/Storefront/StoreLandingPageImageRequest.php',
+                'app/Services/Tenant/Storefront/LandingPageManager.php',
+                'app/Services/Tenant/Storefront/LandingPageMarkup.php',
+                'app/Services/Tenant/Storefront/LandingPagePresenter.php',
+                'app/Services/Tenant/Storefront/LandingPageTemplates.php',
+                'app/Services/Tenant/Storefront/OrderFormPreparation.php',
+                'app/Services/Tenant/Storefront/PublicCatalog.php',
+                'app/Services/Tenant/Authorization/TenantQuotaService.php',
+                'app/Models/Central/Features/Feature.php',
+                'resources/views/storefront/components/order-preparation.blade.php',
+                'resources/views/storefront/landing-pages/show.blade.php',
+                'resources/views/tenant/pages/admin/content-pages/create.blade.php',
+                'resources/views/tenant/pages/admin/content-pages/edit.blade.php',
+                'resources/views/tenant/pages/admin/content-pages/ai-guide.blade.php',
+                'resources/views/tenant/pages/admin/content-pages/image-library.blade.php',
+                'resources/views/tenant/pages/admin/content-pages/index.blade.php',
+                'routes/tenant/admin/content-pages.php')
+            'vite' = @('resources/js/storefront/product-selection.js',
+                'resources/views/storefront/components/order-preparation.blade.php',
+                'resources/views/storefront/landing-pages/show.blade.php',
+                'resources/views/tenant/pages/admin/content-pages/create.blade.php',
+                'resources/views/tenant/pages/admin/content-pages/edit.blade.php',
+                'resources/views/tenant/pages/admin/content-pages/ai-guide.blade.php',
+                'resources/views/tenant/pages/admin/content-pages/image-library.blade.php',
+                'resources/views/tenant/pages/admin/content-pages/index.blade.php')
+        }
+        function Test-CurrentLandingSources {
+            foreach ($service in $sources.Keys) {
+                $paths = @($sources[$service])
+                $containerPaths = @($paths | ForEach-Object { '/app/'+$_ })
+                $hashArgs = @('exec','-T',$service,'sh','-c','for p do if [ -f "$p" ]; then sha256sum "$p"; else printf "%s\n" MISSING; fi; done','sh') + $containerPaths
+                $actual = @((Invoke-AydraCompose -Profile $Profile -Arguments $hashArgs -Timeout 90).Trim() -split "\r?\n")
+                if ($actual.Count -ne $paths.Count) { return $false }
+                for ($i = 0; $i -lt $paths.Count; $i++) {
+                    $expectedHash = (Get-FileHash -LiteralPath (Join-Path $Repo $paths[$i]) -Algorithm SHA256).Hash.ToLowerInvariant()
+                    $pattern = '^'+$expectedHash+'\s+'+[regex]::Escape($containerPaths[$i])+'$'
+                    if ($actual[$i] -cnotmatch $pattern) { return $false }
+                }
+            }
+            return $true
+        }
+        if (-not (Test-CurrentLandingSources)) {
+            if (-not $Profiles) { throw 'DEV source reconciliation requires the verified profile set.' }
+            Write-Host 'Landing application sources changed; controlled DEV reconciliation.' -ForegroundColor Yellow
+            Repair-AydraDevSources $Profile $Profiles $Root $HistoricalDirectory | Out-Host
+            Assert-AydraStartupProof $StartupProof $Root $Repo
+            if (-not (Test-CurrentLandingSources)) { throw 'DEV Landing application does not match reviewed working-tree source.' }
+        }
+        Write-Host '[PASS] LOCAL_LANDING_SOURCES_READY' -ForegroundColor Green
+    } else { Get-AydraImageSet $Profile | Out-Host }
+    $catalog = Invoke-AydraCompose -Profile $Profile -Arguments ($base+$artisan+@('list','--raw','--no-ansi')) -Timeout 90
+    if ($catalog -notmatch '(?m)^aydra:local-landing-upgrade\s') {
+        if ($Profile.Mode -ceq 'stable') {
+            Write-Warning 'STABLE published image does not contain the local Landing Pages upgrade yet; existing release retained.'
+            return $false
+        }
+        throw 'DEV application image missing the reviewed Landing Pages command.'
+    }
+    $raw = Invoke-AydraCompose -Profile $Profile -Arguments ($base+$artisan+$command) -Timeout 180
+    $plan = $raw | ConvertFrom-Json -ErrorAction Stop
+    if ($plan.version -ne 1 -or $plan.server -cnotmatch '^[a-f0-9-]{36}$' -or $plan.digest -cnotmatch '^[a-f0-9]{64}$' -or $null -eq $plan.pending -or [int]$plan.pending -lt 0) { throw 'Invalid local Landing Pages deployment plan.' }
+    if ([int]$plan.pending -eq 0) {
+        Write-Host '[PASS] LOCAL_LANDING_SCHEMA_READY' -ForegroundColor Green
+        return $true
+    }
+    Write-Host ("Landing Pages: "+$plan.pending+" boutique(s) require the two reviewed tenant migrations. Creating cold backup.") -ForegroundColor Cyan
+    Stop-AydraProfile $Profile
+    $backup = Backup-AydraProfile $Profile
+    Assert-AydraBackupIntegrity -Profile $Profile -BackupDirectory $backup
+    if ($Profile.Mode -ceq 'dev') { Assert-AydraStartupProof $StartupProof $Root $Repo }
+    $intent = [ordered]@{version=1;mode=$Profile.Mode;server=$plan.server;digest=$plan.digest;backup=$backup;created_at=[DateTime]::UtcNow.ToString('o')}
+    # The marker is created only after a checked backup. Any failure retains it and the backup.
+    Write-AydraText $marker ($intent | ConvertTo-Json -Compress) -New
+    if ($Profile.Mode -ceq 'dev') { Start-AydraProfile -Profile $Profile -StartupProof $StartupProof | Out-Host }
+    else { Start-AydraProfile -Profile $Profile | Out-Host }
+    $fresh = (Invoke-AydraCompose -Profile $Profile -Arguments ($base+$artisan+$command) -Timeout 180) | ConvertFrom-Json -ErrorAction Stop
+    if ($fresh.server -cne $plan.server -or $fresh.digest -cne $plan.digest -or $fresh.pending -ne $plan.pending) { throw 'Migration plan changed after backup; no deployment started.' }
+    $result = Invoke-AydraCompose -Profile $Profile -Arguments ($base+@('-e','AYDRA_LOCAL_LANDING_BACKUP_VERIFIED=1')+$artisan+$command+@('--apply',('--server='+$plan.server),('--digest='+$plan.digest))) -Timeout 3600
+    Write-Host $result
+    if ($result -notmatch '\[PASS\] LOCAL_LANDING_UPGRADE_COMPLETE') { throw 'Landing migration receipt missing; marker retained.' }
+    $final = (Invoke-AydraCompose -Profile $Profile -Arguments ($base+$artisan+$command) -Timeout 180) | ConvertFrom-Json -ErrorAction Stop
+    if ($final.pending -ne 0 -or $final.server -cne $plan.server) { throw 'Final tenant migration inventory failed; backup retained.' }
+    Assert-AydraBackupIntegrity -Profile $Profile -BackupDirectory $backup
+    $null = Get-AydraPrivateFile $marker
+    Remove-Item -LiteralPath $marker -ErrorAction Stop
+    Write-Host '[PASS] LOCAL_LANDING_SCHEMA_READY' -ForegroundColor Green
+    return $true
+}
+
+# Windows PowerShell 5.1 may emit a JSON root array as one pipeline object.
+# Assign it first, then explicitly enumerate entries; [] must mean zero URLs.
+function ConvertFrom-AydraLandingLinks([string]$Json) {
+    if ([string]::IsNullOrWhiteSpace($Json) -or -not $Json.Trim().StartsWith('[')) { throw 'Invalid Landing URL inventory.' }
+    $decoded = ConvertFrom-Json -InputObject $Json -ErrorAction Stop
+    foreach ($entry in $decoded) {
+        if ($null -eq $entry -or $entry -isnot [pscustomobject]) { throw 'Invalid Landing URL entry.' }
+        $entry
+    }
+}
+
+function Test-AydraLocalLandingLinks($Profile) {
+    $base = @(Get-AydraLocalLandingArgs $Profile)
+    $raw = Invoke-AydraCompose -Profile $Profile -Arguments ($base+@('provisioning','/usr/local/bin/aydra-with-secrets','php','artisan','aydra:local-landing-upgrade','--links','--no-ansi','--no-interaction')) -Timeout 120
+    $links = @(ConvertFrom-AydraLandingLinks $raw)
+    if ($links.Count -eq 0) { Write-Warning '[SKIP] No matching demo Landing Pages to verify; existing content retained.'; return }
+    $port = [int]$Profile.Port
+    $expectedDomain = if ($Profile.Mode -ceq 'dev') {'aydra-dev.localhost'} else {'aydra.localhost'}
+    $curl = Get-Command curl.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
+    $passed = 0
+    foreach ($link in $links) {
+        if ($link.host -cnotmatch ('^demo-(atlas|nova)\.'+[regex]::Escape($expectedDomain)+'$') -or $link.slug -cnotmatch '^[a-z0-9]+(?:-[a-z0-9]+)*$' -or $link.status -notin @(200,404)) { throw 'Invalid fixture URL.' }
+        $url = 'http://{0}:{1}/pages/{2}' -f $link.host,$port,$link.slug
+        $resolve = '{0}:{1}:127.0.0.1' -f $link.host,$port
+        $target = if ($link.status -eq 200) { $url+'?utm_source=aydra-smoke&fbclid=aydra-local' } else { $url }
+        $temporary = [IO.Path]::GetTempFileName()
+        try {
+            $code = & $curl.Source --noproxy '*' --resolve $resolve --connect-timeout 5 --max-time 20 --max-filesize 10485760 -sS -o $temporary -w '%{http_code}' $target
+            if ($LASTEXITCODE -ne 0 -or "$code" -cne [string]$link.status) {
+                Write-Warning ("[FAIL] Landing HTTP "+$url+" expected "+$link.status+" got "+$code)
+                continue
+            }
+            if ($link.status -eq 200) {
+                $html = [IO.File]::ReadAllText($temporary)
+                if ($html -cnotmatch '<main[^>]*data-landing-page' -or $html -cnotmatch 'id="aydra-order-form"' -or [regex]::Matches($html,'<section[^>]*\sdata-order-preparation(?:\s|>)').Count -ne 1 -or $html -cnotmatch '<button[^>]*\sdisabled\s+data-order-submit' -or $html -cnotmatch '\sdata-stock-status(?:\s|>)') {
+                    Write-Warning ("[FAIL] Landing independent order form "+$url+"; current release may not contain this correction.")
+                    continue
+                }
+            }
+        } finally { [IO.File]::Delete($temporary) }
+        $passed++
+        Write-Host ("[PASS] HTTP "+$code+" "+$url) -ForegroundColor Green
+    }
+    if ($passed -ne $links.Count) { Write-Warning ("Landing HTTP checks: "+$passed+"/"+$links.Count+"; check public access.") }
+    else {
+        $public = @($links | Where-Object { $_.status -eq 200 }).Count
+        if ($public -eq 0) { Write-Warning 'No published demo Landing Pages currently eligible for public access.' }
+        Write-Host ("[PASS] LANDING_PUBLIC_HTTP_CHECKS "+$passed+"/"+$links.Count+" (public: "+$public+", restricted: "+($links.Count-$public)+")") -ForegroundColor Green
+    }
 }

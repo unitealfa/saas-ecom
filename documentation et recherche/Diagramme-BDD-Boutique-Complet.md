@@ -199,6 +199,25 @@ content_pages {
   timestamp created_at "?"
   timestamp updated_at "?"
   timestamp deleted_at "?"
+  u64 landing_product_id "? ; generated"
+}
+
+content_page_urls {
+  u64 id PK
+  uuid uuid UK
+  u64 content_page_id FK
+  varchar slug UK
+  timestamp created_at "?"
+  timestamp updated_at "?"
+}
+
+content_page_revisions {
+  u64 id PK
+  uuid uuid UK
+  u64 content_page_id FK
+  u32 version
+  json snapshot
+  timestamp created_at
 }
 
 media {
@@ -1330,6 +1349,8 @@ media |o..o{ shop : "FK favicon_media_id"
 shop ||..o{ shop_addresses : "FK shop_id"
 shop_addresses |o..o{ shop_addresses : "FK shop_address_id"
 products |o..o{ content_pages : "FK product_id"
+content_pages ||..o{ content_page_urls : "FK content_page_id"
+content_pages ||..o{ content_page_revisions : "FK content_page_id"
 users |o..o{ media : "FK created_by_id"
 users ||..o{ media : "POLY model_id ; shop_user ; collection profile_photo"
 categories |o..o{ categories : "FK parent_id"
@@ -1700,7 +1721,7 @@ Le payload est un objet obligatoire. Son schéma dépend exclusivement du record
 
 **Validation des détails :** latitude et longitude sont toutes deux NULL ou toutes deux fournies ; normaliser leurs valeurs décimales sans arrondi au-delà de la précision précédente. map_url reste indépendant de cette paire. Les URL map_url/url acceptent seulement http/https, au maximum les 255 caractères du VARCHAR d’origine, sans identifiants de connexion ni clé API/token secret ; les paramètres publics de carte nécessaires restent possibles. Le serveur ne consulte pas ces URL pour enregistrer le profil. network, postal_code et phone conservent la limite varchar ; address conserve la capacité TEXT initiale, avec limite d’octets contrôlée. Les jours/intervalles d’horaires et leurs traversées de minuit sont validés selon le fuseau shop.timezone, sans code exécutable, HTML arbitraire ni secret. Les limites du formulaire/payload sont bornées et ne suppriment aucune entrée historique pendant une migration. Aucun service Maps, compte social, publication automatisée ou calendrier marketing n’est créé.
 
-### 3. `content_pages` — 18 champs
+### 3. `content_pages` — 19 champs
 
 Toutes les pages éditées de la vitrine : une page d’information comme « À propos », ou une page de vente consacrée à un produit. Le champ page_kind distingue les deux fonctions.
 
@@ -1724,6 +1745,13 @@ Toutes les pages éditées de la vitrine : une page d’information comme « À 
 | `created_at` | la date de création de cette page. |
 | `updated_at` | la date de sa dernière modification autorisée. |
 | `deleted_at` | sa date d’archivage ; archiver conserve la page et ses liens historiques. |
+
+| `landing_product_id` | colonne calculée nullable : produit pour SALES, NULL sinon. |
+
+### Tables complémentaires des pages
+
+- `content_page_urls` : id, uuid, content_page_id, slug unique, created_at, updated_at.
+- `content_page_revisions` : id, uuid, content_page_id, version, snapshot JSON, created_at.
 
 ### 4. `media` — 23 champs
 
@@ -3275,3 +3303,8 @@ tenant_authorization_state {
   timestamp updated_at "?"
 }
 ```
+
+
+### Évolution Landing Pages (21 décembre 2026)
+
+Les migrations tenant ajoutent `content_page_urls` (slug unique global, index page/id) et `content_page_revisions` (unicité page/version, snapshot JSON, triggers interdisant UPDATE et DELETE). Les deux FK vers content_pages sont RESTRICT en suppression et modification. La colonne calculée nullable `landing_product_id` est conservée sans unicité ; plusieurs pages de vente par produit sont autorisées selon les quotas. L’index `ix_content_pages_product_quota` couvre page_kind, product_id, deleted_at, id.

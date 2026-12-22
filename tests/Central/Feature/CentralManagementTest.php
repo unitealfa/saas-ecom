@@ -115,7 +115,7 @@ test('staff invitation uses the central password broker and an actual parent cou
     expect($invited->hasRole($role))->toBeTrue();
     $subscription = Subscription::where('user_id', $invited->id)->firstOrFail();
     expect($subscription->plan()->firstOrFail()->code)->toBe('free');
-    expect($subscription->plan()->firstOrFail()->features()->whereHas('feature', fn ($query) => $query->where('code', Feature::SHOPS_CODE))->firstOrFail()->limit)->toBeNull();
+    expect($subscription->plan()->firstOrFail()->features()->whereHas('feature', fn ($query) => $query->where('code', Feature::SHOPS_CODE))->firstOrFail()->limit)->toBe(2);
     Notification::assertSentTo($invited, AccountInvitation::class);
     $invitation = Notification::sent($invited, AccountInvitation::class)->first();
     expect($invitation->toMail($invited)->actionUrl)->toStartWith(config('app.url'));

@@ -1000,6 +1000,7 @@ test('planned activation starts a full paid period now without rewriting financi
     $this->actingAs($f['owner'], 'central')->get(route('owner.subscriptions.show', $next))->assertOk()
         ->assertSee('Appliquer ce plan maintenant')->assertSee($f['active']->plan->name)
         ->assertSee($f['active']->period_ends_at->format('d/m/Y H:i'));
+    $this->freezeSecond();
     $this->post($url, $data)->assertRedirect(route('owner.subscriptions.show', $next))->assertSessionHasNoErrors();
     $next->refresh();
     expect($next->status)->toBe(StatusEnum::ACTIVE)

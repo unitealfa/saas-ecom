@@ -22,6 +22,7 @@ final class LandingPageQuotaFeatureSeeder extends Seeder
         DB::transaction(function (): void {
             foreach ([
                 Feature::LANDING_PAGES_CODE => ['Nombre de Landing Pages par boutique', 'pages'],
+                Feature::LANDING_PAGES_PER_PRODUCT_CODE => ['Nombre de Landing Pages par produit', 'pages par produit'],
                 Feature::LANDING_PAGE_URLS_CODE => ['Nombre d’adresses par Landing Page', 'adresses par page'],
             ] as $code => [$name, $unit]) {
                 $feature = Feature::withTrashed()->firstOrCreate(['code' => $code], [

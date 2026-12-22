@@ -35,6 +35,8 @@ RUN set -eu; \
     done
 
 FROM php-base AS runtime
+# Landing-page image batches: application caps each image at 10 MiB and each batch at 15 MiB.
+RUN printf 'upload_max_filesize=10M\npost_max_size=16M\n' > /usr/local/etc/php/conf.d/aydra-uploads.ini
 COPY --chmod=755 deployment/docker/aydra-with-secrets.sh /usr/local/bin/aydra-with-secrets
 COPY --from=dependencies /app/ /app/
 COPY --from=assets /app/public/build/ /app/public/build/

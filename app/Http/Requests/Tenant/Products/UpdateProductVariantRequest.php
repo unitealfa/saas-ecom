@@ -18,8 +18,10 @@ final class UpdateProductVariantRequest extends FormRequest
     {
         return [
             'expected_state' => ['required', 'string', 'regex:/^[a-f0-9]{64}$/D'],
+            'sku' => ['sometimes', 'required', 'string', 'max:255'],
             'sale_price' => ['required', 'numeric', 'min:0', 'max:999999999999.99', 'decimal:0,2'],
             'unit_cost' => ['required', 'numeric', 'min:0', 'max:999999999999.99', 'decimal:0,2'],
+            'is_active' => ['required', 'boolean'],
         ];
     }
 }

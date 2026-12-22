@@ -9,6 +9,30 @@ if (root) {
     const states = new Map();
     let serial = 0;
     const gallery = document.querySelector('[data-product-gallery]');
+    const mainImage = gallery?.querySelector('[data-main-image]');
+    const thumbnails = [...(gallery?.querySelectorAll('[data-gallery-thumb]') ?? [])];
+    let galleryVariant = null;
+    let galleryLine = null;
+    function showImage(button) {
+        const image = button?.querySelector('img');
+        if (!mainImage || !image) return;
+        mainImage.src = image.src;
+        mainImage.alt = image.alt;
+        for (const item of thumbnails) item.setAttribute('aria-pressed', String(item === button));
+    }
+    for (const button of thumbnails) {
+        button.disabled = false;
+        button.addEventListener('click', () => showImage(button));
+    }
+    function showVariantImage(line, variant) {
+        if (!variant || line !== lines.firstElementChild) return;
+        if (galleryLine === line && galleryVariant === variant.uuid) return;
+        galleryLine = line;
+        galleryVariant = variant.uuid;
+        const match = thumbnails.find(button => button.dataset.variantImage === variant.uuid);
+        const generic = thumbnails.find(button => !button.dataset.variantImage);
+        showImage(match ?? generic ?? thumbnails[0]);
+    }
     const money = value => `${value} ${data.currency}`;
     const decimal = value => typeof value === 'string' && /^\d+\.\d{2}$/.test(value);
     const summary = document.querySelector('[data-product-price-summary]');
@@ -28,8 +52,13 @@ if (root) {
         const old = block.querySelector('[data-old-price]');
         const box = block.querySelector('[data-promotion-box]');
         block.querySelector('[data-price]').textContent = quote ? money(quote.price) : '—';
-        old.hidden = !promo;
-        old.textContent = promo ? money(quote.base_price) : '';
+        // A custom landing layout may omit the old price or the promotion presentation.
+        // The quote and the effective price are still calculated by the same service.
+        if (old) {
+            old.hidden = !promo;
+            old.textContent = promo ? money(quote.base_price) : '';
+        }
+        if (!box) return;
         box.hidden = !promo;
         const percent = promo?.discount_percentage;
         block.querySelector('[data-promotion-badge]').textContent = percent != null
@@ -46,7 +75,8 @@ if (root) {
             remove.hidden = states.size === 1;
             remove.disabled = states.size === 1;
             const title = line.querySelector('[data-line-title]');
-            title.textContent = states.size === 1 ? 'Choix du produit' : `Sélection ${++number}`;
+            const customTitle = title.dataset.customLineTitle;
+            title.textContent = states.size === 1 ? (customTitle || 'Choix du produit') : `${customTitle || 'Sélection'} ${++number}`;
         }
         root.querySelector('[data-order-total-row]').hidden = states.size === 1;
         if ([...states.values()].some(state => state.amount === null)) {
@@ -56,7 +86,7 @@ if (root) {
         const cents = [...states.values()].reduce((sum, state) => sum + BigInt(state.amount.replace('.', '')), 0n);
         total.textContent = money(`${cents / 100n}.${String(cents % 100n).padStart(2, '0')}`);
     }
-    function setup(line) {
+    function setup(line, preferred = null) {
         const id = ++serial;
         const fields = [...line.querySelectorAll('[data-option-axis]')];
         for (const field of fields) for (const radio of field.querySelectorAll('input[type="radio"]')) radio.name = `selection-${id}-${field.dataset.optionAxis}`;
@@ -65,37 +95,70 @@ if (root) {
         const subtotal = line.querySelector('[data-subtotal]');
         const status = line.querySelector('[data-quote-status]');
         const variantLabel = line.querySelector('[data-variant-label]');
+        const stock = line.querySelector('[data-stock-status]');
+        function renderStock(available, count) {
+            if (!stock) return;
+            stock.textContent = !Number.isSafeInteger(available) || available < 0
+                ? 'Stock temporairement indisponible.'
+                : available === 0 ? 'Rupture de stock'
+                : available < Number(count) ? `Stock disponible : ${available} — quantité supérieure au stock.`
+                : `Stock disponible : ${available}`;
+        }
         const state = {amount: null, revision: 0, timer: null, pending: null};
         states.set(line, state);
-        function resolve() {
-            let variants = data.variants;
+        const optionStatus = line.querySelector('[data-option-status]');
+        function selectedValue(field) {
+            return field.querySelector('select')?.value ?? field.querySelector('input:checked')?.value;
+        }
+        function resolve(changedField = null, preferred = null) {
+            const choices = new Map(fields.map(field => [field.dataset.optionAxis, selectedValue(field)]));
+            let candidates = preferred ? [preferred] : data.variants.filter(variant =>
+                fields.every(field => variant.option_values[field.dataset.optionAxis] === choices.get(field.dataset.optionAxis)));
+            if (!candidates.length && changedField) {
+                const axis = changedField.dataset.optionAxis;
+                candidates = data.variants.filter(variant => variant.option_values[axis] === choices.get(axis));
+            }
+            const variant = candidates[0] ?? null;
+            if (!variant) {
+                state.variant = null;
+                optionStatus.textContent = 'Cette combinaison n’est pas disponible.';
+                return null;
+            }
+            for (const field of fields) {
+                const value = variant.option_values[field.dataset.optionAxis];
+                const select = field.querySelector('select');
+                if (select) select.value = value;
+                else for (const radio of field.querySelectorAll('input[type="radio"]')) radio.checked = radio.value === value;
+                choices.set(field.dataset.optionAxis, value);
+            }
             for (const field of fields) {
                 const axis = field.dataset.optionAxis;
-                const values = [...new Set(variants.map(v => v.option_values[axis]).filter(Boolean))];
+                const available = new Set(data.variants.filter(candidate => fields.every(other =>
+                    other === field || candidate.option_values[other.dataset.optionAxis] === choices.get(other.dataset.optionAxis)))
+                    .map(candidate => candidate.option_values[axis]));
                 const select = field.querySelector('select');
-                const radios = [...field.querySelectorAll('input[type="radio"]')];
-                const previous = select?.value ?? field.querySelector('input:checked')?.value;
-                const next = values.includes(previous) ? previous : values[0];
+                const next = variant.option_values[axis];
                 if (select) {
-                    for (const option of select.options) option.disabled = !values.includes(option.value);
-                    select.value = next ?? '';
-                } else for (const radio of radios) {
-                    radio.disabled = !values.includes(radio.value);
+                    for (const option of select.options) option.disabled = !available.has(option.value);
+                    select.value = next;
+                } else for (const radio of field.querySelectorAll('input[type="radio"]')) {
+                    radio.disabled = !available.has(radio.value);
                     radio.checked = radio.value === next;
                 }
-                variants = variants.filter(v => v.option_values[axis] === next);
             }
-            return variants.length === 1 ? variants[0] : null;
+            optionStatus.textContent = '';
+            state.variant = variant;
+            return variant;
         }
         function cancel() {
             ++state.revision;
             clearTimeout(state.timer);
             state.pending?.abort();
         }
-        function update() {
+        function update(changedField = null, preferredVariant = null) {
             cancel();
             const revision = state.revision;
-            const variant = resolve();
+            const variant = resolve(changedField, preferredVariant);
             const count = quantity.value;
             state.amount = null;
             renderPrice(priceBlock, null);
@@ -103,11 +166,8 @@ if (root) {
             subtotal.textContent = '—';
             variantLabel.textContent = variant?.label ?? 'Variante indisponible';
             recalculate();
-            if (gallery && line === lines.firstElementChild && variant) {
-                const images = [...gallery.querySelectorAll('[data-variant-image]')];
-                images.sort((a,b) => Number(b.dataset.variantImage === variant.uuid) - Number(a.dataset.variantImage === variant.uuid));
-                for (const image of images) gallery.append(image);
-            }
+            showVariantImage(line, variant);
+            renderStock(variant?.available_stock, count);
             if (!variant || !/^[1-9][0-9]*$/.test(count) || Number(count) > data.max_quantity) {
                 status.textContent = 'Sélectionnez une variante et une quantité entière valide.';
                 return;
@@ -126,6 +186,7 @@ if (root) {
                     url.search = '';
                     url.searchParams.set('variant', variant.uuid);
                     url.searchParams.set('quantity', count);
+                    if (stock) url.searchParams.set('availability', '1');
                     let response;
                     try {
                         response = await fetch(url, {headers: {Accept: 'application/json'}, signal: controller.signal, cache: 'no-store', credentials: 'same-origin', redirect: 'error'});
@@ -140,6 +201,8 @@ if (root) {
                     const quote = await response.json();
                     if (!current()) return;
                     if (quote.variant_uuid !== variant.uuid || String(quote.quantity) !== count || ![quote.price, quote.base_price, quote.subtotal].every(decimal) || !validPromotion(quote)) throw new Error('Invalid quote');
+                    if (stock && (!Number.isSafeInteger(quote.available_stock) || quote.available_stock < 0)) throw new Error('Invalid stock');
+                    renderStock(quote.available_stock, count);
                     renderPrice(priceBlock, quote);
                     if (line === lines.firstElementChild) renderPrice(summary, quote);
                     subtotal.textContent = money(quote.subtotal);
@@ -150,6 +213,7 @@ if (root) {
                         status.textContent = 'Nouvelle tentative automatique…';
                         state.timer = setTimeout(() => requestQuote(attempt + 1), 1000 * 2 ** (attempt - 1));
                     } else {
+                        renderStock(null, count);
                         status.textContent = 'Prix temporairement indisponible. Modifiez la quantité ou revenez sur cette page pour réessayer.';
                     }
                 } finally {
@@ -160,15 +224,15 @@ if (root) {
             state.timer = setTimeout(() => requestQuote(1), 250);
         }
         state.update = update;
-        for (const field of fields) field.addEventListener('change', update);
-        quantity.addEventListener('input', update);
+        for (const field of fields) field.addEventListener('change', () => update(field));
+        quantity.addEventListener('input', () => update());
         line.querySelector('[data-remove-line]').addEventListener('click', () => {
             if (states.size <= 1) return;
             const wasFirst = line === lines.firstElementChild;
             cancel(); states.delete(line); line.remove(); recalculate();
             if (wasFirst) states.get(lines.firstElementChild)?.update();
         });
-        update();
+        update(null, preferred);
     }
     setup(first);
     add.addEventListener('click', () => {
@@ -176,7 +240,11 @@ if (root) {
         const line = template.cloneNode(true);
         // Rename radio groups before insertion to preserve existing selections.
         for (const radio of line.querySelectorAll('input[type="radio"]')) radio.name = `new-${serial + 1}-${radio.name}`;
-        lines.append(line); setup(line);
+        const used = new Set([...states.values()].map(state => state.variant?.uuid));
+        const preferred = data.variants.find(variant => !used.has(variant.uuid)) ?? data.variants[0];
+        lines.append(line);
+        setup(line, preferred);
+        line.querySelector('[data-quantity]').focus({preventScroll: true});
     });
     // Refresh quotes on reconnect or returning to the tab; never replace the form.
     function refreshPrices() { for (const state of states.values()) state.update(); }

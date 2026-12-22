@@ -26,6 +26,6 @@ final class ProductVariantController extends Controller
     {
         $editor->update($request->user('tenant'), $product, $variant, $request->validated());
 
-        return to_route('tenant.admin.products.variants', $product)->with('status', 'Prix et coût enregistrés.');
+        return to_route('tenant.admin.products.variants', $product)->with('status', 'Variante enregistrée.');
     }
 }

@@ -1756,10 +1756,31 @@ erDiagram
         timestamp created_at "nullable"
         timestamp updated_at "nullable"
         timestamp deleted_at "nullable"
+      bigint_unsigned landing_product_id "nullable ; generated"
+    }
+
+    content_page_urls {
+      bigint_unsigned id PK
+      uuid uuid UK
+      bigint_unsigned content_page_id FK
+      varchar slug UK
+      timestamp created_at "nullable"
+      timestamp updated_at "nullable"
+    }
+
+    content_page_revisions {
+      bigint_unsigned id PK
+      uuid uuid UK
+      bigint_unsigned content_page_id FK
+      u32 version
+      json snapshot
+      timestamp created_at
     }
     shop ||--o{ shop_addresses : shop_id
     shop_addresses |o--o{ shop_addresses : shop_address_id
     products |o--o{ content_pages : product_id
+    content_pages ||--o{ content_page_urls : content_page_id
+    content_pages ||--o{ content_page_revisions : content_page_id
 ```
 
 #### Explication très simple des champs
@@ -1884,7 +1905,7 @@ Les paramètres initiaux sont enregistrés dans les données techniques du tenan
 
 **Principale, ordre et suppression :** primary_slot=CASE WHEN record_type=1 AND is_primary=TRUE AND deleted_at IS NULL THEN 1 ELSE NULL END. UNIQUE(shop_id,primary_slot) garde une seule adresse principale non archivée, indépendamment de visible. Changer la principale verrouille shop.singleton=1 et les lignes concernées. position conserve l’ordre social et permet d’ordonner les adresses ; un ordre à égalité est départagé par id en interne. Archiver/masquer une adresse ne supprime, ne déplace et ne réaffecte aucun lien ; les rendus filtrent les éléments publics et n’exposent pas les détails d’une adresse masquée/archivée à travers son association. Les relations historiques restent intactes. Une suppression physique d’adresse référencée est refusée par RESTRICT. Les éventuels quotas d’entrées publiques sont évalués par type selon la règle de fonctionnalité existante sous le même verrou shop.singleton=1, sans inventer un plafond ni compter une adresse comme un lien. L’unique profil shop, sa projection centrale, les contacts généraux, logo/couleurs et réglages de vente sont inchangés.
 
-- **`content_pages` :** Une seule table de 18 champs conserve la publication, les blocs, le SEO et les versions des deux familles de pages. `PageKindEnum` vaut 1 CONTENT ou 2 SALES. Pour CONTENT : product_id=NULL, type non vide et canonical_url=NULL. Pour SALES : product_id obligatoire et type=NULL ; canonical_url est facultative. `page_kind` et le produit d’une page SALES sont immuables. UNIQUE(page_kind,slug) conserve les espaces d’adresses distincts : le même slug peut exister dans les deux familles si leurs routes étaient distinctes. Les modèles ContentPage et SalesPage imposent leur page_kind dans chaque requête, binding, Policy et écriture. Les blocs suivent le schéma versionné du template, sans code arbitraire ; FAQ, menu, header, footer, « À propos » et textes institutionnels restent des blocs. L’archivage ne supprime ni référence commerciale ni attribution historique.
+- **`content_pages` :** Une seule table de 19 champs conserve la publication, les blocs, le SEO et les versions des deux familles de pages. `PageKindEnum` vaut 1 CONTENT ou 2 SALES. Pour CONTENT : product_id=NULL, type non vide et canonical_url=NULL. Pour SALES : product_id obligatoire et type=NULL ; canonical_url est facultative. `page_kind` et le produit d’une page SALES sont immuables. UNIQUE(page_kind,slug) conserve les espaces d’adresses distincts : le même slug peut exister dans les deux familles si leurs routes étaient distinctes. Les modèles ContentPage et SalesPage imposent leur page_kind dans chaque requête, binding, Policy et écriture. Les blocs suivent le schéma versionné du template, sans code arbitraire ; FAQ, menu, header, footer, « À propos » et textes institutionnels restent des blocs. L’archivage ne supprime ni référence commerciale ni attribution historique.
 
 ### T2 — Catalogue principal
 
@@ -6153,3 +6174,8 @@ tenant_authorization_state {
   timestamp updated_at "nullable"
 }
 ```
+
+
+### Évolution Landing Pages (21 décembre 2026)
+
+Les migrations tenant ajoutent `content_page_urls` (slug unique global, index page/id) et `content_page_revisions` (unicité page/version, snapshot JSON, triggers interdisant UPDATE et DELETE). Les deux FK vers content_pages sont RESTRICT en suppression et modification. La colonne calculée nullable `landing_product_id` est conservée sans unicité ; plusieurs pages de vente par produit sont autorisées selon les quotas. L’index `ix_content_pages_product_quota` couvre page_kind, product_id, deleted_at, id.

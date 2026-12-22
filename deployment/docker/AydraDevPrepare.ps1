@@ -129,13 +129,17 @@ function Invoke-AydraDevPrepare($Profile,[string]$Root,[string]$Repo,[string]$Fi
             }
             $query = @'
 SELECT CASE WHEN (SELECT COUNT(*) FROM aydra.plans WHERE is_default=1)=1 AND EXISTS (
- SELECT 1 FROM aydra.plans p WHERE p.is_default=1 AND p.code='free' AND p.name='Gratuit complet'
- AND p.is_active=1 AND p.deleted_at IS NULL AND p.monthly_price=0 AND p.annual_price=0
- AND EXISTS (SELECT 1 FROM aydra.features f WHERE f.code='shops' AND f.is_active=1 AND f.deleted_at IS NULL AND f.value_type=2 AND f.quota_scope=1 AND f.period=1)
- AND NOT EXISTS (SELECT 1 FROM aydra.features f WHERE f.is_active=1 AND f.deleted_at IS NULL AND f.code NOT IN ('landing_pages','landing_page_urls_per_page') AND NOT EXISTS
-     (SELECT 1 FROM aydra.plan_features pf WHERE pf.plan_id=p.id AND pf.feature_id=f.id AND pf.is_active=1 AND pf.`limit` IS NULL))
+ SELECT 1 FROM aydra.plans p WHERE p.is_default=1
+ AND p.is_active=1 AND p.deleted_at IS NULL
+ AND EXISTS (SELECT 1 FROM aydra.features f JOIN aydra.plan_features pf ON pf.feature_id=f.id AND pf.plan_id=p.id
+     WHERE f.code='shops' AND f.is_active=1 AND f.deleted_at IS NULL AND f.value_type=2 AND f.quota_scope=1 AND f.period=1 AND pf.is_active=1)
+ AND ((p.code<>'free' OR p.name<>'Gratuit complet') OR (
+ p.monthly_price=0 AND p.annual_price=0
+ AND NOT EXISTS (SELECT 1 FROM aydra.features f WHERE f.is_active=1 AND f.deleted_at IS NULL AND f.code NOT IN ('landing_pages','landing_page_urls_per_page','landing_pages_per_product') AND NOT EXISTS
+     (SELECT 1 FROM aydra.plan_features pf WHERE pf.plan_id=p.id AND pf.feature_id=f.id AND pf.is_active=1 AND ((f.code='shops' AND pf.`limit`=2) OR (f.code<>'shops' AND pf.`limit` IS NULL))))
  AND NOT EXISTS (SELECT 1 FROM aydra.plan_features pf LEFT JOIN aydra.features f ON f.id=pf.feature_id
-     WHERE pf.plan_id=p.id AND (f.id IS NULL OR f.is_active<>1 OR f.deleted_at IS NOT NULL OR (f.code NOT IN ('landing_pages','landing_page_urls_per_page') AND (pf.is_active<>1 OR pf.`limit` IS NOT NULL))))
+     WHERE pf.plan_id=p.id AND (f.id IS NULL OR f.is_active<>1 OR f.deleted_at IS NOT NULL OR (f.code NOT IN ('landing_pages','landing_page_urls_per_page','landing_pages_per_product') AND (pf.is_active<>1 OR ((f.code='shops' AND (pf.`limit` IS NULL OR pf.`limit`<>2)) OR (f.code<>'shops' AND pf.`limit` IS NOT NULL))))))
+))
 ) THEN 1 ELSE 0 END;
 '@
             $observedFree = @(Read-PrepareSql $query)

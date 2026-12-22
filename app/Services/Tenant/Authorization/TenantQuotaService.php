@@ -29,13 +29,19 @@ final class TenantQuotaService
         if ($current === null) {
             throw ValidationException::withMessages(['quota' => 'Abonnement actif et vérifié requis.']);
         }
-        $feature = Feature::where('code', $featureCode)->where('is_active', true)->first();
-        if ($feature === null) {
+        $perProduct = $featureCode === Feature::LANDING_PAGES_PER_PRODUCT_CODE;
+        // Legacy subscriptions retain their original one-page-per-product rule.
+        // An explicit inactive grant is different from an absent legacy grant.
+        $feature = Feature::withTrashed()->where('code', $featureCode)->first();
+        if ($perProduct && $feature === null) {
+            return 1;
+        }
+        if ($feature === null || $feature->trashed() || ! $feature->is_active) {
             throw ValidationException::withMessages(['quota' => 'Fonctionnalité non disponible dans l’offre.']);
         }
-        // Ces deux quotas commerciaux comptent une occupation par base boutique,
+        // Ces quotas commerciaux comptent une occupation par base boutique,
         // et jamais des permissions Spatie individuelles.
-        if (in_array($featureCode, [Feature::TEAM_CUSTOM_ROLES_CODE, Feature::TEAM_MEMBERS_CODE, Feature::CART_LIFETIME_CODE, Feature::PRODUCTS_CODE, Feature::LANDING_PAGES_CODE, Feature::LANDING_PAGE_URLS_CODE], true)
+        if (in_array($featureCode, [Feature::TEAM_CUSTOM_ROLES_CODE, Feature::TEAM_MEMBERS_CODE, Feature::CART_LIFETIME_CODE, Feature::PRODUCTS_CODE, Feature::LANDING_PAGES_CODE, Feature::LANDING_PAGE_URLS_CODE, Feature::LANDING_PAGES_PER_PRODUCT_CODE], true)
             && ($feature->value_type !== ValueTypeEnum::QUANTITY
                 || $feature->quota_scope !== QuotaScopeEnum::TENANT
                 || $feature->period !== PeriodEnum::LIFETIME)) {
@@ -43,9 +49,16 @@ final class TenantQuotaService
                 'quota' => 'Le quota commercial présente une portée ou un type incohérent.',
             ]);
         }
-        $entitlement = PlanFeature::where('plan_id', $current->plan_id)->where('feature_id', $feature->id)
-            ->where('is_active', true)->first();
-        if ($entitlement === null) {
+        $entitlement = PlanFeature::where('plan_id', $current->plan_id)->where('feature_id', $feature->id)->first();
+        if ($perProduct) {
+            if ($entitlement === null) {
+                return 1;
+            }
+            if (! $entitlement->is_active) {
+                return 0;
+            }
+        }
+        if ($entitlement === null || ! $entitlement->is_active) {
             throw ValidationException::withMessages(['quota' => 'Fonctionnalité non comprise dans l’offre.']);
         }
 

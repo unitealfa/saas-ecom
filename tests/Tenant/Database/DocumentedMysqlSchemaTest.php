@@ -97,7 +97,7 @@ test('MySQL executes both schemas with the documented types collations and relat
             expect(DB::connection($connectionName)->getDatabaseName())->toBe($database);
             expect(Schema::getConnection()->getDatabaseName())->toBe($database);
             assertDocumentedDatabaseSchema($context);
-            expect(DB::table('information_schema.triggers')->where('trigger_schema', $database)->count())->toBe($context === 'central' ? 78 : 205);
+            expect(DB::table('information_schema.triggers')->where('trigger_schema', $database)->count())->toBe($context === 'central' ? 78 : 207);
             assertDocumentedAuthorizationConstraints($context);
             if ($context === 'central') {
                 expect(collect(DB::connection('schema_check')->getSchemaBuilder()->getIndexes('tenants'))->contains(fn (array $index): bool => ! $index['unique'] && $index['columns'] === ['shop_name']))->toBeTrue();

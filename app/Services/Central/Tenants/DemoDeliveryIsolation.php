@@ -26,8 +26,8 @@ final class DemoDeliveryIsolation
 
     public static function run(Closure $callback): mixed
     {
-        if (! app()->environment('local') || config('tenancy.isolation_mode') !== 'dev') {
-            throw new LogicException('Demo delivery isolation is restricted to local DEV.');
+        if (! LocalDemoRuntime::verified(provisioning: true)) {
+            throw new LogicException('Demo delivery isolation is restricted to verified local DEV/STABLE provisioning.');
         }
         $dispatcher = Event::getFacadeRoot();
         if (self::$dispatcher !== $dispatcher) {

@@ -86,7 +86,7 @@
             </section>
             <section data-step="3" x-cloak x-show="step === 3" class="space-y-5 rounded-xl border border-indigo-200 p-5 dark:border-indigo-800">
             <flux:heading size="lg">Prix et référence</flux:heading>
-            <flux:text>Ces informations décrivent la variante standard. Les options et leurs combinaisons peuvent ensuite être ajoutées depuis la fiche produit.</flux:text>
+            <flux:text>Après création, ouvrez « Options » sur la fiche produit pour ajouter autant d’options que nécessaire (taille, couleur, puissance…), puis gérer les combinaisons.</flux:text>
             <flux:input name="sku" label="Référence SKU *" :value="old('sku')" required maxlength="255" />
             <flux:input type="number" name="sale_price" label="Prix de vente *" :value="old('sale_price')" min="0" step="0.01" required />
             <flux:input type="number" name="unit_cost" label="Coût unitaire *" :value="old('unit_cost')" min="0" step="0.01" required />

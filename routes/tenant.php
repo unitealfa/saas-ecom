@@ -70,6 +70,7 @@ Route::middleware([
 
     // All administration routes in this file require auth:tenant and fresh Policies.
     require __DIR__.'/tenant/admin/shop-profile.php';
+        require __DIR__.'/tenant/admin/content-pages.php';
 
     Route::middleware(['auth:tenant', EnsureActiveTenantAccount::class])->group(function (): void {
         Route::controller(StockController::class)->prefix('admin/stock')->name('admin.stock.')->group(function (): void {
@@ -92,6 +93,7 @@ Route::middleware([
         Route::put('admin/products/{product}/variants/{variant}', [ProductVariantController::class, 'update'])->whereUuid(['product', 'variant'])->name('admin.products.variants.update');
         Route::get('admin/products/{product}/options', [ProductOptionController::class, 'edit'])->whereUuid('product')->name('admin.products.options');
         Route::post('admin/products/{product}/options', [ProductOptionController::class, 'store'])->whereUuid('product')->name('admin.products.options.store');
+        Route::put('admin/products/{product}/options', [ProductOptionController::class, 'update'])->whereUuid('product')->name('admin.products.options.update');
         Route::controller(ProductController::class)->prefix('admin/products')->name('admin.products.')->group(function (): void {
             Route::get('/', 'index')->name('index');
             Route::get('create', 'create')->name('create');

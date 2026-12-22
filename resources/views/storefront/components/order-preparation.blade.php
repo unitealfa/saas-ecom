@@ -33,7 +33,11 @@
                         @endif
                     </fieldset>
                 @endforeach
-                <p data-variant-label>{{ $initial['label'] }}</p>
+                <p data-variant-label aria-live="polite">{{ $initial['label'] }}</p>
+                <p data-option-status role="status" class="text-sm text-zinc-600"></p>
+                @if ($landingPage ?? false)
+                    <p data-stock-status role="status" class="text-sm text-zinc-600">{{ $initial['available_stock'] > 0 ? 'Stock disponible : '.$initial['available_stock'] : 'Rupture de stock' }}</p>
+                @endif
                 @include('storefront.components.product-detail-price', ['pricedVariant' => $initial, 'currency' => $product['currency']])
                 <label class="block font-medium">Quantité
                 <input data-quantity type="number" min="1" max="2147483647" step="1" value="1" class="w-24 rounded border border-zinc-400 px-3 py-2"></label>
@@ -43,11 +47,11 @@
                     @if ($product['customization_instructions'])<p>{{ $product['customization_instructions'] }}</p>@endif
                     <label class="grid gap-1">Instructions de personnalisation *<textarea data-customization required maxlength="4000" autocomplete="off" class="rounded border px-3 py-2" placeholder="Texte fictif uniquement"></textarea></label>
                 @endif
-                <button type="button" data-remove-line hidden disabled class="text-sm underline disabled:opacity-50">Retirer cette sélection</button>
+                <button type="button" data-remove-line hidden disabled class="text-sm underline disabled:opacity-50">Supprimer cette sélection</button>
         </section>
     </div>
-    <button data-add-line type="button" @if (! $multipleSelections) hidden @endif disabled class="rounded border px-3 py-2 disabled:opacity-50">Ajouter une autre variante ou personnalisation</button>
-    <p data-order-total-row hidden>Sous-total général : <strong data-order-total>{{ $initial['price'] }} {{ $product['currency'] }}</strong></p>
+    <button data-add-line type="button" @if (! $multipleSelections) hidden @endif disabled class="rounded border px-3 py-2 disabled:opacity-50">Ajouter une autre sélection</button>
+    <p data-order-total-row hidden aria-live="polite">Sous-total général : <strong data-order-total>{{ $initial['price'] }} {{ $product['currency'] }}</strong></p>
     <fieldset disabled data-contact-fields class="grid gap-3 sm:grid-cols-2">
         <legend class="font-medium">Coordonnées de livraison (démonstration)</legend>
         <label class="grid gap-1">Nom *<input type="text" data-contact="last_name" maxlength="100" required autocomplete="off" class="rounded border px-3 py-2"></label>
@@ -55,9 +59,15 @@
         <label class="grid gap-1 sm:col-span-2">Téléphone *<input type="tel" data-contact="phone" maxlength="255" required autocomplete="off" class="rounded border px-3 py-2"></label>
         <label class="grid gap-1">Wilaya *<select data-province required class="rounded border px-3 py-2"><option value="">Sélectionner une wilaya</option>@foreach ($orderForm['geography']['provinces'] as $province)<option value="{{ $province['uuid'] }}">{{ $province['name_fr'] }}</option>@endforeach</select></label>
         <label class="grid gap-1">Commune *<select data-municipality required class="rounded border px-3 py-2"><option value="">Sélectionner une commune</option></select></label>
-        <label class="grid gap-1 sm:col-span-2">Adresse complète *<textarea data-contact="address" required maxlength="1000" autocomplete="off" class="rounded border px-3 py-2"></textarea></label>
+        <label class="grid gap-1 sm:col-span-2">Adresse complète (facultatif)<textarea data-contact="address" maxlength="1000" autocomplete="off" class="rounded border px-3 py-2"></textarea></label>
     </fieldset>
-    <p class="text-sm text-zinc-600">Les CGV applicables seront raccordées lors du chantier CGV. Aucune acceptation n'est enregistrée.</p>
+    @unless ($landingPage ?? false)
+        @if (!empty($salesTerms))
+            <p class="text-sm text-zinc-600">Conditions de vente applicables : <a class="underline" href="{{ $salesTerms['url'] }}">version {{ substr($salesTerms['version'], 0, 12) }}</a>. Aucune acceptation n’est enregistrée pendant cette démonstration.</p>
+        @else
+            <p class="text-sm text-zinc-600">Les conditions de vente ne sont pas encore publiées. Aucune acceptation n’est enregistrée pendant cette démonstration.</p>
+        @endif
+    @endunless
     <button type="button" disabled data-order-submit class="w-full rounded bg-zinc-200 px-4 py-3 text-zinc-700">Commander</button>
     <p role="status" class="text-sm">La prise de commande n'est pas encore disponible.</p>
     <noscript>Activez JavaScript pour modifier les sélections et consulter les prix. Aucune commande ne peut être envoyée.</noscript>
