@@ -24,6 +24,10 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->render(function (HttpException $exception, Request $request) {
+            if ($exception instanceof InvalidSignatureException
+                && $request->routeIs('tenant.owner-login', 'tenant.owner-login.start')) {
+                return to_route('tenant.login')->withHeaders(['Cache-Control' => 'no-store']);
+            }
             if ($request->routeIs('verification.verify') && ! $request->expectsJson()
                 && ($exception instanceof InvalidSignatureException || $exception->getPrevious() instanceof AuthorizationException)) {
                 return response()->view('central.pages.auth.verification-error', [], 403);

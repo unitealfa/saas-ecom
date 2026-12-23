@@ -56,11 +56,19 @@ test('the universal order preparation validates without persisting visitor or or
             ->and($quote)->not->toHaveKey('phone')
             ->and($quote)->not->toHaveKey('address');
 
-        foreach (['last_name', 'first_name', 'phone', 'address', 'province_uuid', 'municipality_uuid'] as $field) {
+        foreach (['last_name', 'first_name', 'phone', 'province_uuid', 'municipality_uuid'] as $field) {
             $invalid = $input;
             unset($invalid[$field]);
             expect(fn () => $service->validatePreview($product->uuid, 'DZD', $invalid))->toThrow(ValidationException::class);
         }
+        $withoutAddress = $input;
+        unset($withoutAddress['address']);
+        expect($service->validatePreview($product->uuid, 'DZD', $withoutAddress)['subtotal'])->toBe('2400.00');
+        foreach ([null, '', '   '] as $address) {
+            expect($service->validatePreview($product->uuid, 'DZD', array_replace($input, ['address' => $address]))['subtotal'])->toBe('2400.00');
+        }
+        expect(fn () => $service->validatePreview($product->uuid, 'DZD', array_replace($input, ['address' => str_repeat('a', 1001)])))->toThrow(ValidationException::class);
+        expect($markup)->toContain('Adresse complète (facultatif)')->not->toContain('data-contact="address" required');
         foreach ([0, -1, 1.5, '2.0', true, 2147483648] as $quantity) {
             $invalid = $input;
             $invalid['items'][0]['quantity'] = $quantity;

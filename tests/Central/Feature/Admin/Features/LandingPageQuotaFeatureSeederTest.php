@@ -19,8 +19,8 @@ test('landing quota registration is additive and available in the existing plan 
     $before = PlanFeature::count();
     $this->seed(LandingPageQuotaFeatureSeeder::class);
     $this->seed(LandingPageQuotaFeatureSeeder::class);
-    $features = Feature::whereIn('code', [Feature::LANDING_PAGES_CODE, Feature::LANDING_PAGE_URLS_CODE])->get()->keyBy('code');
-    expect($features)->toHaveCount(2)->and(PlanFeature::count())->toBe($before);
+    $features = Feature::whereIn('code', [Feature::LANDING_PAGES_CODE, Feature::LANDING_PAGE_URLS_CODE, Feature::LANDING_PAGES_PER_PRODUCT_CODE])->get()->keyBy('code');
+    expect($features)->toHaveCount(3)->and(PlanFeature::count())->toBe($before);
     foreach ($features as $feature) {
         expect($feature->is_active)->toBeTrue()
             ->and($feature->isSystem())->toBeTrue()
@@ -36,20 +36,24 @@ test('landing quota registration is additive and available in the existing plan 
     ]));
     $this->actingAs($actor, 'central')->get(route('central.plan-pages.create'))->assertOk()
         ->assertSee($features[Feature::LANDING_PAGES_CODE]->name)
-        ->assertSee($features[Feature::LANDING_PAGE_URLS_CODE]->name);
+        ->assertSee($features[Feature::LANDING_PAGE_URLS_CODE]->name)
+        ->assertSee($features[Feature::LANDING_PAGES_PER_PRODUCT_CODE]->name);
     $this->get(route('central.plan-pages.show', $plan))->assertOk()
         ->assertSee($features[Feature::LANDING_PAGES_CODE]->name)
-        ->assertSee($features[Feature::LANDING_PAGE_URLS_CODE]->name);
+        ->assertSee($features[Feature::LANDING_PAGE_URLS_CODE]->name)
+        ->assertSee($features[Feature::LANDING_PAGES_PER_PRODUCT_CODE]->name);
     $pages = $features[Feature::LANDING_PAGES_CODE]->uuid;
     $urls = $features[Feature::LANDING_PAGE_URLS_CODE]->uuid;
+    $perProduct = $features[Feature::LANDING_PAGES_PER_PRODUCT_CODE]->uuid;
     $this->post(route('central.plan-pages.versions.store', $plan), [
         'expected_state' => $plan->compositionState($plan->features), 'expected_latest_version' => $plan->version,
-        'draft' => ['preview' => '1', 'edit_features' => '1', 'selected' => [$pages, $urls],
-            'enabled' => [$pages => '1', $urls => '1'], 'limits' => [$pages => '10', $urls => '5']],
+        'draft' => ['preview' => '1', 'edit_features' => '1', 'selected' => [$pages, $urls, $perProduct],
+            'enabled' => [$pages => '1', $urls => '1', $perProduct => '1'], 'limits' => [$pages => '10', $urls => '5', $perProduct => '']],
     ])->assertSessionHasNoErrors()->assertRedirect();
     $version = Plan::where('code', $plan->code)->where('version', 2)->sole();
     expect($version->features()->where('feature_id', $features[Feature::LANDING_PAGES_CODE]->id)->sole()->limit)->toBe(10)
         ->and($version->features()->where('feature_id', $features[Feature::LANDING_PAGE_URLS_CODE]->id)->sole()->limit)->toBe(5)
+        ->and($version->features()->where('feature_id', $features[Feature::LANDING_PAGES_PER_PRODUCT_CODE]->id)->sole()->limit)->toBeNull()
         ->and($plan->features()->count())->toBe(0);
 });
 
@@ -66,7 +70,7 @@ test('free plan generation never grants landing capacity without an explicit cho
     $this->seed(LandingPageQuotaFeatureSeeder::class);
     $this->seed(FreePlanSeeder::class);
     $default = Plan::where('is_default', true)->sole();
-    $ids = Feature::whereIn('code', [Feature::LANDING_PAGES_CODE, Feature::LANDING_PAGE_URLS_CODE])->pluck('id');
+    $ids = Feature::whereIn('code', [Feature::LANDING_PAGES_CODE, Feature::LANDING_PAGE_URLS_CODE, Feature::LANDING_PAGES_PER_PRODUCT_CODE])->pluck('id');
     expect($default->id)->toBe($previous->id)
         ->and(PlanFeature::whereIn('feature_id', $ids)->count())->toBe(0);
     (new ReflectionMethod(LocalStorefrontDemoSeeder::class, 'assertDefaultPlanReady'))
@@ -87,6 +91,8 @@ test('free plan regeneration preserves explicitly configured landing quotas', fu
     $url = Feature::where('code', Feature::LANDING_PAGE_URLS_CODE)->sole();
     PlanFeature::create(['plan_id' => $manual->id, 'feature_id' => $page->id, 'is_active' => true, 'limit' => 3]);
     PlanFeature::create(['plan_id' => $manual->id, 'feature_id' => $url->id, 'is_active' => false, 'limit' => 0]);
+    $perProduct = Feature::where('code', Feature::LANDING_PAGES_PER_PRODUCT_CODE)->sole();
+    PlanFeature::create(['plan_id' => $manual->id, 'feature_id' => $perProduct->id, 'is_active' => true, 'limit' => 2]);
     $old->forceFill(['is_default' => null])->save();
     $old->forceFill(['is_active' => false])->save();
     $manual->forceFill(['is_active' => true, 'is_default' => true])->save();
@@ -98,7 +104,8 @@ test('free plan regeneration preserves explicitly configured landing quotas', fu
     expect($default->id)->not->toBe($manual->id)
         ->and($default->features()->where('feature_id', $page->id)->sole()->limit)->toBe(3)
         ->and($default->features()->where('feature_id', $url->id)->sole()->is_active)->toBeFalse()
-        ->and($default->features()->where('feature_id', $url->id)->sole()->limit)->toBe(0);
+        ->and($default->features()->where('feature_id', $url->id)->sole()->limit)->toBe(0)
+        ->and($default->features()->where('feature_id', $perProduct->id)->sole()->limit)->toBe(2);
     (new ReflectionMethod(LocalStorefrontDemoSeeder::class, 'assertDefaultPlanReady'))
         ->invoke(new LocalStorefrontDemoSeeder);
 });

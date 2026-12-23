@@ -31,8 +31,23 @@ final class ProductVariantEditor
             if (! hash_equals($this->state($variant), $data['expected_state'])) {
                 throw ValidationException::withMessages(['expected_state' => 'Cette variante a changé. Rechargez la page.']);
             }
-            $variant->forceFill(['sale_price' => $data['sale_price'], 'unit_cost' => $data['unit_cost']])->save();
-            activity()->causedBy($actor)->performedOn($variant)->event('product_variant_prices_updated')->log('Prix et coût de la variante modifiés.');
+            if (! $data['is_active'] && $variant->is_active
+                && ! $product->variants()->where('is_active', true)->where('id', '<>', $variant->id)->exists()) {
+                throw ValidationException::withMessages(['is_active' => 'Conservez au moins une variante active pour le produit.']);
+            }
+            $sku = trim($data['sku'] ?? $variant->sku);
+            if ($sku === '') {
+                throw ValidationException::withMessages(['sku' => 'La référence SKU est obligatoire.']);
+            }
+            if ($sku !== $variant->sku && $variant->used_at !== null) {
+                throw ValidationException::withMessages(['sku' => 'La référence SKU d’une variante déjà utilisée ne peut pas être modifiée.']);
+            }
+            if ($sku !== $variant->sku && ProductVariant::withTrashed()->where('sku', $sku)->where('id', '<>', $variant->id)->exists()) {
+                throw ValidationException::withMessages(['sku' => 'Cette référence SKU est déjà utilisée.']);
+            }
+            $variant->forceFill(['sku' => $sku, 'sale_price' => $data['sale_price'], 'unit_cost' => $data['unit_cost'], 'is_active' => $data['is_active']])->save();
+            activity()->causedBy($actor)->performedOn($variant)->event('product_variant_updated')
+                ->log('Référence SKU, prix, coût ou disponibilité de la variante modifiés.');
         }, 3);
     }
 }

@@ -10,6 +10,7 @@ use App\Models\Central\Audit\Activity;
 use App\Models\Central\Deployments\TenantSchemaDeployment;
 use App\Models\Central\Tenants\Tenant;
 use App\Services\Central\Tenants\DemoDeliveryIsolation;
+use App\Services\Central\Tenants\LocalDemoRuntime;
 use App\Services\Central\Tenants\TenantDeploymentService;
 use App\Services\Central\Tenants\TenantProvisioner;
 use App\Services\Central\Tenants\TenantStatusService;
@@ -60,7 +61,7 @@ class ProvisionTenantDatabase implements ShouldQueue
     public function handle(TenantProvisioner $provisioner, TenantStatusService $statuses, TenantDeploymentService $deployments): void
     {
         $demo = false;
-        if (app()->environment('local') && config('tenancy.isolation_mode') === 'dev'
+        if (LocalDemoRuntime::verified(provisioning: true)
             && $this->operation() === OperationEnum::PROVISIONING) {
             $deployment = TenantSchemaDeployment::with('tenant.owner')->whereKey($this->deploymentId)
                 ->whereHas('tenant', fn ($query) => $query->where(function ($query): void {

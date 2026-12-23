@@ -37,6 +37,15 @@ class FreePlanReceiptTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 planner.validate_landing_grants(bad)
 
+    def test_v5_grant_evidence_requires_third_quota(self):
+        old = {'landing_pages': None, 'landing_page_urls_per_page': None}
+        new = dict(old, landing_pages_per_product={'is_active': 1, 'limit': None})
+        self.assertEqual(planner.validate_landing_grants(new, per_product=True), new)
+        with self.assertRaises(ValueError):
+            planner.validate_landing_grants(old, per_product=True)
+        with self.assertRaises(ValueError):
+            planner.validate_landing_grants(new)
+
     def test_incomplete_free_operation_is_not_treated_as_success(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)

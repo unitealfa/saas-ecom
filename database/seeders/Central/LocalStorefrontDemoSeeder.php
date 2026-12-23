@@ -10,6 +10,7 @@ use App\Enums\Central\Tenants\StatusEnum as TenantStatus;
 use App\Enums\Central\Users\StatusEnum as UserStatus;
 use App\Enums\Tenant\Products\PublicationStatusEnum;
 use App\Enums\Tenant\Storefront\AppearanceState;
+use App\Enums\Tenant\Storefront\ContentPageKindEnum;
 use App\Enums\VerificationStatusEnum;
 use App\Models\Central\Countries\Country;
 use App\Models\Central\Domains\Domain;
@@ -22,24 +23,37 @@ use App\Models\Tenant\Audit\Activity;
 use App\Models\Tenant\Catalog\Category;
 use App\Models\Tenant\Media\Media;
 use App\Models\Tenant\Products\Product;
+use App\Models\Tenant\Products\ProductPromotion;
+use App\Models\Tenant\Products\ProductVariant;
 use App\Models\Tenant\Shop\ShopAddress;
 use App\Models\Tenant\Shop\ShopSocialLink;
 use App\Models\Tenant\Storefront\Appearance;
+use App\Models\Tenant\Storefront\ContentPage;
 use App\Models\Tenant\Users\User as TenantUser;
 use App\Services\Central\Authorization\CentralUserAccess;
 use App\Services\Central\Plans\FreePlanCatalog;
 use App\Services\Central\Subscriptions\DefaultSubscription;
 use App\Services\Central\Tenants\DemoDeliveryIsolation;
+use App\Services\Central\Plans\LocalDemoLandingPlan;
 use App\Services\Central\Tenants\TenantCreator;
 use App\Services\Tenant\Auth\OwnerLoginService;
+use App\Services\Tenant\Authorization\TenantAccess;
 use App\Services\Tenant\Authorization\TenantQuotaService;
 use App\Services\Tenant\Catalog\CategoryCreator;
 use App\Services\Tenant\Products\ProductCreator;
+use App\Services\Tenant\Products\ProductEditor;
+use App\Services\Tenant\Products\ProductImageService;
+use App\Services\Tenant\Products\ProductOptions;
+use App\Services\Tenant\Products\ProductPromotionManager;
+use App\Services\Tenant\Products\ProductPublication;
 use App\Services\Tenant\Shop\ShopAddressService;
 use App\Services\Tenant\Shop\ShopProfileService;
 use App\Services\Tenant\Shop\ShopSocialLinkService;
+use App\Services\Tenant\Stock\StockManager;
 use App\Services\Tenant\Storefront\AppearancePublicationService;
 use App\Services\Tenant\Storefront\AppearanceService;
+use App\Services\Tenant\Storefront\LandingPageManager;
+use App\Services\Tenant\Storefront\LandingPageTemplates;
 use App\Services\Tenant\Storefront\TemplateRegistry;
 use Illuminate\Database\Seeder;
 use Illuminate\Http\UploadedFile;
@@ -48,10 +62,11 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use LogicException;
 
 /**
- * Local DEV fixtures; dedicated launcher only, never A7 or DatabaseSeeder.
+ * Local lifecycle fixtures; dedicated DEV/STABLE launcher paths only, never A7 or DatabaseSeeder.
  *
  * @phpstan-type DemoShop array{name: string, slug: string, key: string, province: string, commune: string, city: string, postal_code: string, lat: string, lon: string, phone: string, whatsapp: string, email: string, header: string, footer: string, home: string, category: string, description: string, about: string, categories: array<string, list<string>>, networks: array<string, string>}
  * @phpstan-type DemoGeography array{province_uuid: string, municipality_uuid: string, postal_code: string}
@@ -65,6 +80,32 @@ final class LocalStorefrontDemoSeeder extends Seeder
     private const string OWNER_RESTORED = 'local_storefront_demo_owner_restored';
 
     private const string DONE = 'local_storefront_demo_v1_completed';
+
+    private const string LANDING_DONE = 'local_storefront_demo_landing_pages_v1_completed';
+
+    private const string CATALOG_DONE = 'local_storefront_demo_catalog_v2_completed';
+
+    private const string CATALOG_ENRICHED = 'local_storefront_demo_catalog_v3_stock_customization_completed';
+
+    private const array ATLAS_INITIAL_STOCK = [
+        'demo-t-shirt-atlas' => ['Standard' => 50],
+        'demo-chemise-en-lin' => ['Standard / Bleu' => 20, 'Standard / Rouge' => 15],
+        'demo-sweat-confort' => ['Standard / S' => 5, 'Standard / M' => 20, 'Standard / L' => 10, 'Standard / XL' => 0],
+        'demo-coussin-decoratif' => [
+            'Standard / Beige / S' => 10, 'Standard / Beige / M' => 5,
+            'Standard / Noir / S' => 8, 'Standard / Noir / M' => 0,
+        ],
+        'demo-lampe-de-table' => ['Standard' => 15],
+        'demo-vase-ceramique' => ['Standard' => 10],
+        'demo-sac-quotidien' => ['Standard' => 30],
+        'demo-pochette-textile' => ['Standard' => 25],
+        'demo-montre-demo' => ['Standard' => 0],
+    ];
+
+    private const array REQUIRED_OPTION_VALUES = [
+        'demo-atlas' => ['demo-sweat-confort' => ['Taille' => ['xl']]],
+        'demo-nova' => ['demo-chargeur-usb' => ['Puissance' => ['45w', '65w', '120w']]],
+    ];
 
     private const array QUOTAS = [
         Feature::SHOPS_CODE => 2, Feature::PRODUCTS_CODE => 30,
@@ -113,16 +154,40 @@ final class LocalStorefrontDemoSeeder extends Seeder
     private function runDemo(): void
     {
         $central = DB::connection(config('tenancy.database.central_connection'));
-        if (! app()->runningInConsole() || ! app()->environment('local') || tenancy()->initialized
-            || config('tenancy.isolation_mode') !== 'dev' || config('app.url') !== 'http://aydra-dev.localhost:8080'
-            || config('tenancy.saas_base_domain') !== 'aydra-dev.localhost'
-            || $central->getDriverName() !== 'mysql' || $central->getConfig('host') !== 'mysql'
-            || $central->getConfig('username') !== 'aydra_dev_provisioning' || $central->getDatabaseName() !== 'aydra'
-            || config('mail.default') !== 'array' || $this->command === null || $central->transactionLevel() !== 0) {
-            throw new LogicException('Seeder réservé à Docker DEV local, connexion provisioning aydra et mail array.');
-        }
         $mode = getenv('AYDRA_DEMO_MODE');
-        $automatic = in_array($mode, ['probe', 'auto'], true);
+        $devMode = $mode === false || $mode === '' || in_array($mode, ['probe', 'auto'], true);
+        $stableMode = in_array($mode, ['stable-local-probe', 'stable-local-auto'], true);
+        $stableUrl = parse_url((string) config('app.url'));
+        $stableRelease = getenv('AYDRA_STABLE_LOCAL_RELEASE_SHA');
+        $stableRuntimeVerified = $stableMode
+            && app()->environment('local')
+            && config('tenancy.isolation_mode') === 'stable'
+            && is_array($stableUrl)
+            && ($stableUrl['scheme'] ?? null) === 'http'
+            && ($stableUrl['host'] ?? null) === 'aydra.localhost'
+            && ! (isset($stableUrl['user']) || isset($stableUrl['pass']) || isset($stableUrl['path'])
+                || isset($stableUrl['query']) || isset($stableUrl['fragment']))
+            && config('tenancy.saas_base_domain') === 'aydra.localhost'
+            && $central->getDriverName() === 'mysql'
+            && $central->getConfig('host') === 'mysql'
+            && $central->getConfig('username') === 'aydra_stable_provisioning'
+            && $central->getDatabaseName() === 'aydra'
+            && is_string($stableRelease)
+            && preg_match('/\A[a-f0-9]{40}\z/D', $stableRelease) === 1;
+        $devRuntimeVerified = $devMode
+            && config('tenancy.isolation_mode') === 'dev'
+            && config('app.url') === 'http://aydra-dev.localhost:8080'
+            && config('tenancy.saas_base_domain') === 'aydra-dev.localhost'
+            && $central->getDriverName() === 'mysql'
+            && $central->getConfig('host') === 'mysql'
+            && $central->getConfig('username') === 'aydra_dev_provisioning'
+            && $central->getDatabaseName() === 'aydra';
+        if (! app()->runningInConsole() || ! app()->environment('local') || tenancy()->initialized
+            || (! $devRuntimeVerified && ! $stableRuntimeVerified)
+            || config('mail.default') !== 'array' || $this->command === null || $central->transactionLevel() !== 0) {
+            throw new LogicException('Seeder réservé au cycle DEV local ou au cycle STABLE local vérifié, avec connexion provisioning et mail array.');
+        }
+        $automatic = in_array($mode, ['probe', 'auto', 'stable-local-probe', 'stable-local-auto'], true);
         $passwordHash = null;
         if ($automatic) {
             $raw = stream_get_contents(STDIN, 4097);
@@ -152,7 +217,7 @@ final class LocalStorefrontDemoSeeder extends Seeder
         Validator::make(['email' => $email], ['email' => ['required', 'email', 'max:254']])->validate();
         $this->assertDefaultPlanReady();
         // The probe is read-only and avoids rebuilding or writing on ordinary startups.
-        if ($mode === 'probe') {
+        if (in_array($mode, ['probe', 'stable-local-probe'], true)) {
             $emailOwner = User::withTrashed()->where('email', $email)->first();
             $reserved = User::withTrashed()->where('uuid', self::OWNER_UUID)->first();
             if ($emailOwner !== null && $emailOwner->trashed()) {
@@ -171,7 +236,9 @@ final class LocalStorefrontDemoSeeder extends Seeder
 
                 return;
             }
-            if ($owner !== null && $this->completed($owner) && ! $this->needsDefault($owner)) {
+            if ($owner !== null && $this->completed($owner) && ! $this->needsDefault($owner)
+                && $this->catalogsCompleted($owner) && $this->atlasCatalogEnriched($owner)
+                && $this->landingPagesCompleted($owner)) {
                 $this->assertReady($owner);
                 $this->command->info('[PASS] DEMO_ALREADY_INITIALIZED');
             } else {
@@ -189,12 +256,16 @@ final class LocalStorefrontDemoSeeder extends Seeder
             // The central completion receipt prevents automatic restoration of deliberately edited or archived demo data.
             $existingOwner = User::withTrashed()->where('email', $email)->first();
             if ($automatic && $existingOwner !== null && $this->eligibleOwner($existingOwner)
-                && $this->completed($existingOwner) && ! $this->needsDefault($existingOwner)) {
+                && $this->completed($existingOwner) && ! $this->needsDefault($existingOwner)
+                && $this->catalogsCompleted($existingOwner) && $this->atlasCatalogEnriched($existingOwner)
+                && $this->landingPagesCompleted($existingOwner)) {
                 $this->assertReady($existingOwner);
                 $this->command->info('[PASS] DEMO_ALREADY_INITIALIZED');
 
                 return;
             }
+            // Local lifecycle only: register missing feature definitions, without changing public plans.
+            app(LandingPageQuotaFeatureSeeder::class)->run();
             // Validate references before creating a user or a shop.
             $country = Country::where('code', 'DZ')->where('is_active', true)->sole();
             $registry = app(TemplateRegistry::class);
@@ -262,6 +333,8 @@ final class LocalStorefrontDemoSeeder extends Seeder
                 $defaults->switchToDefault($owner, $current, $current->transitionState(), $defaultPlan->uuid,
                     $defaultPlan->compositionState($defaultPlan->features()->get()));
             }
+            // Preserve the previous free subscription in history and use a private demo offer only.
+            app(LocalDemoLandingPlan::class)->ensure($owner);
             $this->assertSubscription($owner);
             $files = $this->images();
             $creator = app(TenantCreator::class);
@@ -285,9 +358,10 @@ final class LocalStorefrontDemoSeeder extends Seeder
             }
             $this->command->info('[PASS] DEMO_STORE_FRONT_COMPLETED');
             foreach (self::SHOPS as $spec) {
-                $this->command->info('http://'.$spec['slug'].'.aydra-dev.localhost:8080');
+                $baseUrl = (string) config('app.url');
+                $this->command->info(str_replace('://', '://'.$spec['slug'].'.', $baseUrl));
             }
-            $this->command->info('Connexion propriétaire via http://aydra-dev.localhost:8080/login');
+            $this->command->info('Connexion propriétaire via '.rtrim((string) config('app.url'), '/').'/login');
         } finally {
             tenancy()->end();
             foreach ($files as $path) {
@@ -302,21 +376,207 @@ final class LocalStorefrontDemoSeeder extends Seeder
     /** The demo requires the historical free-plan grants, not optional landing entitlements. */
     private function assertDefaultPlanReady(): void
     {
-        $defaultPlan = app(FreePlanCatalog::class)->current();
-        $activeFeatures = Feature::where('is_active', true)
-            ->whereNotIn('code', [Feature::LANDING_PAGES_CODE, Feature::LANDING_PAGE_URLS_CODE])
-            ->pluck('id');
-        $grants = $defaultPlan->features()->where('is_active', true)->whereNull('limit')->pluck('feature_id');
-        if ($defaultPlan->code !== 'free' || $defaultPlan->name !== 'Gratuit complet'
-            || ! $defaultPlan->is_default || $defaultPlan->monthly_price !== '0.00' || $defaultPlan->annual_price !== '0.00'
-            || $activeFeatures->diff($grants)->isNotEmpty()) {
-            throw new LogicException('Le plan Gratuit complet doit être préparé avant la démonstration.');
-        }
+        // Le catalogue valide le plan choisi par l’administrateur et son quota de boutiques.
+        // L’offre privée de démonstration vérifie séparément ses quotas Landing Pages.
+        app(FreePlanCatalog::class)->current();
     }
 
     private function completed(User $owner): bool
     {
         return \App\Models\Central\Audit\Activity::forSubject($owner)->where('event', self::DONE)->exists();
+    }
+
+    /** @param DemoShop $spec */
+    private function landingPages(TenantUser $actor, array $spec): void
+    {
+        if (! TenantAccess::allows($actor, 'shop.storefront.content.update')
+            || ! TenantAccess::allows($actor, 'shop.storefront.publish')) {
+            throw new LogicException('Compte de démonstration sans droits de gestion ou publication.');
+        }
+        $pageLimit = app(TenantQuotaService::class)->limit(Feature::LANDING_PAGES_CODE);
+        $urlLimit = app(TenantQuotaService::class)->limit(Feature::LANDING_PAGE_URLS_CODE);
+        if (($pageLimit !== null && $pageLimit < 3) || ($urlLimit !== null && $urlLimit < 2)) {
+            throw new LogicException('Quotas de Landing Pages de démonstration insuffisants.');
+        }
+        $shop = app(ShopProfileService::class)->shop();
+        if (Activity::forSubject($shop)->where('event', self::LANDING_DONE)->exists()) {
+            return; // Never republish, restore or overwrite a page edited by the merchant.
+        }
+
+        // Keep each fixture's role stable across runs; all new pages are in one tenant transaction.
+        DB::connection('tenant')->transaction(function () use ($actor, $spec, $shop, $pageLimit): void {
+            $productSlugs = $spec['slug'] === 'demo-atlas'
+                ? ['demo-lampe-de-table', 'demo-t-shirt-atlas', 'demo-pochette-textile', 'demo-sweat-confort']
+                : ['demo-souris-sans-fil', 'demo-clavier-compact', 'demo-chargeur-usb', 'demo-casque-stereo'];
+            $templates = app(LandingPageTemplates::class)->all();
+            $manager = app(LandingPageManager::class);
+            foreach ($productSlugs as $index => $slug) {
+                $product = Product::where('slug', $slug)->where('status', PublicationStatusEnum::PUBLISHED->value)
+                    ->whereNull('quota_disabled_at')->whereHas('variants', fn ($query) => $query->where('is_active', true))->first();
+                if ($product === null || ContentPage::withTrashed()->where('page_kind', ContentPageKindEnum::SALES->value)
+                    ->where('product_id', $product->id)->exists()) {
+                    continue; // existing manual or archived page always wins
+                }
+                $used = ContentPage::where('page_kind', ContentPageKindEnum::SALES->value)->count();
+                if ($pageLimit !== null && $used >= $pageLimit) {
+                    break;
+                }
+                $templateKey = ['product', 'classic', 'product', 'editorial'][$index];
+                $template = $templates[$templateKey];
+                $page = $manager->create($actor, [
+                    'product_uuid' => $product->uuid,
+                    'slug' => $slug.'-page',
+                    'title' => 'Présentation — '.$product->name,
+                    'meta_title' => $product->name,
+                    'meta_description' => 'Découvrez '.$product->name.' dans la boutique de démonstration AYDRA.',
+                    'indexable' => false,
+                    'content' => ['template' => $templateKey, 'html' => $template['html'], 'css' => $template['css']],
+                ]);
+                if ($index === 0) {
+                    $manager->archive($actor, $page->uuid, $page->version);
+                } elseif (in_array($index, [1, 2], true)) {
+                    $page = $manager->publish($actor, $page->uuid, $page->version, true);
+                    $manager->addUrl($actor, $page->uuid, $page->version, $slug.'-offre');
+                }
+            }
+            if ($this->landingPagesReady($spec) !== true) {
+                throw new LogicException('Scénarios Landing Pages incomplets : données existantes et quotas conservés.');
+            }
+            activity()->causedBy($actor)->performedOn($shop)->event(self::LANDING_DONE)
+                ->log('Landing Pages de démonstration initialisées sans modifier les pages existantes.');
+        }, 3);
+    }
+
+    private function catalogsCompleted(User $owner): bool
+    {
+        foreach (self::SHOPS as $spec) {
+            $tenant = Tenant::where('user_id', $owner->id)->where('creation_key', $spec['key'])->first();
+            if ($tenant === null) {
+                return false;
+            }
+            $complete = $tenant->run(fn (): bool => $this->catalogCompleted($spec));
+            if (! $complete) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /** @param DemoShop $spec */
+    private function catalogCompleted(array $spec): bool
+    {
+        if (! Activity::forSubject(app(ShopProfileService::class)->shop())->where('event', self::CATALOG_DONE)->exists()) {
+            return false;
+        }
+        foreach (self::REQUIRED_OPTION_VALUES[$spec['slug']] ?? [] as $productSlug => $requiredAxes) {
+            $product = Product::where('slug', $productSlug)->first();
+            if ($product === null) {
+                return false;
+            }
+            foreach ($requiredAxes as $axisName => $codes) {
+                $axis = DB::connection('tenant')->table('product_options')->where('product_id', $product->id)
+                    ->where('record_type', 1)->where('name', $axisName)->whereNull('deleted_at')->first(['id']);
+                if ($axis === null) {
+                    return false;
+                }
+                foreach ($codes as $code) {
+                    $value = DB::connection('tenant')->table('product_options')->where('product_id', $product->id)
+                        ->where('parent_id', $axis->id)->where('record_type', 2)->where('identity_code', $code)
+                        ->whereNull('deleted_at')->first(['id']);
+                    if ($value === null || ! DB::connection('tenant')->table('variant_option_values as composition')
+                        ->join('product_variants as variants', 'variants.id', '=', 'composition.variant_id')
+                        ->where('composition.product_id', $product->id)->where('composition.value_id', $value->id)
+                        ->where('variants.is_active', true)->exists()) {
+                        return false;
+                    }
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private function atlasCatalogEnriched(User $owner): bool
+    {
+        $spec = self::SHOPS[0];
+        $tenant = Tenant::where('user_id', $owner->id)->where('creation_key', $spec['key'])->where('slug', $spec['slug'])->first();
+        if ($tenant === null) {
+            return false;
+        }
+
+        return $tenant->run(fn (): bool => Activity::forSubject(app(ShopProfileService::class)->shop())
+            ->where('event', self::CATALOG_ENRICHED)->exists());
+    }
+
+    private function landingPagesCompleted(User $owner): bool
+    {
+        foreach (self::SHOPS as $spec) {
+            $tenant = Tenant::where('user_id', $owner->id)->where('creation_key', $spec['key'])->first();
+            if ($tenant === null) {
+                return false;
+            }
+            $completed = $tenant->run(function () use ($spec): bool {
+                $shop = app(ShopProfileService::class)->shop();
+                try {
+                    $pageLimit = app(TenantQuotaService::class)->limit(Feature::LANDING_PAGES_CODE);
+                    $urlLimit = app(TenantQuotaService::class)->limit(Feature::LANDING_PAGE_URLS_CODE);
+                } catch (ValidationException) {
+                    return false;
+                }
+                return ($pageLimit === null || $pageLimit >= 3) && ($urlLimit === null || $urlLimit >= 2)
+                    && Activity::forSubject($shop)->where('event', self::LANDING_DONE)->exists();
+            });
+            if (! $completed) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /** @param DemoShop $spec */
+    private function landingPagesReady(array $spec): ?bool
+    {
+        try {
+            $pageLimit = app(TenantQuotaService::class)->limit(Feature::LANDING_PAGES_CODE);
+            $urlLimit = app(TenantQuotaService::class)->limit(Feature::LANDING_PAGE_URLS_CODE);
+        } catch (ValidationException) {
+            return null;
+        }
+        if ($pageLimit === 0 || $urlLimit === 0) {
+            return null;
+        }
+
+        $productSlugs = $spec['slug'] === 'demo-atlas'
+            ? ['demo-lampe-de-table', 'demo-t-shirt-atlas', 'demo-pochette-textile', 'demo-sweat-confort']
+            : ['demo-souris-sans-fil', 'demo-clavier-compact', 'demo-chargeur-usb', 'demo-casque-stereo'];
+        $productIds = Product::whereIn('slug', $productSlugs)->pluck('id');
+        $pages = ContentPage::withTrashed()->where('page_kind', ContentPageKindEnum::SALES->value)
+            ->whereIn('product_id', $productIds)->get();
+        $activePages = $pages->reject(fn (ContentPage $page): bool => $page->trashed());
+        $published = $activePages->first(fn (ContentPage $page): bool => $page->is_published && $page->published_at !== null);
+        $expectedActive = $pageLimit === null ? 3 : min(3, $pageLimit);
+        $expectedUrls = $urlLimit === null || $urlLimit >= 2;
+        $expectedDraft = $pageLimit === null || $pageLimit >= 3;
+
+        if ($published === null || $activePages->filter(fn (ContentPage $page): bool => $page->is_published && $page->published_at !== null)->count() < 2
+            || $activePages->count() < $expectedActive
+            || ! $pages->contains(fn (ContentPage $page): bool => $page->trashed())
+            || ($expectedDraft && ! $activePages->contains(fn (ContentPage $page): bool => ! $page->is_published))) {
+            return false;
+        }
+        if ($pageLimit !== null && ContentPage::where('page_kind', ContentPageKindEnum::SALES->value)->count() > $pageLimit) {
+            return false;
+        }
+        if ($expectedUrls && ! $published->additionalUrls()->exists()) {
+            return false;
+        }
+        if ($urlLimit !== null && $pages->contains(fn (ContentPage $page): bool => 1 + $page->additionalUrls()->count() > $urlLimit)) {
+            return false;
+        }
+
+        return true;
     }
 
     private function assertReady(User $owner): void
@@ -366,13 +626,21 @@ final class LocalStorefrontDemoSeeder extends Seeder
                 }
             });
         }
+        if (! $this->atlasCatalogEnriched($owner)) {
+            throw new LogicException('Stock ou personnalisation de démonstration non initialisé.');
+        }
+        if (! $this->landingPagesCompleted($owner)) {
+            throw new LogicException('Landing Page demo content or granted quotas are incomplete.');
+        }
     }
 
     private function needsDefault(User $owner): bool
     {
         return Subscription::where('user_id', $owner->id)->whereIn('status', [SubscriptionStatus::ACTIVE, SubscriptionStatus::TRIAL])
             ->where('agreed_amount', '0.00')->whereNull('period_ends_at')
-            ->where('plan_id', '!=', app(FreePlanCatalog::class)->current()->id)->currentlyEffective()->exists();
+            ->where('plan_id', '!=', app(FreePlanCatalog::class)->current()->id)
+            ->whereHas('plan', fn ($query) => $query->where('code', '!=', LocalDemoLandingPlan::CODE))
+            ->currentlyEffective()->exists();
     }
 
     private function eligibleOwner(User $owner): bool
@@ -421,7 +689,8 @@ final class LocalStorefrontDemoSeeder extends Seeder
         if ($subscription->plan === null || $subscription->plan->trashed()) {
             throw new LogicException('L’abonnement actuel est indisponible. Aucune offre modifiée.');
         }
-        if ($subscription->plan_id !== app(FreePlanCatalog::class)->current()->id) {
+        if ($subscription->plan_id !== app(FreePlanCatalog::class)->current()->id
+            && ! LocalDemoLandingPlan::isDedicatedSubscription($owner, $subscription)) {
             throw new LogicException('Le compte utilise une autre offre. Aucun abonnement existant n’a été remplacé.');
         }
         foreach (self::QUOTAS as $code => $limit) {
@@ -508,8 +777,19 @@ final class LocalStorefrontDemoSeeder extends Seeder
         if ($shop->tenant_uuid !== $tenant->uuid || $tenant->owner?->uuid !== $owner->uuid) {
             throw new LogicException('Mauvais contexte tenant.');
         }
-        if (Activity::forSubject($shop)->where('event', self::DONE)->exists()) {
-            $this->command->info('Déjà initialisée, données conservées : '.$spec['slug']);
+        $demoCompleted = Activity::forSubject($shop)->where('event', self::DONE)->exists();
+        $catalogCompleted = $this->catalogCompleted($spec);
+        if ($demoCompleted) {
+            $actor = app(OwnerLoginService::class)->accept($owner->uuid, $tenant->uuid, hash('sha256', $owner->email));
+            if (! $catalogCompleted) {
+                $this->catalog($actor, $spec, $files['product']);
+                activity()->causedBy($actor)->performedOn($shop)->event(self::CATALOG_DONE)->log('Catalogue de démonstration complété.');
+                $this->command->info('Catalogue de démonstration complété : '.$spec['slug']);
+            } else {
+                $this->command->info('Déjà initialisée, données conservées : '.$spec['slug']);
+            }
+            $this->completeAtlasCatalog($actor, $spec);
+            $this->landingPages($actor, $spec);
 
             return;
         }
@@ -531,6 +811,12 @@ final class LocalStorefrontDemoSeeder extends Seeder
         $this->addressAndSocial($actor, $spec, $geo);
         $categories = $this->catalog($actor, $spec, $files['product']);
         $this->appearance($actor, $spec, $categories, $files['banner']);
+        $this->completeAtlasCatalog($actor, $spec);
+        $this->landingPages($actor, $spec);
+        if (! Activity::forSubject($shop)->where('event', self::CATALOG_DONE)->exists()) {
+            activity()->causedBy($actor)->performedOn($shop)->event(self::CATALOG_DONE)
+                ->log('Catalogue de démonstration complété.');
+        }
         activity()->causedBy($actor)->performedOn($service->shop())->event(self::DONE)
             ->withProperties(['slug' => $spec['slug']])->log('Données de démonstration initialisées.');
         $this->command->info('Boutique initialisée : '.$spec['slug']);
@@ -623,25 +909,200 @@ final class LocalStorefrontDemoSeeder extends Seeder
                     if ($existing->category_id != $category->id) {
                         throw new LogicException('Produit de démonstration déplacé : '.$productSlug);
                     }
-                    if ($existing->trashed() || $existing->status !== PublicationStatusEnum::PUBLISHED || $existing->quota_disabled_at !== null) {
+                    if ($existing->trashed() || $existing->status === PublicationStatusEnum::ARCHIVED || $existing->quota_disabled_at !== null) {
                         throw new LogicException('Produit de démonstration indisponible ; aucune modification automatique : '.$productSlug);
+                    }
+                    $this->completeDemoProduct($actor, $existing, $i, $image, $spec['slug']);
+                    $existing->refresh();
+                    if ($existing->status === PublicationStatusEnum::DRAFT) {
+                        $editor = app(ProductEditor::class);
+                        app(ProductPublication::class)->change($actor, $existing->uuid, [
+                            'action' => 'publish', 'expected_state' => $editor->state($existing),
+                        ]);
                     }
 
                     continue;
                 }
-                app(ProductCreator::class)->create($actor, [
+                $customizable = $spec['slug'] === 'demo-atlas' && $name === 'Pochette textile';
+                $product = app(ProductCreator::class)->create($actor, [
                     'name' => $name, 'slug' => $productSlug, 'category_uuid' => $category->uuid,
                     'brand' => $spec['name'], 'short_description' => 'Produit de démonstration — '.$name,
                     'description' => 'Fiche fictive destinée aux essais de catalogue, de présentation et de publication.',
                     'sale_unit' => 'pièce', 'sku' => strtoupper($spec['slug']).'-'.str_pad((string) $i, 3, '0', STR_PAD_LEFT),
                     'sale_price' => (string) (1200 + 350 * $i), 'unit_cost' => (string) (600 + 200 * $i),
-                    'images' => [$this->upload($image, 'produit-demo.png')], 'image_alt' => ['Visuel de démonstration'], 'primary_image' => 0,
-                    'publish' => true, 'allows_customization' => false,
+                    'images' => $i === 1 ? [$this->upload($image, 'produit-demo.png'), $this->upload($image, 'produit-demo-secondaire.png')] : [$this->upload($image, 'produit-demo.png')],
+                    'image_alt' => $i === 1 ? ['Visuel principal de démonstration', 'Autre vue du produit'] : ['Visuel de démonstration'], 'primary_image' => 0,
+                    'publish' => true, 'allows_customization' => $customizable,
+                    'customization_instructions' => $customizable ? 'Indiquez le texte ou le détail à personnaliser.' : null,
                 ]);
+                $this->completeDemoProduct($actor, $product, $i, $image, $spec['slug']);
             }
         }
 
         return $categories;
+    }
+
+    /** @param DemoShop $spec */
+    private function completeAtlasCatalog(TenantUser $actor, array $spec): void
+    {
+        if ($spec['slug'] !== 'demo-atlas') {
+            return;
+        }
+
+        $shop = app(ShopProfileService::class)->shop();
+        if (Activity::forSubject($shop)->where('event', self::CATALOG_ENRICHED)->exists()) {
+            return;
+        }
+
+        $products = Product::whereIn('slug', array_keys(self::ATLAS_INITIAL_STOCK))->get()->keyBy('slug');
+        if ($products->count() !== count(self::ATLAS_INITIAL_STOCK)) {
+            throw new LogicException('Catalogue Atelier Atlas incomplet ; stock non initialisé.');
+        }
+
+        $pochette = $products->get('demo-pochette-textile');
+        if (! $pochette instanceof Product) {
+            throw new LogicException('Pochette textile de démonstration introuvable.');
+        }
+        if (! $pochette->allows_customization || blank($pochette->customization_instructions)) {
+            $editor = app(ProductEditor::class);
+            $categoryUuid = Category::whereKey($pochette->category_id)->value('uuid');
+            if (! is_string($categoryUuid)) {
+                throw new LogicException('Catégorie de la Pochette textile indisponible.');
+            }
+            $editor->update($actor, $pochette->uuid, [
+                'expected_state' => $editor->state($pochette),
+                'category_uuid' => $categoryUuid,
+                'name' => $pochette->name,
+                'slug' => $pochette->slug,
+                'description' => $pochette->description,
+                'sale_unit' => $pochette->sale_unit,
+                'allows_customization' => true,
+                'customization_instructions' => filled($pochette->customization_instructions)
+                    ? $pochette->customization_instructions : 'Indiquez le texte ou le détail à personnaliser.',
+            ]);
+        }
+
+        $stock = app(StockManager::class);
+        $db = DB::connection('tenant');
+        foreach (self::ATLAS_INITIAL_STOCK as $slug => $quantities) {
+            /** @var Product $product */
+            $product = $products->get($slug);
+            $variants = $product->variants()->where('is_active', true)->whereNull('deleted_at')->get()->keyBy('label');
+            if ($variants->count() !== count($quantities) || array_diff(array_keys($quantities), $variants->keys()->all()) !== []) {
+                throw new LogicException('Variantes publiques inattendues pour '.$slug.' ; stock non modifié.');
+            }
+
+            foreach ($quantities as $label => $quantity) {
+                $variant = $variants->get($label);
+                $hasHistory = $db->table('stock_movements')->where('variant_id', $variant->id)->exists();
+                if ($hasHistory) {
+                    if (! $stock->consistent($variant)) {
+                        throw new LogicException('Journal de stock incohérent pour '.$slug.' / '.$label.' ; stock conservé.');
+                    }
+
+                    continue;
+                }
+                if ($variant->used_at !== null || ! $stock->consistent($variant)) {
+                    throw new LogicException('Stock préexistant sans journal pour '.$slug.' / '.$label.' ; stock conservé.');
+                }
+
+                $stock->record($actor, $variant->uuid, [
+                    'type' => 1,
+                    'quantity' => $quantity,
+                    'note' => 'Stock initial de démonstration Atelier Atlas.',
+                    'operation_uuid' => (string) Str::uuid(),
+                    'expected_state' => $stock->state($variant),
+                ]);
+                $variant->refresh();
+                if (! $stock->consistent($variant)) {
+                    throw new LogicException('Stock initial incohérent après enregistrement pour '.$slug.' / '.$label.'.');
+                }
+            }
+        }
+
+        activity()->causedBy($actor)->performedOn($shop)->event(self::CATALOG_ENRICHED)
+            ->log('Stocks et personnalisation du catalogue de démonstration initialisés.');
+    }
+
+    private function completeDemoProduct(TenantUser $actor, Product $product, int $position, string $image, string $shopSlug): void
+    {
+        $gallery = Media::where('model_type', $product->getMorphClass())->where('model_id', $product->id)
+            ->where('collection_name', 'gallery')->count();
+        if ($position === 1 && $gallery < 2) {
+            app(ProductImageService::class)->add($actor, $product->uuid,
+                ['alt_text' => 'Autre vue du produit de démonstration', 'is_primary' => false], $this->upload($image, 'produit-demo-secondaire.png'));
+        }
+
+        $axes = match ($position) {
+            2 => [['name' => 'Couleur', 'display_type' => 1, 'values' => [['name' => 'Bleu', 'code' => 'bleu', 'color' => '#2563EB'], ['name' => 'Rouge', 'code' => 'rouge', 'color' => '#DC2626']]]],
+            3 => [['name' => 'Taille', 'display_type' => 3, 'values' => [['name' => 'S', 'code' => 's'], ['name' => 'M', 'code' => 'm'], ['name' => 'L', 'code' => 'l'], ['name' => 'XL', 'code' => 'xl']]]],
+            4 => [['name' => 'Couleur', 'display_type' => 1, 'values' => [['name' => 'Noir', 'code' => 'noir', 'color' => '#111827'], ['name' => 'Beige', 'code' => 'beige', 'color' => '#D6C3A5']]],
+                ['name' => 'Taille', 'display_type' => 2, 'values' => [['name' => 'S', 'code' => 's'], ['name' => 'M', 'code' => 'm']]]],
+            7 => $shopSlug === 'demo-nova' ? [['name' => 'Puissance', 'display_type' => 3,
+                'values' => [['name' => '45 W', 'code' => '45w'], ['name' => '65 W', 'code' => '65w'], ['name' => '120 W', 'code' => '120w']]]] : [],
+            default => [],
+        };
+        $options = app(ProductOptions::class);
+        foreach ($axes as $axis) {
+            $db = DB::connection('tenant');
+            $existingAxis = $db->table('product_options')->where('product_id', $product->id)->where('record_type', 1)
+                ->where('name', $axis['name'])->whereNull('deleted_at')->first();
+            if ($existingAxis !== null) {
+                $existingValues = $db->table('product_options')->where('parent_id', $existingAxis->id)->where('record_type', 2)
+                    ->whereNull('deleted_at')->orderBy('position')->get();
+                $missing = array_values(array_filter($axis['values'], fn (array $value): bool => ! $existingValues->contains(
+                    fn (object $row): bool => $row->identity_code === $value['code']
+                )));
+                if ($missing !== []) {
+                    $bases = $options->extensionBases($product, (string) $existingAxis->uuid);
+                    $newValues = [];
+                    foreach ($missing as $index => $value) {
+                        $rows = [];
+                        foreach ($bases as $base) {
+                            $source = ProductVariant::where('uuid', $base['uuid'])->firstOrFail();
+                            $rows[$base['uuid']] = [
+                                'sku' => Str::limit($source->sku.'-'.Str::slug($value['code']), 255, ''),
+                                'price' => number_format((float) $source->sale_price + (($index + 1) * 100), 2, '.', ''),
+                                'cost' => number_format((float) $source->unit_cost + (($index + 1) * 50), 2, '.', ''),
+                            ];
+                        }
+                        $newValues[] = [...$value, 'variants' => $rows];
+                    }
+                    $options->update($actor, $product->uuid, [
+                        'expected_state' => $options->state($product), 'axis_uuid' => $existingAxis->uuid,
+                        'name' => $existingAxis->name, 'display_type' => (int) $existingAxis->display_type,
+                        'position' => (int) $existingAxis->position,
+                        'values' => $existingValues->map(fn (object $value): array => [
+                            'uuid' => $value->uuid, 'name' => $value->name, 'code' => $value->identity_code,
+                            'color' => $value->color_hex,
+                        ])->all(),
+                        'new_values' => $newValues,
+                    ]);
+                    $product->refresh();
+                }
+
+                continue;
+            }
+            $variants = $product->variants()->where('is_active', true)->orderBy('uuid')->get();
+            $values = $axis['values'];
+            $rows = [];
+            foreach ($variants as $variant) {
+                foreach ($values as $index => $_value) {
+                    $rows[$variant->uuid][$index] = ['sku' => $variant->sku.'-'.strtolower($axis['name']).'-'.$index,
+                        'price' => number_format((float) $variant->sale_price + ($index * 100), 2, '.', ''),
+                        'cost' => number_format((float) $variant->unit_cost + ($index * 50), 2, '.', '')];
+                }
+            }
+            $options->add($actor, $product->uuid, ['expected_state' => $options->state($product), 'name' => $axis['name'],
+                'display_type' => $axis['display_type'], 'values' => $values, 'variants' => $rows]);
+            $product->refresh();
+        }
+
+        if (in_array($position, [6, 7], true) && ! ProductPromotion::where('product_id', $product->id)->exists()) {
+            app(ProductPromotionManager::class)->create($actor, $product->uuid, ['name' => $position === 6 ? 'Démo — 50 %' : 'Démo — dès 3 unités',
+                'discount_type' => 1, 'value' => '50.00', 'minimum_quantity' => $position === 6 ? 1 : 3, 'priority' => 0,
+                'started_at' => null, 'ended_at' => null]);
+        }
     }
 
     /** @return array{Appearance, Appearance} */

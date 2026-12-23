@@ -114,12 +114,12 @@ final class PublicCatalog
     }
 
     /** @return array<string, mixed> */
-    public function product(string $uuid, string $currency): array
+    public function product(string $uuid, string $currency, bool $includeStock = false): array
     {
         $product = $this->visibleProducts()->where('uuid', $uuid)
             ->firstOrFail(['products.id', 'products.uuid', 'products.name', 'products.brand', 'products.short_description', 'products.description', 'products.allows_customization', 'products.customization_instructions']);
         $variants = $product->variants()->where('is_active', true)->orderBy('position')->orderBy('id')
-            ->get(['id', 'uuid', 'label', 'sale_price']);
+            ->get($includeStock ? ['id', 'uuid', 'label', 'sale_price', 'physical_stock', 'reserved_stock'] : ['id', 'uuid', 'label', 'sale_price']);
         $promotions = $this->activePromotions((int) $product->id);
         $db = DB::connection('tenant');
         $rows = $db->table('product_options')->where('product_id', $product->id)->whereNull('deleted_at')
@@ -142,6 +142,9 @@ final class PublicCatalog
             abort_unless(count($selection) === $axes->count(), 404);
             $calculated = $this->promotionPrice->calculate($variant->sale_price, $variant->id, 1, $promotions);
             $variantData[] = ['uuid' => $variant->uuid, 'label' => $variant->label, 'price' => $calculated['price'], 'base_price' => $variant->sale_price, 'option_values' => $selection, 'promotion' => $this->publicPromotion($calculated['promotion'], $variant->sale_price, $calculated['price'])];
+            if ($includeStock) {
+                $variantData[array_key_last($variantData)]['available_stock'] = max(0, (int) $variant->physical_stock - (int) $variant->reserved_stock);
+            }
         }
         abort_if($variantData === [], 404);
         $options = [];
@@ -182,19 +185,20 @@ final class PublicCatalog
         ];
     }
 
-    /** @return array{variant_uuid: string, quantity: int, price: string, base_price: string, subtotal: string, promotion: array{label: string, discount_percentage: ?string, discount_amount: string}|null} */
-    public function quote(string $uuid, string $variantUuid, int $quantity): array
+    /** @return array{variant_uuid: string, quantity: int, price: string, base_price: string, subtotal: string, promotion: array{label: string, discount_percentage: ?string, discount_amount: string}|null, available_stock?: int} */
+    public function quote(string $uuid, string $variantUuid, int $quantity, bool $includeStock = false): array
     {
         if ($quantity < 1 || $quantity > 2147483647) {
             throw ValidationException::withMessages(['quantity' => 'Quantité invalide.']);
         }
         $product = $this->visibleProducts()->where('uuid', $uuid)->firstOrFail(['products.id']);
-        $variant = $product->variants()->where('uuid', $variantUuid)->where('is_active', true)->firstOrFail(['id', 'uuid', 'sale_price']);
+        $variant = $product->variants()->where('uuid', $variantUuid)->where('is_active', true)->firstOrFail($includeStock ? ['id', 'uuid', 'sale_price', 'physical_stock', 'reserved_stock'] : ['id', 'uuid', 'sale_price']);
         $calculated = $this->promotionPrice->calculate($variant->sale_price, $variant->id, $quantity, $this->activePromotions((int) $product->id));
 
         return ['variant_uuid' => $variant->uuid, 'quantity' => $quantity, 'price' => $calculated['price'],
             'base_price' => $variant->sale_price, 'subtotal' => (string) BigDecimal::of($calculated['price'])->multipliedBy($quantity)->toScale(2),
-            'promotion' => $this->publicPromotion($calculated['promotion'], $variant->sale_price, $calculated['price'])];
+            'promotion' => $this->publicPromotion($calculated['promotion'], $variant->sale_price, $calculated['price'])]
+            + ($includeStock ? ['available_stock' => max(0, (int) $variant->physical_stock - (int) $variant->reserved_stock)] : []);
     }
 
     /** @return array{label: string, discount_percentage: ?string, discount_amount: string}|null */

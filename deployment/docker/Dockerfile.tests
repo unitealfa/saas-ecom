@@ -34,6 +34,8 @@ RUN set -eu; \
     done
 
 FROM php-base AS tests
+# Landing-page image batches: application caps each image at 10 MiB and each batch at 15 MiB.
+RUN printf 'upload_max_filesize=10M\npost_max_size=16M\n' > /usr/local/etc/php/conf.d/aydra-uploads.ini
 COPY --from=dependencies /app/ /app/
 RUN test -f phpstan.neon && test -f phpstan/stubs/laravel-passkey.stub && test -f vendor/bin/phpstan
 COPY --from=assets /app/public/build/ /app/public/build/

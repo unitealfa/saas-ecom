@@ -7,7 +7,5 @@
 
 <link rel="icon" href="{{ asset('images/brand/aydra-mark-compact.svg') }}" type="image/svg+xml">
 
-@fonts
-
 @vite(['resources/css/app.css', 'resources/js/app.js'])
 @fluxAppearance

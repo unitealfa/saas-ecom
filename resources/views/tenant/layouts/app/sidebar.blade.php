@@ -17,14 +17,14 @@
             .aydra-editor iframe { display: block; width: 100%; min-width: 0; }
             .aydra-editor .aydra-preview-shell:fullscreen { max-width: none; border-radius: 0; }
             .aydra-editor .aydra-preview-shell:fullscreen iframe { min-height: 0; flex: 1 1 0%; height: auto; }
-            @container (min-width: 800px) {
+            @@container (min-width: 800px) {
                 .aydra-editor-grid { grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr); }
                 .aydra-editor-controls { border-bottom-width: 0; border-inline-end-width: 1px; }
             }
-            @media (min-width: 1024px) {
+            @@media (min-width: 1024px) {
                 .aydra-editor > form { min-height: 100dvh; }
             }
-            @container (max-width: 479px) {
+            @@container (max-width: 479px) {
                 .aydra-editor > form > header, .aydra-editor-controls { padding: 16px; }
                 .aydra-editor select { max-width: 100%; }
             }

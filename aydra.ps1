@@ -114,8 +114,30 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
     if ($StablePort -and -not ($Command -eq 'stable' -or ($Command -eq 'install' -and $Mode -eq 'stable'))) {
         throw 'StablePort requires stable or install stable.'
     }
-    Assert-AydraEngine
-    $inventory=Get-AydraInventory
+    # AYDRA local Docker recovery v1: before any database operation.
+    if ($Command -eq 'dev') {
+        $dockerHealthPython = Get-Command python.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
+        $dockerHealthScript = Join-Path $dockerDir 'AydraDockerAutoRecovery.py'
+        & $dockerHealthPython.Source -B $dockerHealthScript --ensure --repo $PSScriptRoot | Out-Host
+        $dockerHealthCode = $LASTEXITCODE
+        if ($dockerHealthCode -notin @(0,10)) { throw 'Docker Desktop recovery refused or failed. No database maintenance started.' }
+        try {
+            Assert-AydraEngine
+            $inventory=Get-AydraInventory
+        } catch {
+            # Retry only the read-only initial engine and inventory checks.
+            # Never replay a Docker mutating command or an interrupted seeder.
+            if ($dockerHealthCode -eq 10 -or $_.Exception.Message -notmatch '^Docker command (timed out|failed)') { throw }
+            Write-Host 'DEV Docker preflight interrupted; rechecking the local engine once.' -ForegroundColor Yellow
+            & $dockerHealthPython.Source -B $dockerHealthScript --ensure --repo $PSScriptRoot | Out-Host
+            if ($LASTEXITCODE -notin @(0,10)) { throw 'Docker Desktop recovery failed. No database maintenance started.' }
+            Assert-AydraEngine
+            $inventory=Get-AydraInventory
+        }
+    } else {
+        Assert-AydraEngine
+        $inventory=Get-AydraInventory
+    }
     if ($Command -eq 'status') {
         foreach ($project in @('aydra-dev','aydra-stable','aydra-final','aydra-tests')) {
             Write-Host "`n=== $project ===" -ForegroundColor Cyan
@@ -171,10 +193,16 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
     }
     # Ask before requesting the current launcher to drain its watcher and stop DEV.
     # Never signal other operations or hold operation.lock during the cooperative stop.
-    if ($Command -ceq 'dev' -or ($Command -ceq 'maintain' -and $Mode -ceq 'dev')) {
-        $takeover = Request-AydraDevTakeover $root
+    if ($Command -ceq 'dev' -or ($Command -ceq 'maintain' -and $Mode -ceq 'dev') -or ($Command -ceq 'stop' -and $Mode -in @('dev','all'))) {
+        $takeover = Request-AydraDevTakeover $root -ExplicitStop:($Command -ceq 'stop')
         if ($takeover -ceq 'cancelled') { return }
         $takeoverApproved = $takeover -ceq 'approved'
+    }
+    # AYDRA verified stale operation lock recovery v1 (DEV only).
+    if ($Command -ceq 'dev') {
+        $lockRecoveryPython = Get-Command python.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
+        & $lockRecoveryPython.Source -B (Join-Path $dockerDir 'AydraLockRecovery.py') --recover --repo $PSScriptRoot
+        if ($LASTEXITCODE -ne 0) { throw 'DEV operation lock recovery refused. No lock was deleted.' }
     }
     # One official mutating operation at a time, across both profiles.
     $lockPath=Join-Path $root 'operation.lock'
@@ -712,7 +740,10 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
             Start-AydraProfile -Profile $profile
             if ($Mode -ceq 'dev' -and -not $NoDemo) {
                 . (Join-Path $dockerDir 'AydraStartup.ps1')
-                try { Invoke-AydraStorefrontDemo -Profile $profile -Root $root -Repo $PSScriptRoot -Profiles $profiles -HistoricalDirectory $HistoricalDirectory -Manual:$Manual }
+                try {
+                    Invoke-AydraStorefrontDemo -Profile $profile -Root $root -Repo $PSScriptRoot -Profiles $profiles -HistoricalDirectory $HistoricalDirectory -Manual:$Manual
+                    Test-AydraLocalLandingLinks $profile
+                }
                 catch { Stop-AydraProfile $profile; throw }
             }
             Write-Host "Installation complete. Start regular use with .\aydra.ps1 $Mode"
@@ -746,6 +777,9 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
         $null=Backup-AydraProfile $profile
         Write-Host 'Stack remains stopped. Use its start command after inspection.'
         return
+    }
+    if ($Command -in @('dev','stable') -and (Test-Path -LiteralPath (Join-Path $root ('local-landing-'+$profile.Mode+'-incomplete.json')))) {
+        throw 'Incomplete local Landing Pages deployment. Backup and marker retained; inspect before restarting.'
     }
     $stableAlreadyStarted = $false
 
@@ -1010,6 +1044,18 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
                 Start-AydraProfile -Profile $profile
             }
 
+            . (Join-Path $dockerDir 'AydraStartup.ps1')
+            try {
+                $landingReady = Invoke-AydraLocalLandingUpgrade -Profile $profile -Root $root -Repo $PSScriptRoot
+            } catch { Stop-AydraProfile $profile; throw }
+            try {
+                Invoke-AydraStableStorefrontDemo -Profile $profile -Root $root -Profiles $profiles -HistoricalDirectory $HistoricalDirectory
+                if ($landingReady) { Test-AydraLocalLandingLinks $profile }
+            } catch {
+                Write-Warning 'STABLE local demo was not completed; the verified STABLE services remain active and data are retained.'
+                Write-Warning $_.Exception.Message
+            }
+
             Write-Host ''
             Write-Host 'STABLE session active.' -ForegroundColor Green
             Write-Host 'Ctrl+C requests graceful shutdown.'
@@ -1112,8 +1158,15 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
         } finally {
             $script:AydraSyncRecoveryHash = $null
         }
+        if (-not $recovering) {
+            try { $null = Invoke-AydraLocalLandingUpgrade -Profile $profile -Root $root -Repo $PSScriptRoot -StartupProof $startupProof -Profiles $profiles -HistoricalDirectory $HistoricalDirectory }
+            catch { Stop-AydraProfile $profile; throw }
+        }
         if (-not $NoDemo -and -not $recovering) {
-            try { Invoke-AydraStorefrontDemo -Profile $profile -Root $root -Repo $PSScriptRoot -Profiles $profiles -HistoricalDirectory $HistoricalDirectory -Manual:$Manual }
+            try {
+                Invoke-AydraStorefrontDemo -Profile $profile -Root $root -Repo $PSScriptRoot -Profiles $profiles -HistoricalDirectory $HistoricalDirectory -Manual:$Manual
+                Test-AydraLocalLandingLinks $profile
+            }
             catch { Write-Warning 'Demo initialization incomplete; DEV data retained. Use dev -NoDemo to start without fixtures.'; Stop-AydraProfile $profile; throw }
         } elseif ($recovering -and -not $NoDemo) {
             Write-Host 'Demo initialization deferred until the next normal DEV startup after recovery.'
@@ -1314,8 +1367,28 @@ public static class AydraProcessConsoleRelay
         return
     }
 } catch {
+    $originalFailure = $_.Exception.Message
+    # V13: collect only allowlisted state fields; never raw logs or environment.
+    try {
+        if ($root -and (Test-Path -LiteralPath $root)) {
+            $journal = Join-Path $root 'incident-v13.jsonl'
+            if ((Test-Path -LiteralPath $journal) -and (Get-Item -LiteralPath $journal).Length -gt 1048576) {
+                Move-Item -LiteralPath $journal -Destination ($journal+'.previous') -Force
+            }
+            foreach ($service in @('mysql','redis','horizon','provisioning','scheduler','php-fpm','nginx','vite')) {
+                try {
+                    $id = (Invoke-AydraDocker @('ps','-aq','--filter','label=com.docker.compose.project=aydra-dev','--filter',"label=com.docker.compose.service=$service") -Timeout 5).Trim()
+                    if ($id -notmatch '^[0-9a-f]{12,64}$') { continue }
+                    $state = (Invoke-AydraDocker @('inspect',$id,'--format','{{.State.Status}}|{{.State.ExitCode}}|{{.State.OOMKilled}}|{{.RestartCount}}|{{.Config.StopSignal}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}') -Timeout 5).Trim()
+                    if ($state -match '^(created|running|paused|restarting|removing|exited|dead)\|[0-9]+\|(true|false)\|[0-9]+\|(?:SIG[A-Z0-9]+|[0-9]*|<no value>)\|(healthy|unhealthy|starting|none)$') {
+                        @{time=[DateTime]::UtcNow.ToString('o');service=$service;state=$state} | ConvertTo-Json -Compress | Add-Content -LiteralPath $journal -Encoding UTF8
+                    }
+                } catch { }
+            }
+        }
+    } catch { }
     # Never dump exceptions containing a Compose model, secret or SQL payload.
-    Write-Host ('AYDRA operation stopped: '+$_.Exception.Message) -ForegroundColor Red
+    Write-Host ('AYDRA operation stopped: '+$originalFailure) -ForegroundColor Red
     exit 1
 } finally {
     try {

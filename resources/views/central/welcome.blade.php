@@ -8,7 +8,7 @@
 
         <link rel="icon" href="{{ asset('images/brand/aydra-mark-compact.svg') }}" type="image/svg+xml">
 
-        @fonts
+        <link rel="stylesheet" href="{{ asset('fonts/aydra/instrument-sans.css') }}">
 
         <!-- Styles -->
         <style>

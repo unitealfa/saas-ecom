@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Storefront\AppearanceImageController;
+use App\Http\Controllers\Storefront\LandingPageController;
 use App\Http\Controllers\Storefront\ProductImageController;
 use App\Http\Controllers\Storefront\ProductReviewController;
 use App\Http\Controllers\Storefront\StorefrontController;
@@ -8,6 +9,10 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/', StorefrontController::class)->name('home');
 Route::get('/categories/{slug}', [StorefrontController::class, 'category'])->name('storefront.category');
+Route::get('/conditions-de-vente', [LandingPageController::class, 'salesTerms'])->name('storefront.sales-terms');
+Route::get('/_aydra/landing-media/{page}/{media}', [LandingPageController::class, 'image'])
+    ->whereUuid(['page', 'media'])->name('storefront.landing.image');
+Route::get('/pages/{slug}', [LandingPageController::class, 'show'])->where('slug', '[a-z0-9]+(?:-[a-z0-9]+)*')->name('storefront.landing');
 Route::get('/produits/{product}', [StorefrontController::class, 'product'])->whereUuid('product')->name('storefront.product');
 Route::get('/produits/{product}/prix', [StorefrontController::class, 'productQuote'])->whereUuid('product')->middleware('throttle:60,1')->name('storefront.product.quote');
 Route::get('/produits/{product}/avis', [ProductReviewController::class, 'index'])->whereUuid('product')->name('storefront.reviews');

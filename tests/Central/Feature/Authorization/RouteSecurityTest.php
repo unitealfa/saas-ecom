@@ -27,6 +27,9 @@ test('central account routes require authentication while explicit public endpoi
         ], $route->getName()))
         ->reject(fn ($route): bool => Str::is(['central.alias.*.geography.lookup.index', 'central.alias.*.geography.lookup.show'], $route->getName())
             && $route->methods() === ['GET', 'HEAD'])
+        ->reject(fn ($route): bool => Str::is('central.alias.*.owner.shops.logout', $route->getName())
+            && $route->methods() === ['GET', 'HEAD']
+            && in_array('signed:relative', $route->gatherMiddleware(), true))
         ->reject(fn ($route): bool => in_array('auth:central', $route->gatherMiddleware(), true))
         ->map(fn ($route): string => $route->getName())->values()->all();
 

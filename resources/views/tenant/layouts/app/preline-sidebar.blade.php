@@ -12,6 +12,11 @@
     if ($access->allows('viewAny', \App\Models\Tenant\Products\ProductVariant::class)) $catalog[] = ['Stock', 'archive-box', route('tenant.admin.stock.index', absolute: false), request()->routeIs('tenant.admin.stock.*')];
     $shop = [];
     if ($actor && $actor->can('shop.profile.view')) $shop[] = ['Profil de la boutique', 'building-storefront', route('tenant.admin.shop.profile', absolute: false), request()->routeIs('tenant.admin.shop.profile')];
+    if ($actor && (\App\Services\Tenant\Authorization\TenantAccess::allows($actor, 'shop.storefront.view')
+        || \App\Services\Tenant\Authorization\TenantAccess::allows($actor, 'shop.storefront.content.update')
+        || \App\Services\Tenant\Authorization\TenantAccess::allows($actor, 'shop.storefront.media.update'))) {
+        $shop[] = ['Pages de contenu', 'document-text', route('tenant.admin.content-pages.index', absolute: false), request()->routeIs('tenant.admin.content-pages.*')];
+    }
     $appearance = [];
     if ($actor && $actor->can('shop.profile.view')) $appearance[] = ['Identité visuelle', 'paint-brush', route('tenant.admin.storefront.identity', absolute: false), request()->routeIs('tenant.admin.storefront.identity')];
     if ($actor && \App\Services\Tenant\Authorization\TenantAccess::allows($actor, 'shop.storefront.view')) {
@@ -27,7 +32,7 @@
 @endphp
 
 <aside id="tenant-sidebar" data-hs-layout-splitter-item='{"dynamicSize": 20, "minSize": 10}'
-    class="hs-overlay hidden aydra-tenant-nav [--auto-close:lg] lg:block" aria-label="Navigation de la boutique">
+    class="hs-overlay hidden aydra-tenant-nav aydra-tenant-sidebar [--auto-close:lg] lg:block" aria-label="Navigation de la boutique">
     <div class="aydra-tenant-nav-inner">
         <div class="aydra-tenant-brand">
             <a href="{{ route('tenant.dashboard', absolute: false) }}" aria-label="Aydra — tableau de bord">

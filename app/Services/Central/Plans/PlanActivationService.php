@@ -96,6 +96,7 @@ class PlanActivationService
             if ($previous !== null && $previous->id !== $target->id) {
                 $subscriptions = Subscription::where('plan_id', $previous->id)
                     ->whereIn('status', [StatusEnum::ACTIVE, StatusEnum::TRIAL])
+                    ->where('agreed_amount', '0.00')
                     ->whereNull('period_ends_at')->whereNull('effective_ends_at')->whereNull('ended_at')
                     ->whereHas('owner', fn ($query) => $query->whereNull('users.deleted_at'))
                     ->orderBy('user_id')->lockForUpdate()->get();
@@ -103,7 +104,6 @@ class PlanActivationService
                     $owner = User::whereKey($subscription->user_id)->lockForUpdate()->firstOrFail();
                     $this->subscriptions->ensure($owner, $actor);
                 }
-                $this->change($actor, $previous, false, $target->uuid);
             }
             activity()->causedBy($actor)->performedOn($target)->event('plan_default_selected')
                 ->withProperties(['previous_plan_uuid' => $previous?->uuid, 'plan_uuid' => $target->uuid])

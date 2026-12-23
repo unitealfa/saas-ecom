@@ -15,6 +15,7 @@ use App\Http\Controllers\Central\Owner\Tenants\FirstTenantController;
 use App\Http\Controllers\Central\Owner\Tenants\OwnerDomainController;
 use App\Http\Controllers\Central\Owner\Tenants\TenantAccessController;
 use App\Http\Controllers\Central\Owner\Tenants\TenantController as OwnerTenantController;
+use App\Http\Controllers\Central\Owner\Tenants\TenantOwnerLogoutController;
 use App\Http\Middleware\Central\Auth\EnsureActiveCentralAccount;
 use Illuminate\Support\Facades\Route;
 
@@ -22,6 +23,9 @@ Route::redirect('/', rtrim(config('app.url'), '/').'/login')->name('home');
 
 require __DIR__.'/central/diagnostics.php';
 require __DIR__.'/central/geography.php';
+
+Route::get('boutiques/deconnexion/{owner}', TenantOwnerLogoutController::class)
+    ->whereUuid('owner')->middleware('signed:relative')->name('owner.shops.logout');
 
 Route::get('inscription/statut', RegistrationStatusController::class)
     ->middleware(['auth:central', EnsureActiveCentralAccount::class.':optional', 'throttle:registration-status'])

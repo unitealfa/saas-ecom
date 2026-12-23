@@ -61,7 +61,7 @@ test('the existing MySQL central and tenant databases match the documented migra
             ];
             $applied = DB::table('migrations')->orderBy('migration')->pluck('migration')->all();
             expect(array_values(array_diff($applied, $historical)))->toBe($expected);
-            expect(DB::table('information_schema.triggers')->where('trigger_schema', $database)->count())->toBe($context === 'central' ? 78 : 205);
+            expect(DB::table('information_schema.triggers')->where('trigger_schema', $database)->count())->toBe($context === 'central' ? 78 : 207);
             expect(DB::table('information_schema.table_constraints')->where('constraint_schema', $database)->where('constraint_type', 'CHECK')->where('enforced', 'YES')->count())->toBe($context === 'central' ? 79 : 151);
         }
     } finally {

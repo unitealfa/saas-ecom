@@ -5,6 +5,7 @@ use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Notifications\Events\NotificationSending;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Symfony\Component\Mime\Email;
 
@@ -12,8 +13,19 @@ test('demo delivery is blocked only inside its local dev scope', function (): vo
     $environment = app('env');
     $mode = config('tenancy.isolation_mode');
     $mailer = config('mail.default');
+    $original = config()->all();
     app()->instance('env', 'local');
-    config(['tenancy.isolation_mode' => 'dev', 'mail.default' => 'smtp']);
+    config([
+        'tenancy.isolation_mode' => 'dev',
+        'mail.default' => 'smtp',
+        'app.url' => 'http://aydra-dev.localhost:8080',
+        'tenancy.saas_base_domain' => 'aydra-dev.localhost',
+        'tenancy.database.central_connection' => 'demo_identity_probe',
+        'database.connections.demo_identity_probe' => [
+            'driver' => 'mysql', 'host' => 'mysql', 'database' => 'aydra',
+            'username' => 'aydra_dev_provisioning', 'password' => '',
+        ],
+    ]);
     $event = new NotificationSending(new stdClass, new class extends Notification {}, 'mail');
 
     try {
@@ -27,11 +39,18 @@ test('demo delivery is blocked only inside its local dev scope', function (): vo
             ->and(Event::until($event))->not->toBeFalse();
     } finally {
         app()->instance('env', $environment);
-        config(['tenancy.isolation_mode' => $mode, 'mail.default' => $mailer]);
+        DB::purge('demo_identity_probe');
+        config([
+            'tenancy.isolation_mode' => $mode, 'mail.default' => $mailer,
+            'app.url' => $original['app']['url'],
+            'tenancy.saas_base_domain' => $original['tenancy']['saas_base_domain'],
+            'tenancy.database.central_connection' => $original['tenancy']['database']['central_connection'],
+            'database.connections.demo_identity_probe' => null,
+        ]);
     }
 });
 
-test('demo isolation refuses non dev contexts', function (): void {
+test('demo isolation refuses unverified stable contexts', function (): void {
     $mode = config('tenancy.isolation_mode');
     config(['tenancy.isolation_mode' => 'stable']);
     try {
@@ -45,8 +64,19 @@ test('demo mail isolation restores the normal transport after a failure', functi
     $environment = app('env');
     $mode = config('tenancy.isolation_mode');
     $mailer = config('mail.default');
+    $original = config()->all();
     app()->instance('env', 'local');
-    config(['tenancy.isolation_mode' => 'dev', 'mail.default' => 'smtp']);
+    config([
+        'tenancy.isolation_mode' => 'dev',
+        'mail.default' => 'smtp',
+        'app.url' => 'http://aydra-dev.localhost:8080',
+        'tenancy.saas_base_domain' => 'aydra-dev.localhost',
+        'tenancy.database.central_connection' => 'demo_identity_probe',
+        'database.connections.demo_identity_probe' => [
+            'driver' => 'mysql', 'host' => 'mysql', 'database' => 'aydra',
+            'username' => 'aydra_dev_provisioning', 'password' => '',
+        ],
+    ]);
     $event = new MessageSending(new Email);
 
     try {
@@ -59,6 +89,13 @@ test('demo mail isolation restores the normal transport after a failure', functi
             ->and(Event::until($event))->not->toBeFalse();
     } finally {
         app()->instance('env', $environment);
-        config(['tenancy.isolation_mode' => $mode, 'mail.default' => $mailer]);
+        DB::purge('demo_identity_probe');
+        config([
+            'tenancy.isolation_mode' => $mode, 'mail.default' => $mailer,
+            'app.url' => $original['app']['url'],
+            'tenancy.saas_base_domain' => $original['tenancy']['saas_base_domain'],
+            'tenancy.database.central_connection' => $original['tenancy']['database']['central_connection'],
+            'database.connections.demo_identity_probe' => null,
+        ]);
     }
 });

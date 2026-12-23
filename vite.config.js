@@ -1,6 +1,5 @@
 import tailwindcss from '@tailwindcss/vite';
 import laravel from 'laravel-vite-plugin';
-import { bunny } from 'laravel-vite-plugin/fonts';
 import { defineConfig, lazyPlugins } from 'vite-plus';
 
 const dockerDev = process.env.AYDRA_VITE_DEV === '1';
@@ -16,11 +15,6 @@ export default defineConfig({
             ],
             refresh: true,
             ...(dockerDev ? { hotFile: '/app/vite-state/hot' } : {}),
-            fonts: [
-                bunny('Instrument Sans', {
-                    weights: [400, 500, 600],
-                }),
-            ],
         }),
         tailwindcss(),
     ]),

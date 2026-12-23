@@ -27,6 +27,7 @@ test('complete free plan replaces the commercial offer without changing historic
     $current = app(FreePlanCatalog::class)->current();
     $activeFeatures = Feature::query()->where('is_active', true)->pluck('id')->sort()->values()->all();
     $grants = $current->features()->get();
+    $shopFeatureId = Feature::where('code', Feature::SHOPS_CODE)->sole()->id;
     expect($current->id)->not->toBe($old->id)
         ->and($current->name)->toBe('Gratuit complet')
         ->and($current->monthly_price)->toBe('0.00')
@@ -36,7 +37,7 @@ test('complete free plan replaces the commercial offer without changing historic
         ->and($old->fresh()->is_active)->toBeFalse()
         ->and($old->fresh()->is_default)->toBeNull()
         ->and($grants->pluck('feature_id')->sort()->values()->all())->toBe($activeFeatures)
-        ->and($grants->every(fn (PlanFeature $grant): bool => $grant->is_active && $grant->limit === null))->toBeTrue()
+        ->and($grants->every(fn (PlanFeature $grant): bool => $grant->is_active && $grant->limit === ($grant->feature_id === $shopFeatureId ? 2 : null)))->toBeTrue()
         ->and($freeSubscription->fresh()->getRawOriginal())->toBe($freeBefore)
         ->and($paidSubscription->fresh()->getRawOriginal())->toBe($paidBefore);
 

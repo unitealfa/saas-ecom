@@ -18,6 +18,7 @@ use App\Models\Central\Subscriptions\SubscriptionInstallment;
 use App\Models\Central\Tenants\Tenant;
 use App\Models\Central\Users\User;
 use App\Services\Central\Plans\FreePlanCatalog;
+use App\Services\Central\Plans\LocalDemoLandingPlan;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -92,7 +93,8 @@ class DefaultSubscription
                     $paidNext = $current->isFree() && $this->settledDocuments()->where('user_id', $owner->id)
                         ->whereHas('subscription', fn (Builder $query) => $query->where('status', StatusEnum::SCHEDULED)
                             ->where('period_starts_at', '<=', now())->where('period_ends_at', '>', now()))->exists();
-                    if (! $current->isFree() || (! $paidNext && $current->plan_id === $this->catalog->current()->id)) {
+                    if (! $current->isFree() || (! $paidNext && ($current->plan_id === $this->catalog->current()->id
+                        || LocalDemoLandingPlan::isDedicatedSubscription($owner, $current)))) {
                         return $current;
                     }
                 }

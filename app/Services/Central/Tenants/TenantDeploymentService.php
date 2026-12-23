@@ -91,9 +91,12 @@ class TenantDeploymentService
         );
     }
 
-    public function migrate(User $actor, Tenant $tenant, string $target, string $expected): TenantSchemaDeployment
+    public function migrate(User $actor, Tenant $tenant, string $target, string $expected, bool $singleAttempt = false): TenantSchemaDeployment
     {
-        return $this->mutations->transaction(function () use ($actor, $tenant, $target, $expected): TenantSchemaDeployment {
+        if ($singleAttempt && ! LocalDemoRuntime::verified(provisioning: true)) {
+            throw new \LogicException('Single-attempt local deployment requires verified local provisioning.');
+        }
+        return $this->mutations->transaction(function () use ($actor, $tenant, $target, $expected, $singleAttempt): TenantSchemaDeployment {
             $tenant = $this->lockTenant($tenant);
             Gate::forUser($actor)->authorize('migrate', [TenantSchemaDeployment::class, $tenant]);
 
@@ -110,7 +113,7 @@ class TenantDeploymentService
                 $tenant->save();
             }
 
-            $this->dispatch($deployment);
+            $this->dispatch($deployment, $singleAttempt);
             $this->audit($actor, $deployment, self::EVENT_MIGRATION);
 
             return $deployment;
@@ -247,12 +250,18 @@ class TenantDeploymentService
         ]);
     }
 
-    private function dispatch(TenantSchemaDeployment $deployment): void
+    private function dispatch(TenantSchemaDeployment $deployment, bool $singleAttempt = false): void
     {
         $job = $deployment->operation === OperationEnum::PROVISIONING
             ? new ProvisionTenantDatabase($deployment->id)
             : new MigrateTenantJob($deployment->id);
 
+        if ($singleAttempt) {
+            $job->tries = 1;
+            dispatch($job->afterCommit());
+
+            return;
+        }
         dispatch($job->beforeCommit());
     }
 

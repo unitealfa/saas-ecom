@@ -17,6 +17,6 @@ final class StoreProductOptionRequest extends FormRequest
     /** @return array<string, mixed> */
     public function rules(): array
     {
-        return ProductOptions::rules();
+        return $this->isMethod('PUT') ? ProductOptions::updateRules() : ProductOptions::rules();
     }
 }

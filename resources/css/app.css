@@ -2,6 +2,15 @@
 @import '../../node_modules/preline/variants.css';
 @import '../../vendor/livewire/flux/dist/flux.css';
 
+/* Instrument Sans is installed locally; no build-time or browser CDN request. */
+@font-face {
+    font-family: 'Instrument Sans';
+    src: url('/fonts/aydra/InstrumentSans.ttf') format('truetype');
+    font-weight: 400 600;
+    font-style: normal;
+    font-display: swap;
+}
+
 @source '../views';
 @source '../../node_modules/preline/dist/*.js';
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';

@@ -130,9 +130,14 @@ test('default plan selection migrates unlimited subscriptions and preserves paid
         ->assertRedirect()->assertSessionHasNoErrors();
     $defaults = app(DefaultSubscription::class);
     expect($plan->refresh()->is_default)->toBeTrue()->and($plan->monthly_price)->toBe('3000.00')
-        ->and($plan->is_active)->toBeTrue()->and($previous->refresh()->is_active)->toBeFalse()
+        ->and($plan->is_active)->toBeTrue()->and($previous->refresh()->is_active)->toBeTrue()
         ->and($unlimited->refresh()->status)->toBe(StatusEnum::CANCELLED)
         ->and(Subscription::where('user_id', $freeOwner->id)->where('status', StatusEnum::ACTIVE)->sole()->plan_id)->toBe($plan->id)
+        ->and($defaults->ensure($owner)->id)->toBe($paid->id);
+    // Relancer le seed initial ne doit pas remplacer un défaut payant choisi explicitement.
+    $this->seed(FreePlanSeeder::class);
+    expect($plan->refresh()->is_default)->toBeTrue()
+        ->and($plan->monthly_price)->toBe('3000.00')
         ->and($defaults->ensure($owner)->id)->toBe($paid->id);
     $this->travel(2)->days();
     $fallback = $defaults->ensure($owner);

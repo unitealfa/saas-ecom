@@ -5,7 +5,7 @@ function ConvertTo-AydraArgument([string]$Value) {
     '"' + (($Value -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"'
 }
 function Invoke-AydraDocker {
-    param([Parameter(Mandatory=$true)][string[]]$Arguments,[int]$Timeout=120,[string]$InputText,[switch]$Interactive,[switch]$MaintenanceDiagnostic)
+    param([Parameter(Mandatory=$true)][string[]]$Arguments,[int]$Timeout=120,[string]$InputText,[switch]$Interactive,[switch]$MaintenanceDiagnostic,[switch]$ClassifyBuildNetwork)
     $start = New-Object Diagnostics.ProcessStartInfo
     $start.FileName = (Get-Command docker.exe -CommandType Application -ErrorAction Stop).Source
     $start.Arguments = (@('--context','desktop-linux') + $Arguments | ForEach-Object { ConvertTo-AydraArgument $_ }) -join ' '
@@ -38,6 +38,12 @@ function Invoke-AydraDocker {
                     $detail = $Matches[1]
                     if ($Matches[2]) { $detail += ' / '+$Matches[2] }
                     throw ('A6 maintenance failed (exit {0}): {1}' -f $process.ExitCode,$detail)
+                }
+            }
+            if ($ClassifyBuildNetwork -and -not $Interactive) {
+                $buildOutput = $out.Result + "`n" + $err.Result
+                if ($buildOutput -match '(?i)(EAI_AGAIN|ECONNRESET|ETIMEDOUT|temporary failure in name resolution|TLS handshake timeout|connection reset by peer|i/o timeout)' -and $buildOutput -notmatch '(?i)(syntax error|compilation failed|ERESOLVE|lock file.*not up to date|authentication required|unauthorized)') {
+                    throw 'AYDRA_BUILD_TRANSIENT_NETWORK'
                 }
             }
             throw ('Docker command failed (exit {0}). Details withheld to protect credentials.' -f $process.ExitCode)
@@ -73,9 +79,21 @@ function Get-AydraComposeArgs($Profile) {
     return $argsList
 }
 function Invoke-AydraCompose {
-    param($Profile,[string[]]$Arguments,[int]$Timeout=120,[string]$InputText,[switch]$Interactive)
+    param($Profile,[string[]]$Arguments,[int]$Timeout=120,[string]$InputText,[switch]$Interactive,[switch]$BuildNetworkRetry)
     $call = @{ Arguments = @((Get-AydraComposeArgs $Profile) + $Arguments); Timeout=$Timeout; Interactive=$Interactive }
     if ($PSBoundParameters.ContainsKey('InputText')) { $call.InputText = $InputText }
+    if ($BuildNetworkRetry) {
+        if ($Profile.Mode -cne 'dev' -or $Arguments[0] -cne 'build' -or $Interactive -or $PSBoundParameters.ContainsKey('InputText')) { throw 'Build retry restricted to noninteractive DEV builds.' }
+        $delays = @(5,15,30)
+        for ($attempt=0; $attempt -le $delays.Count; $attempt++) {
+            try { $null = Invoke-AydraDocker @call -ClassifyBuildNetwork; return }
+            catch {
+                if ($_.Exception.Message -cne 'AYDRA_BUILD_TRANSIENT_NETWORK' -or $attempt -ge $delays.Count) { throw }
+                Write-Warning ('Temporary build network failure; retry in {0}s.' -f $delays[$attempt])
+                Start-Sleep -Seconds $delays[$attempt]
+            }
+        }
+    }
     Invoke-AydraDocker @call
 }
 function Get-AydraInventory {

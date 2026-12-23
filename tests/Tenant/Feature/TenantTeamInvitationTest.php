@@ -42,6 +42,7 @@ test('changing a team member email requires authorization and confirmation by th
     foreach ([Feature::SHOPS_CODE, Feature::TEAM_CUSTOM_ROLES_CODE, Feature::TEAM_MEMBERS_CODE] as $code) {
         PlanFeature::factory()->create(['plan_id' => $offer->id, 'feature_id' => Feature::where('code', $code)->sole()->id, 'limit' => 2]);
     }
+    Plan::where('is_default', true)->update(['is_default' => null]);
     $offer->forceFill(['is_default' => true])->save();
     $owner = User::factory()->create(['legal_verified_by_id' => User::factory()->create()->id,
         'legal_verification_status' => VerificationStatusEnum::VERIFIED, 'legal_verified_at' => now(), 'legal_profile_version' => 1]);
@@ -80,6 +81,7 @@ test('a new invitee completes the account form and enters the shop with the invi
     foreach ([Feature::SHOPS_CODE, Feature::TEAM_CUSTOM_ROLES_CODE, Feature::TEAM_MEMBERS_CODE] as $code) {
         PlanFeature::factory()->create(['plan_id' => $offer->id, 'feature_id' => Feature::where('code', $code)->sole()->id, 'limit' => 2]);
     }
+    Plan::where('is_default', true)->update(['is_default' => null]);
     $offer->forceFill(['is_default' => true])->save();
     $owner = User::factory()->create(['legal_verified_by_id' => User::factory()->create()->id,
         'legal_verification_status' => VerificationStatusEnum::VERIFIED, 'legal_verified_at' => now(), 'legal_profile_version' => 1]);
