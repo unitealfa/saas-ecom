@@ -64,12 +64,30 @@ function Invoke-AydraStartupMaintenance($Profile,[string]$Root,[string]$Repo,[sw
 
 # Optional demo failures are tolerated only before the mutating demo phase.
 # Keep all startup/source/incident checks outside this exception boundary.
-function Invoke-AydraOptionalDemoReadOnly($Profile,[string]$Root,[string]$Repo,[string]$Expected,[scriptblock]$Action,[switch]$Manual) {
+function Invoke-AydraOptionalDemoReadOnly($Profile,[string]$Root,[string]$Repo,[string]$Expected,[scriptblock]$Action,[switch]$Manual,[ValidateSet('source','probe')][string]$Stage) {
     try {
-        $output = & $Action
+        $output = $null
+        for ($attempt=1; $attempt -le 2; $attempt++) {
+            try { $output = & $Action; break }
+            catch {
+                if ($attempt -ne 1 -or $_.Exception.Message -cne 'Docker command timed out.') { throw }
+                Assert-AydraNoDevWatcher $Root
+                Assert-AydraNoInterruptedSync $Root
+                Assert-AydraNoMaintenanceIncident $Root
+                if ((Get-AydraStartupInputs $Repo $Root) -cne $Expected) { throw 'DEV sources changed during demo retry.' }
+                Assert-AydraDevDataReview $Root
+                Start-Sleep -Seconds 5
+                Write-Host "[RETRY] DEV_DEMO_READ_ONLY stage=$Stage" -ForegroundColor Yellow
+            }
+        }
         return [pscustomobject]@{available=$true;output=$output}
     } catch {
         if ($Manual) { throw }
+        $reason = 'probe_failed'
+        if ($_.Exception.Message -ceq 'Docker command timed out.') { $reason = 'timeout' }
+        elseif ($_.Exception.Message -ceq 'DEV demo seeder does not match reviewed source.') { $reason = 'source_mismatch' }
+        elseif ($_.Exception.Message -match '^Docker command failed \(exit ([0-9]+)\)\.') { $reason = 'docker_exit_' + $Matches[1] }
+        Write-Warning "DEV_DEMO_DIAGNOSTIC stage=$Stage reason=$reason"
         Assert-AydraNoDevWatcher $Root
         Assert-AydraNoInterruptedSync $Root
         Assert-AydraNoMaintenanceIncident $Root
@@ -106,7 +124,7 @@ function Invoke-AydraStorefrontDemo($Profile,[string]$Root,[string]$Repo,$Profil
         $proof = (Invoke-AydraCompose -Profile $Profile -Arguments @('exec','-T','provisioning','sha256sum','/app/database/seeders/Central/LocalStorefrontDemoSeeder.php')).Trim()
         if ($proof -cnotmatch ('^'+$seederHash+'\s+/app/database/seeders/Central/LocalStorefrontDemoSeeder\.php$')) { throw 'DEV demo seeder does not match reviewed source.' }
     }
-    $sourceResult = Invoke-AydraOptionalDemoReadOnly -Profile $Profile -Root $Root -Repo $Repo -Expected $initial -Manual:$Manual -Action {
+    $sourceResult = Invoke-AydraOptionalDemoReadOnly -Profile $Profile -Root $Root -Repo $Repo -Expected $initial -Manual:$Manual -Stage source -Action {
         Assert-DemoContainerSource
     }
     if (-not $sourceResult.available) { return }
@@ -123,7 +141,7 @@ function Invoke-AydraStorefrontDemo($Profile,[string]$Root,[string]$Repo,$Profil
     }
     $command = @('provisioning','/usr/local/bin/aydra-with-secrets','php','artisan','db:seed','--class=Database\Seeders\Central\LocalStorefrontDemoSeeder','--no-interaction')
     $demoEnv = @('-e','MAIL_MAILER=array','-e','AYDRA_GMAIL_SMTP=0','-e','MAIL_URL=')
-    $probeResult = Invoke-AydraOptionalDemoReadOnly -Profile $Profile -Root $Root -Repo $Repo -Expected $initial -Manual:$Manual -Action {
+    $probeResult = Invoke-AydraOptionalDemoReadOnly -Profile $Profile -Root $Root -Repo $Repo -Expected $initial -Manual:$Manual -Stage probe -Action {
         Invoke-AydraCompose -Profile $Profile -Arguments (@('exec','-T') + $demoEnv + @('-e','AYDRA_DEMO_MODE=probe') + $command) -InputText $credentials -Timeout 120
     }
     if (-not $probeResult.available) { return }
