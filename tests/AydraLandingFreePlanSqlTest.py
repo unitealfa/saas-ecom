@@ -1,10 +1,45 @@
 """Exercise the exact readiness SELECT on a disposable SQLite fixture (not MySQL integration)."""
+import ast
+import hashlib
 import re
 import sqlite3
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+class FreePlanSourceConsistencyTest(unittest.TestCase):
+    """Check all active qualifications against the same reviewed source bytes."""
+
+    def test_current_source_qualification_agrees_in_all_four_layers(self):
+        folder = ROOT / 'deployment/docker'
+        rel = 'database/seeders/Central/FreePlanSeeder.php'
+        def literal_map(file, name):
+            parsed = ast.parse(file.read_text(encoding='utf-8-sig'))
+            maps = [node.value for node in ast.walk(parsed) if isinstance(node, ast.Assign)
+                    and any(isinstance(target, ast.Name) and target.id == name
+                            for target in node.targets)]
+            self.assertEqual(len(maps), 1)
+            return ast.literal_eval(maps[0])
+
+        sources = literal_map(folder / 'AydraSeederPlan.py', 'FREE_PLAN_SOURCES')
+        startup = literal_map(folder / 'AydraStartup.py', 'v5')
+        self.assertEqual(startup[rel], sources[rel])
+        for filename, pattern, operator in (
+            ('AydraMaintenance.ps1', r"\$freeSources = \[ordered\]@\{(.*?)\n    \}", '='),
+            ('AydraMaintenance.php', r"function FreePlanUpgrade\(.*?\$sources = \[(.*?)\n    \];", '=>'),
+        ):
+            with self.subTest(filename=filename):
+                content = (folder / filename).read_text(encoding='utf-8-sig')
+                blocks = re.findall(pattern, content, re.S)
+                self.assertEqual(len(blocks), 1)
+                pairs = re.findall(r"'([^']+)'\s*" + re.escape(operator) + r"\s*'([0-9a-f]{64})'", blocks[0])
+                self.assertEqual(len(pairs), len(dict(pairs)))
+                self.assertEqual(dict(pairs), sources)
+        for path, digest in sources.items():
+            with self.subTest(path=path):
+                self.assertEqual(hashlib.sha256((ROOT / path).read_bytes()).hexdigest(), digest)
+
 
 class FreePlanSqlTest(unittest.TestCase):
     def setUp(self):

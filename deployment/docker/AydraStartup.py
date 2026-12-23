@@ -91,10 +91,10 @@ def qualify_local_demo(repo, row):
 
 def inputs(repo):
     report = audit(repo)
-    # V5 local qualification: exact code revisions, not a rewrite of the historical audit.
+    # Reviewed V11.1 free-plan and V5 landing-quota sources; the historical audit is unchanged.
     # A7/FreePlan qualification independently checks the corresponding sources and dependencies.
     v5 = {
-        'database/seeders/Central/FreePlanSeeder.php': '28a35b4371fe87a526c80c20079d3ad04358d129bf0d4091dd9dfb9ecdaac3e4',
+        'database/seeders/Central/FreePlanSeeder.php': '57b8ae93ca6c2090cc67ff18b4bafb917608fdaba41c5611b5875fc0c9ca5009',
         'database/seeders/Central/LandingPageQuotaFeatureSeeder.php': '94e9c7930eabec58e8611f88dc6ca97dfa26ae706200ca72ab5bce53fdf1e91c',
     }
     bad = [r for r in report['seeders']
@@ -247,6 +247,36 @@ class Tests(unittest.TestCase):
                     path.write_text('guard removed', encoding='utf-8')
                     row['sha256'] = hashlib.sha256(path.read_bytes()).hexdigest()
                     self.assertRaisesRegex(ValueError, 'identity or lifecycle guard changed', inputs, repo)
+
+    def test_reviewed_v11_1_free_plan_and_local_demo_are_independently_qualified(self):
+        import tempfile
+        from AydraSeederAudit import POLICY
+        from AydraSeederPlan import FREE_PLAN_SOURCES
+        free_path = 'database/seeders/Central/FreePlanSeeder.php'
+        reviewed = '57b8ae93ca6c2090cc67ff18b4bafb917608fdaba41c5611b5875fc0c9ca5009'
+        self.assertEqual(FREE_PLAN_SOURCES[free_path], reviewed)
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d)
+            path = repo / LOCAL_DEMO
+            path.parent.mkdir(parents=True)
+            path.write_text(LOCAL_DEMO_GUARD_STABLE + '\n' + '\n'.join(LOCAL_DEMO_ID_MARKERS), encoding='utf-8')
+            free = {'path': free_path, 'source_status': 'modified_unreviewed',
+                    'category': 'manual_review', 'sha256': reviewed}
+            demo = {'path': LOCAL_DEMO, 'source_status': 'modified_unreviewed',
+                    'category': 'manual_review', 'sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
+            self.audit.return_value = {'seeders': [free, demo]}
+            with patch.dict(POLICY, {'Central/LocalStorefrontDemoSeeder.php': ('local_lifecycle_only', 'test only')}), \
+                    patch(__name__ + '.lint_demo_source') as lint:
+                self.assertRegex(inputs(repo), r'^[0-9a-f]{64}$')
+                lint.assert_called_once_with(path)
+                free['sha256'] = '0' * 64
+                self.assertRaisesRegex(ValueError, 'Seeder review required', inputs, repo)
+                free['sha256'] = reviewed
+                free['source_status'] = 'new_unreviewed'
+                self.assertRaisesRegex(ValueError, 'Seeder review required', inputs, repo)
+                free['source_status'] = 'modified_unreviewed'
+                self.free.side_effect = ValueError('FreePlanUpgrade source changed')
+                self.assertRaisesRegex(ValueError, 'FreePlanUpgrade source changed', inputs, repo)
 
     def test_auto_demo_rejects_unknown_policy_and_crossed_guard(self):
         import tempfile

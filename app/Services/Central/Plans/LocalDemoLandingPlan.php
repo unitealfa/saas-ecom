@@ -36,7 +36,17 @@ final class LocalDemoLandingPlan
 
     private const string ASSIGNMENT_RECEIPT = 'local_demo_landing_plan_assigned';
 
-    private const array LIMITS = [Feature::LANDING_PAGES_CODE => 3, Feature::LANDING_PAGE_URLS_CODE => 2];
+    // Quotas réservés à l’offre privée de démonstration.
+    private const array LIMITS = [
+        Feature::SHOPS_CODE => 2,
+        Feature::PRODUCTS_CODE => 30,
+        Feature::TEAM_CUSTOM_ROLES_CODE => 3,
+        Feature::TEAM_MEMBERS_CODE => 2,
+        Feature::CART_LIFETIME_CODE => 30,
+        Feature::DOMAINS_CODE => 2,
+        Feature::LANDING_PAGES_CODE => 3,
+        Feature::LANDING_PAGE_URLS_CODE => 2,
+    ];
 
     /**
      * Read-only identity proof. Older seeders could adopt an existing account,
@@ -119,7 +129,7 @@ final class LocalDemoLandingPlan
             ]);
             $landing = Feature::whereIn('code', array_keys(self::LIMITS))->where('is_active', true)->get()->keyBy('id');
             if ($landing->count() !== count(self::LIMITS)) {
-                throw new LogicException('Référentiel Landing Pages incomplet.');
+                throw new LogicException('Référentiel des quotas de démonstration incomplet.');
             }
             $source = $base->features()->orderBy('id')->lockForUpdate()->get();
             foreach ($source as $grant) {

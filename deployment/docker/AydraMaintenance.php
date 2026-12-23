@@ -38,7 +38,7 @@ function rows($db, string $name): array
 function FreePlanUpgrade($db, string $conn, array $schemas, bool $repeat): array
 {
     $sources = [
-        'database/seeders/Central/FreePlanSeeder.php' => '28a35b4371fe87a526c80c20079d3ad04358d129bf0d4091dd9dfb9ecdaac3e4',
+        'database/seeders/Central/FreePlanSeeder.php' => '57b8ae93ca6c2090cc67ff18b4bafb917608fdaba41c5611b5875fc0c9ca5009',
         'app/Services/Central/Plans/FreePlanCatalog.php' => '62f0fef6b81f8f28810dd386bfa30efd29df16c18b9651aae6eb7263aa8e8ec9',
         'app/Models/Central/Features/Feature.php' => 'de3002638c5588a06dd0107cf2f83d1cdbcedacbf75958b79497fe33e9d77418',
         'app/Models/Central/Plans/Plan.php' => 'c69a15de2f444ec4be7e9891f86cefed6e549da60b59b430a5ffd9c6731565f5',

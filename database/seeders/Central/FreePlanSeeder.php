@@ -22,6 +22,11 @@ class FreePlanSeeder extends Seeder
         }
 
         DB::transaction(function (): void {
+            // Un choix explicite de l’administrateur reste prioritaire sur le seed initial.
+            $default = Plan::where('is_default', true)->lockForUpdate()->first();
+            if ($default !== null && $default->code !== 'free') {
+                return;
+            }
             // Fonctionnalité : nombre de boutiques par propriétaire.
             $feature = Feature::withTrashed()->firstOrCreate(
                 ['code' => Feature::SHOPS_CODE],

@@ -23,7 +23,14 @@ services:
       - path: ${AYDRA_DEV_ENV_FILE:?Renseigner la configuration developpement}
         format: raw
     environment: *dev-environment
+  mysql:
+    healthcheck:
+      start_period: 120s
   horizon:
+    healthcheck:
+      interval: 10s
+      timeout: 10s
+      retries: 6
     env_file: !override
       - path: ${AYDRA_DEV_ENV_FILE:?Renseigner la configuration developpement}
         format: raw

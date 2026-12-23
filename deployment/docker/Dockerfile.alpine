@@ -50,6 +50,7 @@ RUN printf 'opcache.enable=1\nopcache.enable_cli=0\nopcache.validate_timestamps=
     && printf '[www]\nclear_env = no\n' > /usr/local/etc/php-fpm.d/zzz-aydra.conf
 
 FROM runtime AS worker
+STOPSIGNAL SIGTERM
 CMD ["php", "-v"]
 
 FROM runtime AS web
@@ -68,6 +69,7 @@ RUN mkdir -p /app/vite-state && touch /app/vite-state/.keep && chown -R 82:82 /a
 FROM dev-runtime AS dev-web
 CMD ["php-fpm"]
 FROM dev-runtime AS dev-worker
+STOPSIGNAL SIGTERM
 CMD ["php", "-v"]
 FROM nginx AS dev-nginx
 # Nginx master remains root, public storage remains read-only.

@@ -193,8 +193,8 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
     }
     # Ask before requesting the current launcher to drain its watcher and stop DEV.
     # Never signal other operations or hold operation.lock during the cooperative stop.
-    if ($Command -ceq 'dev' -or ($Command -ceq 'maintain' -and $Mode -ceq 'dev')) {
-        $takeover = Request-AydraDevTakeover $root
+    if ($Command -ceq 'dev' -or ($Command -ceq 'maintain' -and $Mode -ceq 'dev') -or ($Command -ceq 'stop' -and $Mode -in @('dev','all'))) {
+        $takeover = Request-AydraDevTakeover $root -ExplicitStop:($Command -ceq 'stop')
         if ($takeover -ceq 'cancelled') { return }
         $takeoverApproved = $takeover -ceq 'approved'
     }
@@ -1367,8 +1367,28 @@ public static class AydraProcessConsoleRelay
         return
     }
 } catch {
+    $originalFailure = $_.Exception.Message
+    # V13: collect only allowlisted state fields; never raw logs or environment.
+    try {
+        if ($root -and (Test-Path -LiteralPath $root)) {
+            $journal = Join-Path $root 'incident-v13.jsonl'
+            if ((Test-Path -LiteralPath $journal) -and (Get-Item -LiteralPath $journal).Length -gt 1048576) {
+                Move-Item -LiteralPath $journal -Destination ($journal+'.previous') -Force
+            }
+            foreach ($service in @('mysql','redis','horizon','provisioning','scheduler','php-fpm','nginx','vite')) {
+                try {
+                    $id = (Invoke-AydraDocker @('ps','-aq','--filter','label=com.docker.compose.project=aydra-dev','--filter',"label=com.docker.compose.service=$service") -Timeout 5).Trim()
+                    if ($id -notmatch '^[0-9a-f]{12,64}$') { continue }
+                    $state = (Invoke-AydraDocker @('inspect',$id,'--format','{{.State.Status}}|{{.State.ExitCode}}|{{.State.OOMKilled}}|{{.RestartCount}}|{{.Config.StopSignal}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}') -Timeout 5).Trim()
+                    if ($state -match '^(created|running|paused|restarting|removing|exited|dead)\|[0-9]+\|(true|false)\|[0-9]+\|(?:SIG[A-Z0-9]+|[0-9]*|<no value>)\|(healthy|unhealthy|starting|none)$') {
+                        @{time=[DateTime]::UtcNow.ToString('o');service=$service;state=$state} | ConvertTo-Json -Compress | Add-Content -LiteralPath $journal -Encoding UTF8
+                    }
+                } catch { }
+            }
+        }
+    } catch { }
     # Never dump exceptions containing a Compose model, secret or SQL payload.
-    Write-Host ('AYDRA operation stopped: '+$_.Exception.Message) -ForegroundColor Red
+    Write-Host ('AYDRA operation stopped: '+$originalFailure) -ForegroundColor Red
     exit 1
 } finally {
     try {

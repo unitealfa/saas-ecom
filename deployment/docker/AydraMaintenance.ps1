@@ -6,7 +6,7 @@ function Get-AydraLandingFreePlanSql($Free) {
     if ($null -eq $Free.landing_grants -or ($Free.features -isnot [int] -and $Free.features -isnot [long]) -or $Free.features -lt 1) { throw 'Invalid landing grant evidence.' }
     $fields = @($Free.landing_grants.PSObject.Properties.Name | Sort-Object)
     # V4 recovery uses only two grants; V5 evidence must additionally attest pages per product.
-    if ($Free.sources -and $Free.sources.PSObject.Properties['database/seeders/Central/FreePlanSeeder.php'] -and $Free.sources.PSObject.Properties['database/seeders/Central/FreePlanSeeder.php'].Value -cin @('28a35b4371fe87a526c80c20079d3ad04358d129bf0d4091dd9dfb9ecdaac3e4','bdc1263cf76075d493087a95dfa72f8536e3e97a6002d311f9fcee6ba90f19e0')) {
+    if ($Free.sources -and $Free.sources.PSObject.Properties['database/seeders/Central/FreePlanSeeder.php'] -and $Free.sources.PSObject.Properties['database/seeders/Central/FreePlanSeeder.php'].Value -cin @('28a35b4371fe87a526c80c20079d3ad04358d129bf0d4091dd9dfb9ecdaac3e4','bdc1263cf76075d493087a95dfa72f8536e3e97a6002d311f9fcee6ba90f19e0','57b8ae93ca6c2090cc67ff18b4bafb917608fdaba41c5611b5875fc0c9ca5009')) {
         $codes += 'landing_pages_per_product'
     }
     if (($fields -join '|') -cne (($codes | Sort-Object) -join '|')) { throw 'Invalid landing grant keys.' }
@@ -38,7 +38,7 @@ ROLLBACK;
     if ($codes -contains 'landing_pages_per_product') {
         $sql = $sql.Replace("('landing_pages','landing_page_urls_per_page')", "('landing_pages','landing_page_urls_per_page','landing_pages_per_product')")
     }
-    if ($Free.sources -and $Free.sources.PSObject.Properties['database/seeders/Central/FreePlanSeeder.php'].Value -ceq 'bdc1263cf76075d493087a95dfa72f8536e3e97a6002d311f9fcee6ba90f19e0') {
+    if ($Free.sources -and $Free.sources.PSObject.Properties['database/seeders/Central/FreePlanSeeder.php'].Value -cin @('bdc1263cf76075d493087a95dfa72f8536e3e97a6002d311f9fcee6ba90f19e0','57b8ae93ca6c2090cc67ff18b4bafb917608fdaba41c5611b5875fc0c9ca5009')) {
         $sql = $sql.Replace('pf.`limit` IS NULL))', "((f.code='shops' AND pf.``limit``=2) OR (f.code<>'shops' AND pf.``limit`` IS NULL))))")
         $sql = $sql.Replace('pf.`limit` IS NOT NULL))))', "((f.code='shops' AND (pf.``limit`` IS NULL OR pf.``limit``<>2)) OR (f.code<>'shops' AND pf.``limit`` IS NOT NULL))))))")
     }
@@ -111,7 +111,7 @@ START TRANSACTION READ ONLY;
 SELECT COUNT(*) FROM aydra.plans p WHERE p.is_default=1 AND p.is_active=1 AND p.deleted_at IS NULL AND p.code='free' AND p.name='Gratuit complet' AND p.monthly_price=0 AND p.annual_price=0 AND (SELECT COUNT(*) FROM aydra.features f WHERE f.is_active=1 AND f.deleted_at IS NULL)=$expectedFeatures AND NOT EXISTS (SELECT 1 FROM aydra.features f WHERE f.is_active=1 AND f.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM aydra.plan_features pf WHERE pf.plan_id=p.id AND pf.feature_id=f.id AND pf.is_active=1 AND pf.``limit`` IS NULL)) AND NOT EXISTS (SELECT 1 FROM aydra.plan_features pf LEFT JOIN aydra.features f ON f.id=pf.feature_id WHERE pf.plan_id=p.id AND (pf.is_active<>1 OR pf.``limit`` IS NOT NULL OR f.id IS NULL OR f.is_active<>1 OR f.deleted_at IS NOT NULL));
 ROLLBACK;
 "@
-        if ($done.result.free_plan_upgrade.sources -and $done.result.free_plan_upgrade.sources.PSObject.Properties['database/seeders/Central/FreePlanSeeder.php'].Value -cin @('e879f542c3622aa757342246fa7a5f16c6fe9788e71b48e1650adda8d7eec1ca','28a35b4371fe87a526c80c20079d3ad04358d129bf0d4091dd9dfb9ecdaac3e4','bdc1263cf76075d493087a95dfa72f8536e3e97a6002d311f9fcee6ba90f19e0')) {
+        if ($done.result.free_plan_upgrade.sources -and $done.result.free_plan_upgrade.sources.PSObject.Properties['database/seeders/Central/FreePlanSeeder.php'].Value -cin @('e879f542c3622aa757342246fa7a5f16c6fe9788e71b48e1650adda8d7eec1ca','28a35b4371fe87a526c80c20079d3ad04358d129bf0d4091dd9dfb9ecdaac3e4','bdc1263cf76075d493087a95dfa72f8536e3e97a6002d311f9fcee6ba90f19e0','57b8ae93ca6c2090cc67ff18b4bafb917608fdaba41c5611b5875fc0c9ca5009')) {
             $sql = Get-AydraLandingFreePlanSql $done.result.free_plan_upgrade
         }
         if ((Invoke-AydraRootSql $profile $sql).Trim() -cne '1') { throw 'Free plan postcondition changed.' }
@@ -236,7 +236,7 @@ function Invoke-AydraMaintenance($Profile,[string]$Root,[string]$Repo,[switch]$R
     $freeSelected = [bool]($FreePlanUpgrade -and -not $snapshot.free_plan_ready)
     if ($FreePlanUpgrade -and $pending.Count) { throw 'Resolve central migrations before free plan maintenance.' }
     $freeSources = [ordered]@{
-        'database/seeders/Central/FreePlanSeeder.php' = '28a35b4371fe87a526c80c20079d3ad04358d129bf0d4091dd9dfb9ecdaac3e4'
+        'database/seeders/Central/FreePlanSeeder.php' = '57b8ae93ca6c2090cc67ff18b4bafb917608fdaba41c5611b5875fc0c9ca5009'
         'app/Services/Central/Plans/FreePlanCatalog.php' = '62f0fef6b81f8f28810dd386bfa30efd29df16c18b9651aae6eb7263aa8e8ec9'
         'app/Models/Central/Features/Feature.php' = 'de3002638c5588a06dd0107cf2f83d1cdbcedacbf75958b79497fe33e9d77418'
         'app/Models/Central/Plans/Plan.php' = 'c69a15de2f444ec4be7e9891f86cefed6e549da60b59b430a5ffd9c6731565f5'

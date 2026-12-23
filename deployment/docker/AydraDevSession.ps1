@@ -24,7 +24,7 @@ function Confirm-AydraDevStop {
     do { $answer = (Read-Host 'Arreter cette session DEV ? (O/N) [N]').Trim().ToUpperInvariant() } while ($answer -notin @('O','N',''))
     return ($answer -ceq 'O')
 }
-function Request-AydraDevTakeover([string]$Root) {
+function Request-AydraDevTakeover([string]$Root,[switch]$ExplicitStop) {
     $event = Open-AydraDevStopEvent $Root
     if ($null -eq $event) {
         # An older watcher or an inaccessible lock cannot be safely signalled.
@@ -33,7 +33,7 @@ function Request-AydraDevTakeover([string]$Root) {
     }
     try {
         Assert-AydraNoMaintenanceIncident $Root
-        if (-not (Confirm-AydraDevStop)) { Write-Host 'Operation annulee. Session DEV conservee.'; return 'cancelled' }
+        if (-not $ExplicitStop -and -not (Confirm-AydraDevStop)) { Write-Host 'Operation annulee. Session DEV conservee.'; return 'cancelled' }
         $null = $event.Set()
         Write-Host 'Arret DEV demande. Le lot actif se termine avant fermeture.'
     } finally { $event.Dispose() }

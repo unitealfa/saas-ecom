@@ -376,20 +376,9 @@ final class LocalStorefrontDemoSeeder extends Seeder
     /** The demo requires the historical free-plan grants, not optional landing entitlements. */
     private function assertDefaultPlanReady(): void
     {
-        $defaultPlan = app(FreePlanCatalog::class)->current();
-        $activeFeatures = Feature::where('is_active', true)
-            ->whereNotIn('code', [Feature::LANDING_PAGES_CODE, Feature::LANDING_PAGE_URLS_CODE, Feature::LANDING_PAGES_PER_PRODUCT_CODE])
-            ->pluck('id');
-        $grants = $defaultPlan->features()->where('is_active', true)->where(function ($query): void {
-            $shops = Feature::where('code', Feature::SHOPS_CODE)->sole()->id;
-            $query->where(fn ($q) => $q->where('feature_id', $shops)->where('limit', 2))
-                ->orWhere(fn ($q) => $q->where('feature_id', '!=', $shops)->whereNull('limit'));
-        })->pluck('feature_id');
-        if ($defaultPlan->code !== 'free' || $defaultPlan->name !== 'Gratuit complet'
-            || ! $defaultPlan->is_default || $defaultPlan->monthly_price !== '0.00' || $defaultPlan->annual_price !== '0.00'
-            || $activeFeatures->diff($grants)->isNotEmpty()) {
-            throw new LogicException('Le plan Gratuit complet doit être préparé avant la démonstration.');
-        }
+        // Le catalogue valide le plan choisi par l’administrateur et son quota de boutiques.
+        // L’offre privée de démonstration vérifie séparément ses quotas Landing Pages.
+        app(FreePlanCatalog::class)->current();
     }
 
     private function completed(User $owner): bool

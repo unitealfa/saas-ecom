@@ -127,7 +127,7 @@ def canonical(x):
     return json.dumps(x, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode('ascii')
 
 FREE_PLAN_SOURCES = {
-    'database/seeders/Central/FreePlanSeeder.php': 'bdc1263cf76075d493087a95dfa72f8536e3e97a6002d311f9fcee6ba90f19e0',
+    'database/seeders/Central/FreePlanSeeder.php': '57b8ae93ca6c2090cc67ff18b4bafb917608fdaba41c5611b5875fc0c9ca5009',
     'app/Services/Central/Plans/FreePlanCatalog.php': '62f0fef6b81f8f28810dd386bfa30efd29df16c18b9651aae6eb7263aa8e8ec9',
     'app/Models/Central/Features/Feature.php': 'de3002638c5588a06dd0107cf2f83d1cdbcedacbf75958b79497fe33e9d77418',
     'app/Models/Central/Plans/Plan.php': 'c69a15de2f444ec4be7e9891f86cefed6e549da60b59b430a5ffd9c6731565f5',
@@ -243,8 +243,8 @@ def free_plan_evidence(folder, completed_path, server):
                 'Invalid free plan execution evidence')
     require(clone['result']['free_plan_upgrade']['features'] == result['free_plan_upgrade']['features'], 'Free plan clone and live differ')
     free_source = sources.get('database/seeders/Central/FreePlanSeeder.php')
-    if free_source in ('e879f542c3622aa757342246fa7a5f16c6fe9788e71b48e1650adda8d7eec1ca', '28a35b4371fe87a526c80c20079d3ad04358d129bf0d4091dd9dfb9ecdaac3e4', 'bdc1263cf76075d493087a95dfa72f8536e3e97a6002d311f9fcee6ba90f19e0'):
-        per_product = free_source in ('28a35b4371fe87a526c80c20079d3ad04358d129bf0d4091dd9dfb9ecdaac3e4', 'bdc1263cf76075d493087a95dfa72f8536e3e97a6002d311f9fcee6ba90f19e0')
+    if free_source in ('57b8ae93ca6c2090cc67ff18b4bafb917608fdaba41c5611b5875fc0c9ca5009', 'e879f542c3622aa757342246fa7a5f16c6fe9788e71b48e1650adda8d7eec1ca', '28a35b4371fe87a526c80c20079d3ad04358d129bf0d4091dd9dfb9ecdaac3e4', 'bdc1263cf76075d493087a95dfa72f8536e3e97a6002d311f9fcee6ba90f19e0'):
+        per_product = free_source in ('57b8ae93ca6c2090cc67ff18b4bafb917608fdaba41c5611b5875fc0c9ca5009', '28a35b4371fe87a526c80c20079d3ad04358d129bf0d4091dd9dfb9ecdaac3e4', 'bdc1263cf76075d493087a95dfa72f8536e3e97a6002d311f9fcee6ba90f19e0')
         first = validate_landing_grants(clone['result']['free_plan_upgrade'].get('landing_grants'), per_product)
         second = validate_landing_grants(result['free_plan_upgrade'].get('landing_grants'), per_product)
         require(first == second, 'Free plan landing grants differ')

@@ -89,20 +89,21 @@ function Start-AydraProfile($Profile,[switch]$Build,[switch]$ValidateCandidate,$
         if (-not $python) { throw 'Python is required to verify the DEV rebuild.' }
         $root = Split-Path -Parent $Profile.Directory
         Assert-AydraNoInterruptedSync $root
-        $marker = if ($script:AydraSyncRecoveryHash) {
-            if ($null -eq $StartupProof) { throw 'Recovery requires fresh A9 proof.' }
-            Join-Path $root 'dev-sync-incomplete.json'
-        } else { New-AydraDevRebuildMarker $root }
-        Stop-AydraDevCodeServices $Profile
+        if ($script:AydraSyncRecoveryHash -and $null -eq $StartupProof) { throw 'Recovery requires fresh A9 proof.' }
         Write-Host 'Build missing/changed development images (Docker layer cache reused)' -ForegroundColor Cyan
         $services = @('nginx','php-fpm','vite','scheduler','horizon','provisioning')
-        Invoke-AydraCompose -Profile $Profile -Arguments (@('build') + $services) -Timeout 3600 -Interactive
+        Invoke-AydraCompose -Profile $Profile -Arguments (@('build') + $services) -Timeout 3600 -BuildNetworkRetry
         Assert-AydraDevDataReview $root
         # The reconstruction marker belongs to this build. Source/receipt check is read-only.
         if ($null -ne $StartupProof) {
             Assert-AydraStartupInputs $script:AydraRepo $StartupProof.inputs
             if ((Get-AydraDevDataFingerprint) -cne $StartupProof.data_fingerprint) { throw 'A9 data sources changed during rebuild.' }
         }
+        $marker = if ($script:AydraSyncRecoveryHash) {
+            if ($null -eq $StartupProof) { throw 'Recovery requires fresh A9 proof.' }
+            Join-Path $root 'dev-sync-incomplete.json'
+        } else { New-AydraDevRebuildMarker $root }
+        Stop-AydraDevCodeServices $Profile
         Invoke-AydraCompose -Profile $Profile -Arguments @('up','-d','--wait','--wait-timeout','240','--no-build','mysql','redis') -Timeout 600 -Interactive
         Invoke-AydraCompose -Profile $Profile -Arguments (@('up','-d','--wait','--wait-timeout','240','--no-build','--no-deps','--force-recreate') + $services) -Timeout 600 -Interactive
         Save-AydraDevBuildFingerprint $Profile
@@ -204,8 +205,19 @@ function Show-AydraReady($Profile) {
     foreach ($service in $expected) {
         $id=(Invoke-AydraCompose -Profile $Profile -Arguments @('ps','-q',$service)).Trim()
         if ($id -notmatch '^[0-9a-f]{12,64}$') { throw "Service unavailable: $service" }
-        $state=(Invoke-AydraDocker @('inspect',$id,'--format','{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}')).Trim()
-        if ($state -notin @('running|healthy','running|none')) { throw "Service not ready: $service" }
+        # V12.3: allow transient healthcheck failures, never accept an unhealthy service.
+        $readyTimer = [System.Diagnostics.Stopwatch]::StartNew()
+        do {
+            $state=(Invoke-AydraDocker @('inspect',$id,'--format','{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}')).Trim()
+            if ($state -in @('running|healthy','running|none')) { break }
+            if ($state -notin @('running|starting','running|unhealthy')) {
+                throw "Service not ready: $service ($state)"
+            }
+            if ($readyTimer.Elapsed.TotalSeconds -ge 120) {
+                throw "Service not ready: $service ($state; readiness timeout 120s)"
+            }
+            Start-Sleep -Seconds 3
+        } while ($true)
         if ($service -in @('provisioning','scheduler')) {
             # Verify the expected foreground process, not merely the container status.
             $processes=Invoke-AydraCompose -Profile $Profile -Arguments @('top',$service)
