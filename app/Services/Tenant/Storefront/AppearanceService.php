@@ -17,7 +17,7 @@ use Illuminate\Validation\ValidationException;
 
 final class AppearanceService
 {
-    private const array TEMPLATE_FIELDS = ['header_template', 'footer_template', 'home_template', 'category_template'];
+    private const array TEMPLATE_FIELDS = ['header_template', 'footer_template', 'home_template', 'category_template', 'cart_template'];
 
     public function __construct(private readonly TemplateRegistry $templates) {}
 
@@ -37,6 +37,7 @@ final class AppearanceService
         return [
             'header' => $appearance->header_template ?? 'classic',
             'footer' => $appearance->footer_template ?? 'classic',
+            'cart' => $appearance->cart_template ?? 'classic',
             'page' => $categoryId === null ? ($appearance->home_template ?? 'classic')
                 : ($page->template ?? $appearance->category_template ?? 'classic'),
             'title' => $page?->title,
@@ -129,7 +130,7 @@ final class AppearanceService
             }
             $family = match ($field) {
                 'header_template' => 'header', 'footer_template' => 'footer',
-                'home_template' => 'home', 'category_template' => 'category',
+                'home_template' => 'home', 'category_template' => 'category', 'cart_template' => 'cart',
                 default => throw ValidationException::withMessages(['templates' => 'Template non disponible.']),
             };
             $this->templates->resolve($family, $template);
@@ -271,7 +272,8 @@ final class AppearanceService
                         'position' => $image->position])->save();
                 }
             }
-            $draft->forceFill([...$published->only(self::TEMPLATE_FIELDS), 'version' => $draft->version + 1])->save();
+            $fields = array_values(array_filter(self::TEMPLATE_FIELDS, fn (string $field): bool => $field !== 'cart_template' || isset($published->{$field})));
+            $draft->forceFill([...$published->only($fields), 'version' => $draft->version + 1])->save();
         }, 3);
     }
 

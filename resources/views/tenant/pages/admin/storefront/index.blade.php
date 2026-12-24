@@ -14,6 +14,7 @@
             @include('tenant.pages.admin.storefront.editor')
         @endif
         @if ($section === 'Templates')
+            @include('tenant.pages.admin.storefront.cart-templates')
             @php
                 $canApplyTemplates = $published !== null && \App\Services\Tenant\Authorization\TenantAccess::allows($actor, 'shop.storefront.templates.update') && \App\Services\Tenant\Authorization\TenantAccess::allows($actor, 'shop.storefront.publish');
                 $canPreviewTemplates = $published !== null && \App\Services\Tenant\Authorization\TenantAccess::allows($actor, 'shop.storefront.preview');

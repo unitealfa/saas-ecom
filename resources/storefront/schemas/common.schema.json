@@ -4,7 +4,7 @@
   "required": ["id", "family", "name", "description", "version", "schema_version", "enabled", "sections", "style"],
   "properties": {
     "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,63}$"},
-    "family": {"type": "string", "enum": ["header", "footer", "home", "category"]},
+    "family": {"type": "string", "enum": ["header", "footer", "home", "category", "cart"]},
     "name": {"type": "string", "minLength": 1, "maxLength": 100},
     "description": {"type": "string", "minLength": 1, "maxLength": 500},
     "version": {"type": "integer", "minimum": 1, "maximum": 9999},
@@ -19,6 +19,7 @@
         "spacing": {"type": "string", "enum": ["compact", "normal", "spacious"]},
         "alignment": {"type": "string", "enum": ["left", "center"]},
         "colour": {"type": "string", "enum": ["light", "dark"]},
+        "cart_layout": {"type": "string", "enum": ["stacked", "compact", "sidebar"]},
         "columns": {"type": "integer", "enum": [2, 3, 4]},
         "columns_mobile": {"type": "integer", "enum": [1, 2]},
         "columns_tablet": {"type": "integer", "enum": [2, 3]},

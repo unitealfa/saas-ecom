@@ -40,8 +40,7 @@
             @if ($product['description'])<p class="whitespace-pre-line">{{ $product['description'] }}</p>@endif
             @include('storefront.components.order-preparation', ['orderForm' => $orderForm, 'salesTerms' => $salesTerms])
             <a class="underline" href="{{ $product['reviews_url'] }}">Voir les avis</a>
-            <p><button type="button" disabled class="rounded bg-zinc-200 px-4 py-2 text-zinc-700">Ajouter au panier</button></p>
-            <p>La prise de commande n’est pas encore disponible.</p>
+            {{-- Le bouton panier est fourni par le formulaire de sélection. --}}
         </div>
     </main>
     @include($footer['view'], ['data' => $data, 'template' => $footer])

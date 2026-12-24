@@ -7,6 +7,8 @@ use App\Http\Controllers\Storefront\ProductReviewController;
 use App\Http\Controllers\Storefront\StorefrontController;
 use Illuminate\Support\Facades\Route;
 
+require __DIR__.'/storefront-cart.php';
+
 Route::get('/', StorefrontController::class)->name('home');
 Route::get('/categories/{slug}', [StorefrontController::class, 'category'])->name('storefront.category');
 Route::get('/conditions-de-vente', [LandingPageController::class, 'salesTerms'])->name('storefront.sales-terms');

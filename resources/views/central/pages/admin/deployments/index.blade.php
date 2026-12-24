@@ -1,39 +1,12 @@
 <x-layouts::app :title="__('Déploiements')">
-    <section class="mx-auto flex w-full max-w-screen-2xl flex-col gap-6">
+    <section class="mx-auto flex w-full max-w-screen-2xl flex-col gap-6"
+        data-deployment-live data-live-url="{{ route('central.deployments.live', request()->only(['search', 'status', 'operation', 'sort', 'direction', 'page'])) }}">
         <header class="space-y-2"><h1 class="aydra-heading text-3xl font-semibold tracking-tight sm:text-4xl">Déploiements des bases boutiques</h1><p class="aydra-muted max-w-2xl text-sm sm:text-base">Suivez la création et les mises à jour techniques. Les opérations sont exécutées par le worker central, sans créer de nouvelle boutique.</p></header>
+        <p data-live-status role="status" class="aydra-muted text-sm">Actualisation automatique toutes les 5 secondes.</p>
         @if (session('status'))<flux:callout role="status">{{ session('status') }}</flux:callout>@endif
         @if ($errors->any())<flux:callout variant="danger" role="alert">@foreach ($errors->all() as $error)<p>{{ $error }}</p>@endforeach</flux:callout>@endif
         @if ($canScheduleMigration)
-            <section class="aydra-users-panel p-5 sm:p-6">
-                <h2 class="aydra-heading text-lg font-semibold">Migrations manuelles</h2>
-                @if ($availableMigrations->isEmpty())
-                    <p class="aydra-muted mt-2">Aucune migration disponible pour le moment.</p>
-                @else
-                    <p class="aydra-muted mt-2">{{ $availableMigrations->count() }} boutique(s) peuvent être mises à jour.</p>
-                    <flux:modal.trigger name="confirm-available-migrations">
-                        <flux:button type="button" variant="primary" class="mt-4">Lancer toutes les migrations disponibles</flux:button>
-                    </flux:modal.trigger>
-                    <flux:modal name="confirm-available-migrations" class="max-w-xl">
-                        <div class="space-y-4">
-                            <flux:heading size="lg">Confirmer les migrations</flux:heading>
-                            <flux:text>Ces boutiques seront temporairement indisponibles pendant leur mise à jour :</flux:text>
-                            <ul class="max-h-64 list-disc overflow-y-auto pl-6">
-                                @foreach ($availableMigrations as $availableMigration)
-                                    <li>{{ $availableMigration->tenant->shop_name }}</li>
-                                @endforeach
-                            </ul>
-                            <div class="flex flex-wrap justify-end gap-2">
-                                <flux:modal.close><flux:button type="button">Annuler</flux:button></flux:modal.close>
-                                <form method="POST" action="{{ route('central.deployments.migrate-available') }}">
-                                    @csrf
-                                    <input type="hidden" name="expected_state" value="{{ $migrationListState }}">
-                                    <flux:button type="submit" variant="primary">Confirmer et lancer</flux:button>
-                                </form>
-                            </div>
-                        </div>
-                    </flux:modal>
-                @endif
-            </section>
+            <div data-live-part="available">@include('central.pages.admin.deployments.live-available')</div>
             <section class="aydra-users-panel p-5 sm:p-6">
                 <h2 class="aydra-heading text-lg font-semibold">Migrations automatiques</h2>
                 @if ($migrationSchedule === null)
@@ -69,21 +42,6 @@
                 <flux:button type="submit" variant="primary">Rechercher</flux:button><flux:button :href="route('central.deployments.index')">Effacer</flux:button>
             </form>
         </section>
-        @php($sortBy = request('sort')) @php($sortDirection = request('direction', 'asc'))
-        <section class="aydra-users-panel"><div class="aydra-users-toolbar"><div><h2 class="aydra-heading text-lg font-semibold">Déploiements</h2><p class="aydra-muted mt-1 text-sm">{{ $deployments->total() }} {{ $deployments->total() === 1 ? 'déploiement trouvé' : 'déploiements trouvés' }}</p></div></div>
-            <div class="aydra-users-table"><flux:table class="whitespace-normal"><flux:table.columns>
-                @foreach (['tenant' => 'Boutique', 'operation' => 'Opération', 'status' => 'État', 'attempt_number' => 'Tentative', 'target_version' => 'Version cible', 'created_at' => 'Demandé le', 'actions' => 'Actions'] as $column => $heading)
-                    @if (in_array($column, ['operation', 'status', 'attempt_number', 'target_version', 'created_at'], true))<flux:table.column sortable :sorted="$sortBy === $column" :direction="$sortDirection" :aria-sort="$sortBy === $column ? ($sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'" :data-sort-url="route('central.deployments.index', [...request()->only(['search', 'status', 'operation']), 'sort' => $column, 'direction' => $sortBy === $column && $sortDirection === 'asc' ? 'desc' : 'asc'])" onclick="window.location.assign(this.dataset.sortUrl)">{{ $heading }}</flux:table.column>@else <flux:table.column>{{ $heading }}</flux:table.column> @endif
-                @endforeach
-            </flux:table.columns><flux:table.rows>
-                @forelse ($deployments as $deployment)
-                    <flux:table.row :key="$deployment->uuid"><flux:table.cell variant="strong">{{ $deployment->tenant?->shop_name ?? 'Boutique indisponible' }} @if ($deployment->tenant?->trashed())<flux:badge size="sm">Archivée</flux:badge>@endif</flux:table.cell><flux:table.cell>{{ $deployment->operation->label() }}</flux:table.cell>
-                        <flux:table.cell><flux:badge size="sm" :color="match ($deployment->status) { \App\Enums\Central\Deployments\StatusEnum::SUCCEEDED => 'green', \App\Enums\Central\Deployments\StatusEnum::FAILED => 'red', \App\Enums\Central\Deployments\StatusEnum::PENDING, \App\Enums\Central\Deployments\StatusEnum::RUNNING => 'amber', default => 'zinc' }">{{ $deployment->status->label() }}</flux:badge></flux:table.cell>
-                        <flux:table.cell>{{ $deployment->attempt_number }}</flux:table.cell><flux:table.cell>{{ $deployment->target_version }}</flux:table.cell><flux:table.cell class="whitespace-nowrap">{{ $deployment->created_at?->format('d/m/Y H:i') ?? '—' }}</flux:table.cell><flux:table.cell><flux:dropdown position="bottom" align="end"><flux:button type="button" variant="ghost" size="sm" icon="bars-3" aria-label="Actions" title="Actions" /><flux:menu><flux:menu.item :href="route('central.deployments.show', $deployment)">Informations</flux:menu.item></flux:menu></flux:dropdown></flux:table.cell></flux:table.row>
-                @empty <flux:table.row><flux:table.cell colspan="7"><div class="aydra-users-empty"><p class="aydra-heading font-medium">Aucun déploiement trouvé.</p><p class="aydra-muted mt-1 text-sm">Essayez d’autres critères de recherche.</p></div></flux:table.cell></flux:table.row> @endforelse
-            </flux:table.rows></flux:table>
-            @if ($deployments->hasPages())<nav aria-label="Pagination des déploiements" class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 pt-4 dark:border-zinc-700"><span class="aydra-muted text-sm">Page {{ $deployments->currentPage() }} sur {{ $deployments->lastPage() }}</span><div class="flex gap-2">@if ($deployments->onFirstPage())<flux:button disabled icon="chevron-left">Précédent</flux:button>@else<flux:button :href="$deployments->previousPageUrl()" icon="chevron-left">Précédent</flux:button>@endif @if ($deployments->hasMorePages())<flux:button :href="$deployments->nextPageUrl()" icon:trailing="chevron-right">Suivant</flux:button>@else<flux:button disabled icon:trailing="chevron-right">Suivant</flux:button>@endif</div></nav>@endif
-            </div>
-        </section>
+        <div data-live-part="list">@include('central.pages.admin.deployments.live-list')</div>
     </section>
 </x-layouts::app>

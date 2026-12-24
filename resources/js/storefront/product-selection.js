@@ -106,6 +106,46 @@ if (root) {
         }
         const state = {amount: null, revision: 0, timer: null, pending: null};
         states.set(line, state);
+        const cartButton = line.querySelector('[data-cart-add]');
+        const cartMessage = line.querySelector('[data-cart-message]');
+        state.adding = false;
+        function syncCart() {
+            if (cartButton) cartButton.disabled = state.adding || state.amount === null || !state.variant;
+        }
+        syncCart();
+        cartButton?.addEventListener('click', async () => {
+            if (cartButton.disabled) return;
+            const custom = line.querySelector('[data-customization]');
+            if (custom && !custom.reportValidity()) return;
+            if (!quantity.reportValidity() || !state.variant) {
+                cartMessage.textContent = 'Sélectionnez une variante et une quantité valides.';
+                return;
+            }
+            state.adding = true;
+            syncCart();
+            cartMessage.textContent = 'Ajout en cours…';
+            try {
+                const response = await fetch(root.dataset.cartUrl, {
+                    method: 'POST', credentials: 'same-origin', redirect: 'error',
+                    headers: {'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': root.dataset.cartToken},
+                    body: JSON.stringify({variant_uuid: state.variant.uuid, quantity: quantity.value, customization: custom?.value ?? null}),
+                });
+                if (response.status === 419) {
+                    cartMessage.textContent = 'Session expirée. Rechargez la page avant de réessayer.';
+                } else if (!response.ok) {
+                    const body = await response.json().catch(() => ({}));
+                    const first = Object.values(body.errors ?? {}).flat()[0];
+                    cartMessage.textContent = first || 'Ajout impossible. Vérifiez le produit et réessayez.';
+                } else {
+                    cartMessage.textContent = 'Produit ajouté au panier.';
+                }
+            } catch {
+                cartMessage.textContent = 'Résultat incertain. Vérifiez votre panier avant de réessayer.';
+            } finally {
+                state.adding = false;
+                syncCart();
+            }
+        });
         const optionStatus = line.querySelector('[data-option-status]');
         function selectedValue(field) {
             return field.querySelector('select')?.value ?? field.querySelector('input:checked')?.value;
@@ -161,6 +201,7 @@ if (root) {
             const variant = resolve(changedField, preferredVariant);
             const count = quantity.value;
             state.amount = null;
+            syncCart();
             renderPrice(priceBlock, null);
             if (line === lines.firstElementChild) renderPrice(summary, null);
             subtotal.textContent = '—';
@@ -206,7 +247,7 @@ if (root) {
                     renderPrice(priceBlock, quote);
                     if (line === lines.firstElementChild) renderPrice(summary, quote);
                     subtotal.textContent = money(quote.subtotal);
-                    state.amount = quote.subtotal; status.textContent = ''; recalculate();
+                    state.amount = quote.subtotal; syncCart(); status.textContent = ''; recalculate();
                 } catch {
                     if (!current()) return;
                     if (retryable && attempt < 3) {
@@ -252,16 +293,5 @@ if (root) {
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') refreshPrices();
     });
-    // Local geography only. No visitor input is serialized or sent.
-    const province = root.querySelector('[data-province]');
-    const municipality = root.querySelector('[data-municipality]');
-    function communes() {
-        municipality.replaceChildren(new Option('Sélectionner une commune', ''));
-        const values = Object.hasOwn(data.municipalities, province.value) ? data.municipalities[province.value] : [];
-        for (const row of values) municipality.add(new Option(row.name_fr, row.uuid));
-        municipality.disabled = values.length === 0;
-    }
-    province.addEventListener('change', communes);
-    root.querySelector('[data-contact-fields]').disabled = false;
-    communes();
+
 }

@@ -209,7 +209,7 @@ CSS;
             'province' => [$find('.//*[@data-province]/parent::label')],
             'municipality' => [$find('.//*[@data-municipality]/parent::label')],
             'address' => [$find('.//*[@data-contact="address"]/parent::label')],
-            'submit' => [$find('.//*[@data-order-submit]')],
+            'submit' => [$find('.//*[@data-cart-view]')],
         ];
 
         $layoutXPath = new DOMXPath($document);
@@ -261,6 +261,13 @@ CSS;
             $priceScope->appendChild($lines->firstChild);
         }
         $line->appendChild($priceScope);
+        foreach (['data-cart-add', 'data-cart-message'] as $attribute) {
+            $control = $find('.//*[@'.$attribute.']');
+            if ($control instanceof DOMElement) {
+                $copy = $document->importNode($control, true);
+                $line->appendChild($copy);
+            }
+        }
         $lines->appendChild($line);
 
         $contact = $layoutXPath->query('//*[@data-aydra-contact]')->item(0);
@@ -272,7 +279,7 @@ CSS;
         while ($contact->firstChild !== null) {
             $fieldset->appendChild($contact->firstChild);
         }
-        $contact->parentNode->replaceChild($fieldset, $contact);
+        $contact->parentNode->removeChild($contact);
 
         $root = $document->importNode($source, false);
         $root->setAttribute('class', 'aydra-order-custom');

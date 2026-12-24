@@ -14,6 +14,7 @@ use App\Services\Central\Tenants\TenantDeploymentService;
 use App\Services\Central\Tenants\TenantSchemaVersions;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -30,6 +31,12 @@ class TenantDeploymentController extends Controller
 
     public function index(Request $request): View
     {
+        return view('central.pages.admin.deployments.index', $this->indexData($request));
+    }
+
+    /** @return array<string, mixed> */
+    private function indexData(Request $request): array
+    {
         $actor = $this->centralActor();
         Gate::forUser($actor)->authorize('viewAny', TenantSchemaDeployment::class);
 
@@ -44,14 +51,33 @@ class TenantDeploymentController extends Controller
         $canMigrate = app(CentralUserAccess::class)->allows($actor, 'saas.deployments.migrate');
         $available = $canMigrate ? $this->deployments->availableMigrations($actor) : null;
 
-        return view('central.pages.admin.deployments.index', [
+        return [
             'deployments' => $this->deployments->search($actor, $filters),
             'migrationSchedule' => Schema::hasTable('tenant_migration_schedules') && Schema::hasColumn('tenant_migration_schedules', 'start_date')
                 ? DB::table('tenant_migration_schedules')->where('id', 1)->first() : null,
             'canScheduleMigration' => $canMigrate,
             'availableMigrations' => $available,
             'migrationListState' => $available === null ? null : $this->deployments->migrationListState($available),
-        ]);
+        ];
+    }
+
+    public function liveIndex(Request $request): JsonResponse
+    {
+        $data = $this->indexData($request);
+        $data['deployments']->withPath(route('central.deployments.index'));
+
+        $listState = $data['deployments']->getCollection()->map(fn ($deployment) => [
+            $deployment->getAttributes(), $deployment->tenant?->getAttributes(),
+        ])->all();
+
+        return response()->json([
+            'versions' => [
+                'list' => $this->liveVersion([$listState, $data['deployments']->total(), $data['deployments']->currentPage()]),
+                'available' => $this->liveVersion([$data['canScheduleMigration'], $data['migrationListState'], csrf_token()]),
+            ],
+            'list' => view('central.pages.admin.deployments.live-list', $data)->render(),
+            'available' => view('central.pages.admin.deployments.live-available', $data)->render(),
+        ])->header('Cache-Control', 'private, no-store');
     }
 
     public function migrateAvailable(Request $request): RedirectResponse
@@ -124,16 +150,48 @@ class TenantDeploymentController extends Controller
 
     public function show(TenantSchemaDeployment $deployment): View
     {
+        return view('central.pages.admin.deployments.show', $this->showData($deployment));
+    }
+
+    /** @return array<string, mixed> */
+    private function showData(TenantSchemaDeployment $deployment): array
+    {
         $actor = $this->centralActor();
         Gate::forUser($actor)->authorize('view', $deployment);
 
-        return view('central.pages.admin.deployments.show', [
+        return [
             'deployment' => $deployment->load('tenant'),
             'latestVersion' => $this->versions->latest(),
             'isLatest' => $this->isLatest($deployment),
             'attempts' => $this->attempts($deployment),
             'error' => $this->errorFor($actor, $deployment),
-        ]);
+        ];
+    }
+
+    public function liveShow(TenantSchemaDeployment $deployment): JsonResponse
+    {
+        $data = $this->showData($deployment);
+
+        $tenant = $deployment->tenant;
+        $actions = [
+            Gate::allows('provision', $deployment),
+            Gate::allows('retry', $deployment),
+            $tenant !== null && Gate::allows('migrate', [TenantSchemaDeployment::class, $tenant]),
+        ];
+
+        return response()->json([
+            'versions' => ['detail' => $this->liveVersion([
+                $deployment->getAttributes(), $tenant?->getAttributes(),
+                $data['attempts']->map(fn ($attempt) => $attempt->getAttributes())->all(),
+                $data['latestVersion'], $data['isLatest'], $data['error'], $actions, csrf_token(),
+            ])],
+            'detail' => view('central.pages.admin.deployments.live-detail', $data)->render(),
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
+    private function liveVersion(array $state): string
+    {
+        return hash('sha256', serialize($state));
     }
 
     public function provision(DeploymentActionRequest $request, TenantSchemaDeployment $deployment): RedirectResponse

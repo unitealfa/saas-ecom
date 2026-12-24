@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Préparer la commande — {{ $profile['shop_name'] }}</title>
+    @vite('resources/css/app.css')
+</head>
+<body class="min-h-screen bg-zinc-50 text-zinc-900">
+<main class="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
+    <a class="text-sm font-medium underline" href="{{ route('tenant.storefront.cart', absolute: false) }}">Retour au panier</a>
+    <div>
+        <p class="text-sm text-zinc-600">{{ $profile['shop_name'] }}</p>
+        <h1 class="text-3xl font-bold">{{ $review ? 'Vérifier la préparation' : 'Préparer ma commande' }}</h1>
+    </div>
+    <p class="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+        Cette étape vérifie les informations. Aucune commande n’est encore enregistrée ni envoyée au transporteur.
+    </p>
+    @if ($errors->any())
+        <div role="alert" class="rounded-lg bg-red-50 p-4 text-red-900">
+            <ul class="list-disc pl-5">@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>
+        </div>
+    @endif
+    <div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <section class="space-y-5 rounded-xl border border-zinc-200 bg-white p-5">
+            @if ($review)
+                <h2 class="text-xl font-semibold">Coordonnées vérifiées</h2>
+                <dl class="space-y-2 text-sm">
+                    <div><dt class="text-zinc-600">Destinataire</dt><dd>{{ $review['first_name'] }} {{ $review['last_name'] }}</dd></div>
+                    <div><dt class="text-zinc-600">Téléphone</dt><dd>{{ $review['phone'] }}</dd></div>
+                    <div><dt class="text-zinc-600">Adresse</dt><dd>{{ $review['address'] }}</dd></div>
+                    <div><dt class="text-zinc-600">Wilaya / commune</dt><dd>
+                        {{ collect($options['provinces'])->firstWhere('uuid', $review['province_uuid'])['name_fr'] ?? '' }} /
+                        {{ collect($options['municipalities'][$review['province_uuid']] ?? [])->firstWhere('uuid', $review['municipality_uuid'])['name_fr'] ?? '' }}
+                    </dd></div>
+                </dl>
+                <a class="inline-flex rounded-md border px-4 py-2 font-medium" href="{{ route('tenant.storefront.checkout.prepare', absolute: false) }}">Recommencer la saisie</a>
+            @else
+                <h2 class="text-xl font-semibold">Livraison à domicile</h2>
+                <form method="GET" action="{{ route('tenant.storefront.checkout.prepare', absolute: false) }}" class="space-y-2">
+                    <label for="province" class="block text-sm font-medium">Wilaya</label>
+                    <select id="province" name="province_uuid" required class="w-full rounded-md border border-zinc-300 bg-white p-2">
+                        <option value="">Choisir une wilaya</option>
+                        @foreach ($options['provinces'] as $item)
+                            <option value="{{ $item['uuid'] }}" @selected($province === $item['uuid'])>{{ $item['name_fr'] }}</option>
+                        @endforeach
+                    </select>
+                    <button class="rounded-md border border-zinc-300 px-3 py-2 text-sm" type="submit">Afficher les communes</button>
+                </form>
+                @if ($province !== null && collect($options['provinces'])->contains('uuid', $province))
+                    <form method="POST" action="{{ route('tenant.storefront.checkout.review', absolute: false) }}" class="space-y-4 border-t border-zinc-200 pt-4">
+                        @csrf
+                        <input type="hidden" name="province_uuid" value="{{ $province }}">
+                        @foreach (['first_name' => 'Prénom', 'last_name' => 'Nom', 'phone' => 'Téléphone', 'address' => 'Adresse de livraison'] as $field => $label)
+                            <label class="grid gap-1 text-sm font-medium">{{ $label }}
+                                <input name="{{ $field }}" value="{{ $input[$field] ?? '' }}" required
+                                    type="{{ $field === 'phone' ? 'tel' : 'text' }}" maxlength="{{ $field === 'address' ? 1000 : ($field === 'phone' ? 255 : 100) }}"
+                                    class="rounded-md border border-zinc-300 bg-white p-2">
+                            </label>
+                        @endforeach
+                        <label class="grid gap-1 text-sm font-medium">Commune
+                            <select name="municipality_uuid" required class="rounded-md border border-zinc-300 bg-white p-2">
+                                <option value="">Choisir une commune</option>
+                                @foreach ($options['municipalities'][$province] ?? [] as $item)
+                                    <option value="{{ $item['uuid'] }}" @selected(($input['municipality_uuid'] ?? '') === $item['uuid'])>{{ $item['name_fr'] }}</option>
+                                @endforeach
+                            </select>
+                        </label>
+                        <button type="submit" class="w-full rounded-lg bg-zinc-900 px-4 py-3 font-semibold text-white focus-visible:outline-2">Vérifier les informations</button>
+                    </form>
+                @endif
+            @endif
+        </section>
+        <aside class="space-y-3 rounded-xl border border-zinc-200 bg-white p-5">
+            <h2 class="text-xl font-semibold">Votre panier</h2>
+            @foreach ($basket['lines'] as $line)
+                <div class="flex justify-between gap-3 border-b border-zinc-100 pb-2 text-sm">
+                    <span>{{ $line['name'] }} × {{ $line['quantity'] }}</span>
+                    <span>{{ $line['quote']['subtotal'] }} {{ $profile['currency'] ?? 'DZD' }}</span>
+                </div>
+            @endforeach
+            <p class="font-semibold">Sous-total {{ $basket['total'] }} {{ $profile['currency'] ?? 'DZD' }}</p>
+            <p class="text-xs text-zinc-600">Les frais de livraison restent à déterminer.</p>
+        </aside>
+    </div>
+</main>
+</body>
+</html>

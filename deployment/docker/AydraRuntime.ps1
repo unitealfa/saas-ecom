@@ -4,6 +4,50 @@ function ConvertTo-AydraArgument([string]$Value) {
     if ($Value -match '[\r\n\x00]') { throw 'Invalid command argument.' }
     '"' + (($Value -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"'
 }
+# AYDRA_BUILD_PROGRESS_V1
+function Read-AydraBuildProgress {
+    param([Diagnostics.Process]$Process,[int]$Timeout)
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $buffers = @((New-Object Text.StringBuilder), (New-Object Text.StringBuilder))
+    $reads = @($Process.StandardOutput.ReadLineAsync(), $Process.StandardError.ReadLineAsync())
+    $lastNotice = 0
+    $lastStep = ''
+    Write-Host 'Docker build: monitoring progress (details withheld).' -ForegroundColor Cyan
+    while ($null -ne $reads[0] -or $null -ne $reads[1]) {
+        if ($Timeout -gt 0 -and $clock.Elapsed.TotalSeconds -ge $Timeout) {
+            if (-not $Process.HasExited) { $Process.Kill() }
+            throw 'Docker command timed out.'
+        }
+        $activity = $false
+        for ($i = 0; $i -lt 2; $i++) {
+            if ($null -eq $reads[$i] -or -not $reads[$i].IsCompleted) { continue }
+            $line = $reads[$i].GetAwaiter().GetResult()
+            if ($null -eq $line) { $reads[$i] = $null; continue }
+            $activity = $true
+            [void]$buffers[$i].AppendLine($line)
+            if ($buffers[$i].Length -gt 2097152) {
+                [void]$buffers[$i].Remove(0, $buffers[$i].Length - 1048576)
+            }
+            # Only report known stage names and step numbers. Never print raw build output.
+            if ($line -match '^#(\d+)\s+\[(assets|dependencies|php-base|runtime|web|worker|nginx|dev-vite|dev-web|dev-worker|dev-nginx)(?:\s+(\d+/\d+))?[\s\]]') {
+                $step = '#'+$Matches[1]+' '+$Matches[2]
+                if ($Matches[3]) { $step += ' '+$Matches[3] }
+                if ($step -cne $lastStep) {
+                    $lastStep = $step
+                    Write-Host ('Docker build: '+$step) -ForegroundColor Cyan
+                }
+            }
+            $reads[$i] = if ($i -eq 0) { $Process.StandardOutput.ReadLineAsync() } else { $Process.StandardError.ReadLineAsync() }
+        }
+        $seconds = [int]$clock.Elapsed.TotalSeconds
+        if (($seconds - $lastNotice) -ge 20) {
+            Write-Host ("Docker build: {0}s elapsed; last step: {1}" -f $seconds, $(if ($lastStep) { $lastStep } else { 'waiting for output' })) -ForegroundColor DarkCyan
+            $lastNotice = $seconds
+        }
+        if (-not $activity) { Start-Sleep -Milliseconds 150 }
+    }
+    return @{ Stdout = $buffers[0].ToString(); Stderr = $buffers[1].ToString() }
+}
 function Invoke-AydraDocker {
     param([Parameter(Mandatory=$true)][string[]]$Arguments,[int]$Timeout=120,[string]$InputText,[switch]$Interactive,[switch]$MaintenanceDiagnostic,[switch]$ClassifyBuildNetwork)
     $start = New-Object Diagnostics.ProcessStartInfo
@@ -14,6 +58,7 @@ function Invoke-AydraDocker {
         if ($key -match '^(?i:COMPOSE_|AYDRA_|DOCKER_HOST$|DOCKER_CONTEXT$|DOCKER_TLS_VERIFY$|DOCKER_CERT_PATH$)') { $start.EnvironmentVariables.Remove($key) }
     }
     $start.EnvironmentVariables['COMPOSE_DISABLE_ENV_FILE'] = '1'
+    if ($ClassifyBuildNetwork) { $start.EnvironmentVariables['BUILDKIT_PROGRESS'] = 'plain' }
     $start.RedirectStandardOutput = -not $Interactive
     $start.RedirectStandardError = -not $Interactive
     $start.RedirectStandardInput = $PSBoundParameters.ContainsKey('InputText')
@@ -24,7 +69,11 @@ function Invoke-AydraDocker {
     try {
         if (-not $process.Start()) { throw 'Docker process not started.' }
         $started=$true
-        if (-not $Interactive) { $out = $process.StandardOutput.ReadToEndAsync(); $err = $process.StandardError.ReadToEndAsync() }
+        if ($ClassifyBuildNetwork -and -not $Interactive) {
+            $capture = Read-AydraBuildProgress -Process $process -Timeout $Timeout
+            $out = [pscustomobject]@{ Result = $capture.Stdout }
+            $err = [pscustomobject]@{ Result = $capture.Stderr }
+        } elseif (-not $Interactive) { $out = $process.StandardOutput.ReadToEndAsync(); $err = $process.StandardError.ReadToEndAsync() }
         if ($start.RedirectStandardInput) { $process.StandardInput.Write($InputText); $process.StandardInput.Close() }
         if ($Interactive -and $Timeout -eq 0) { $process.WaitForExit() }
         elseif (-not $process.WaitForExit($Timeout * 1000)) { $process.Kill(); throw 'Docker command timed out.' }

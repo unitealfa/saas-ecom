@@ -7,6 +7,8 @@ Route::controller(TenantDeploymentController::class)->prefix('deployments')->nam
     Route::get('/', 'index')->name('index');
     Route::post('schedule', 'schedule')->name('schedule');
     Route::post('migrate-available', 'migrateAvailable')->name('migrate-available');
+    Route::get('live', 'liveIndex')->name('live');
+    Route::get('{deployment}/live', 'liveShow')->name('show-live');
     Route::get('{deployment}', 'show')->name('show');
     Route::post('{deployment}/provision', 'provision')->name('provision');
     Route::post('{deployment}/migrate', 'migrate')->name('migrate');

@@ -1,0 +1,20 @@
+{
+  "id": "classic",
+  "family": "cart",
+  "name": "Classique",
+  "description": "Articles en cartes et récapitulatif sous la liste.",
+  "version": 1,
+  "schema_version": 1,
+  "enabled": true,
+  "sections": [
+    "items",
+    "summary"
+  ],
+  "style": {
+    "width": "narrow",
+    "spacing": "normal",
+    "alignment": "left",
+    "colour": "light",
+    "cart_layout": "stacked"
+  }
+}
