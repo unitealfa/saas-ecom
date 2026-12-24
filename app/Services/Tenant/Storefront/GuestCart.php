@@ -8,10 +8,17 @@ use Illuminate\Validation\ValidationException;
 
 final class GuestCart
 {
-    public const int COOKIE_MINUTES = 43200;
     public const string COOKIE = 'aydra_guest_cart';
 
-    public function __construct(private readonly PublicCatalog $catalog) {}
+    public function __construct(
+        private readonly PublicCatalog $catalog,
+        private readonly GuestCartLifetime $lifetime,
+    ) {}
+
+    public function cookieExpiresAt(): \Carbon\CarbonImmutable
+    {
+        return $this->lifetime->identityDeadline(now(), $this->lifetime->days());
+    }
 
     private function db()
     {
@@ -37,27 +44,29 @@ final class GuestCart
         }
 
         $db->transaction(function () use ($db, $hash, $productUuid, $variantUuid, $quantity, $customization): void {
+            $days = $this->lifetime->days(true);
             $now = now();
+            $identityExpires = $this->lifetime->identityDeadline($now, $days);
             $db->table('visitors')->insertOrIgnore([
                 'uuid' => (string) Str::uuid(), 'token_hash' => $hash,
                 'first_visited_at' => $now, 'last_visited_at' => $now,
-                'expires_at' => $now->copy()->addMinutes(self::COOKIE_MINUTES),
+                'expires_at' => $identityExpires,
                 'created_at' => $now, 'updated_at' => $now,
             ]);
             $visitor = $db->table('visitors')->where('token_hash', $hash)->lockForUpdate()->first();
             abort_if($visitor === null || $visitor->expires_at <= $now->toDateTimeString(), 409);
             $db->table('visitors')->where('id', $visitor->id)->update([
-                'last_visited_at' => $now, 'expires_at' => $now->copy()->addMinutes(self::COOKIE_MINUTES), 'updated_at' => $now,
+                'last_visited_at' => $now, 'expires_at' => max($visitor->expires_at, $identityExpires->toDateTimeString()), 'updated_at' => $now,
             ]);
             $product = $this->catalog->visibleProducts()->where('uuid', $productUuid)->firstOrFail();
             $variant = $product->variants()->where('uuid', $variantUuid)->where('is_active', true)->firstOrFail();
             $text = $this->customization($product->allows_customization, $customization);
             $signature = hash('sha256', $text ?? '');
-            $cart = $this->activeCart($visitor->id, true);
+            $cart = $this->activeCart($visitor->id, true, $days);
             if ($cart === null) {
                 $id = $db->table('carts')->insertGetId([
                     'uuid' => (string) Str::uuid(), 'visitor_id' => $visitor->id, 'status' => 1,
-                    'last_activity_at' => $now, 'expires_at' => $now->copy()->addMinutes($this->ttl()),
+                    'last_activity_at' => $now, 'expires_at' => $this->lifetime->deadline($now, $days),
                     'created_at' => $now, 'updated_at' => $now,
                 ]);
             } else {
@@ -77,15 +86,10 @@ final class GuestCart
                     'created_at' => $now, 'updated_at' => $now,
                 ]);
             }
-            $this->touch($id);
+            $this->touch($id, $days);
         }, 3);
 
         return $token;
-    }
-
-    private function ttl(): int
-    {
-        return max(1, (int) config('guest_cart.ttl_minutes', 1440));
     }
 
     private function quantity(int $quantity): void
@@ -105,7 +109,7 @@ final class GuestCart
         return $text === '' ? null : $text;
     }
 
-    private function activeCart(int $visitorId, bool $lock = false): ?object
+    private function activeCart(int $visitorId, bool $lock = false, ?int $days = null): ?object
     {
         $query = $this->db()->table('carts')->where('visitor_id', $visitorId)->where('status', 1)
             ->where('expires_at', '>', now())->orderByDesc('id');
@@ -113,7 +117,34 @@ final class GuestCart
             $query->lockForUpdate();
         }
 
-        return $query->first();
+        $cart = $query->first();
+        if ($cart === null) {
+            return null;
+        }
+
+        // Reconcile still-active carts created with the former global TTL.
+        $expires = $this->lifetime->deadline(
+            \Carbon\CarbonImmutable::parse($cart->last_activity_at),
+            $days ?? $this->lifetime->days(),
+        );
+        if ($expires->toDateTimeString() !== $cart->expires_at) {
+            $updated = $this->db()->table('carts')->where('id', $cart->id)
+                ->where('last_activity_at', $cart->last_activity_at)->where('expires_at', $cart->expires_at)
+                ->update(['expires_at' => $expires, 'updated_at' => now()]);
+            if ($updated === 0) {
+                return null; // A concurrent change won; never overwrite it.
+            }
+            $cart->expires_at = $expires->toDateTimeString();
+            if ($expires->greaterThan(now())) {
+                $this->db()->table('visitors')->where('id', $visitorId)->where('expires_at', '<', $expires)
+                    ->update(['expires_at' => $expires, 'updated_at' => now()]);
+            }
+        }
+        if ($expires->lessThanOrEqualTo(now())) {
+            return null;
+        }
+
+        return $cart;
     }
 
     private function visitorId(?string $token, bool $lock = false): ?int
@@ -131,10 +162,11 @@ final class GuestCart
         return $id === null ? null : (int) $id;
     }
 
-    private function touch(int $id): void
+    private function touch(int $id, int $days): void
     {
+        $now = now();
         $this->db()->table('carts')->where('id', $id)->update([
-            'last_activity_at' => now(), 'expires_at' => now()->addMinutes($this->ttl()), 'updated_at' => now(),
+            'last_activity_at' => $now, 'expires_at' => $this->lifetime->deadline($now, $days), 'updated_at' => $now,
         ]);
     }
 
@@ -145,9 +177,10 @@ final class GuestCart
         }
         $db = $this->db();
         $db->transaction(function () use ($db, $token, $lineUuid, $quantity): void {
+            $days = $this->lifetime->days(true);
             $visitorId = $this->visitorId($token, true);
             abort_if($visitorId === null, 404);
-            $cart = $this->activeCart($visitorId, true);
+            $cart = $this->activeCart($visitorId, true, $days);
             abort_if($cart === null, 404);
             $query = $db->table('cart_items')->where('cart_id', $cart->id)->where('uuid', $lineUuid);
             abort_if($query->first() === null, 404);
@@ -156,7 +189,12 @@ final class GuestCart
             } else {
                 $query->update(['quantity' => $quantity, 'updated_at' => now()]);
             }
-            $this->touch($cart->id);
+            $now = now();
+            $identityExpires = $this->lifetime->identityDeadline($now, $days);
+            $db->table('visitors')->where('id', $visitorId)->update(['last_visited_at' => $now, 'updated_at' => $now]);
+            $db->table('visitors')->where('id', $visitorId)->where('expires_at', '<', $identityExpires)
+                ->update(['expires_at' => $identityExpires]);
+            $this->touch($cart->id, $days);
         }, 3);
     }
 
