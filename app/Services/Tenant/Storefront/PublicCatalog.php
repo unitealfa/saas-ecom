@@ -46,6 +46,24 @@ final class PublicCatalog
         return Category::where('record_type', 1)->where('is_active', true)->where('slug', $slug)->firstOrFail();
     }
 
+    /** @param list<int> $productIds
+     *  @return array<int, string>
+     */
+    public function cartImages(array $productIds): array
+    {
+        abort_unless(tenancy()->initialized, 403);
+        $images = [];
+        $type = (new Product)->getMorphClass();
+        $media = Media::where('collection_name', 'gallery')->where('visibility', MediaVisibilityEnum::PUBLIC->value)
+            ->where('disk', 'local')->whereIn('mime_type', ['image/jpeg', 'image/png', 'image/webp'])
+            ->where('model_type', $type)->whereIn('model_id', $productIds)->orderBy('position')->orderBy('id')->get();
+        foreach ($media as $image) {
+            $images[$image->model_id] ??= route('tenant.storefront.product-image', $image->uuid, absolute: false);
+        }
+
+        return $images;
+    }
+
     /** @return Builder<Product> */
     public function visibleProducts(): Builder
     {

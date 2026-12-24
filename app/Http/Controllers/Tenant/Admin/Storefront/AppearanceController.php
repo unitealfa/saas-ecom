@@ -209,6 +209,16 @@ final class AppearanceController extends Controller
     public function updateTemplates(Request $request): RedirectResponse
     {
         $data = $request->validate(['version' => ['required', 'integer', 'min:1'], 'published_version' => ['required', 'integer', 'min:1'], 'page' => ['required', 'string', 'max:36'], 'template' => ['nullable', 'string', 'max:255']]);
+        if ($data['page'] === 'cart') {
+            $choice = $request->validate(['template' => ['required', 'string', 'max:255'], 'replace_draft' => ['sometimes', 'accepted']]);
+            app(AppearancePublicationService::class)->applyTemplate(
+                $this->tenantActor(), (int) $data['version'], (int) $data['published_version'],
+                'cart_template', $choice['template'], replaceDraft: isset($choice['replace_draft']),
+            );
+
+            return redirect()->to(route('tenant.admin.storefront.templates', ['page' => 'home']).'#cart-templates')
+                ->with('status', 'Modèle du panier appliqué.');
+        }
         if (in_array($data['page'], ['home', 'category-default'], true)) {
             $field = $data['page'] === 'home' ? 'home_template' : 'category_template';
             abort_unless(isset($data['template']), 422);

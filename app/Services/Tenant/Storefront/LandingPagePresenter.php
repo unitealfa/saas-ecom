@@ -14,6 +14,8 @@ final class LandingPagePresenter
         private readonly PublicCatalog $catalog,
         private readonly OrderFormPreparation $form,
         private readonly LandingPageMarkup $markup,
+        private readonly AppearanceService $appearance,
+        private readonly TemplateRegistry $templates,
     ) {}
 
     public function resolve(string $slug): ContentPage
@@ -50,7 +52,12 @@ final class LandingPagePresenter
         $socialImage = preg_match('~<img\b[^>]*\ssrc="(/_aydra/landing-media/[a-f0-9-]{36}/[a-f0-9-]{36})"~i', $segments['before'].$segments['after'], $match) === 1
             ? $match[1] : null;
 
+        $headerId = ! $preview && \Illuminate\Support\Facades\Schema::connection('tenant')->hasTable('storefront_appearances')
+            ? $this->appearance->published()['header'] : 'classic';
+        $cartHeaderStyle = $this->templates->forDisplay('header', $headerId)['style'];
+
         return [
+            'cartHeaderStyle' => $cartHeaderStyle,
             'page' => $page, 'segments' => $segments, 'profile' => $profile, 'socialImage' => $socialImage,
             'orderForm' => $orderForm, 'product' => $orderForm['product'] ?? null,
             'preview' => $preview,

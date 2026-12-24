@@ -66,10 +66,17 @@
         @foreach ($template['sections'] as $section)
             @switch($section)
                 @case('brand')
+                    @if ($template['family'] === 'header')
+                        <div class="flex flex-wrap items-center justify-between gap-3">
+                    @endif
                     <a href="{{ $data['home_url'] ?? route('tenant.home', absolute: false) }}" class="inline-flex {{ $logoPosition }} items-center gap-3 font-semibold">
                         @if (! empty($data['profile']['logo_url']))<img src="{{ $data['profile']['logo_url'] }}" alt="" class="{{ $logo }} object-contain">@else<span aria-hidden="true" class="{{ $logo }} grid place-items-center rounded-full bg-zinc-100 text-zinc-900">◯</span>@endif
                         {{ $data['profile']['shop_name'] }}
                     </a>
+                    @if ($template['family'] === 'header')
+                            @include('storefront.components.cart-link', ['cartStyle' => $style])
+                        </div>
+                    @endif
                     @break
                 @case('navigation')
                     <details @if (($style['mobile_menu'] ?? 'open') === 'open') open @endif><summary class="cursor-pointer">Menu</summary>

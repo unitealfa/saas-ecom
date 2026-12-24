@@ -22,7 +22,7 @@ use Throwable;
 
 final class AppearancePublicationService
 {
-    private const array TEMPLATES = ['header_template', 'footer_template', 'home_template', 'category_template'];
+    private const array TEMPLATES = ['header_template', 'footer_template', 'home_template', 'category_template', 'cart_template'];
 
     public function __construct(private readonly AppearanceMediaService $media, private readonly TemplateRegistry $templates) {}
 
@@ -159,9 +159,12 @@ final class AppearancePublicationService
 
     public function applyTemplate(User $actor, int $expectedVersion, int $expectedPublishedVersion, string $field, ?string $template, ?string $categoryUuid = null, bool $replaceDraft = false): void
     {
-        $families = ['header_template' => 'header', 'footer_template' => 'footer', 'home_template' => 'home', 'category_template' => 'category', 'category_override' => 'category'];
+        $families = ['header_template' => 'header', 'footer_template' => 'footer', 'home_template' => 'home', 'category_template' => 'category', 'cart_template' => 'cart', 'category_override' => 'category'];
         abort_unless(isset($families[$field]) && ($field === 'category_override' || $template !== null), 422);
-        abort_if($replaceDraft && ! in_array($field, ['header_template', 'footer_template'], true), 422);
+        abort_if($replaceDraft && ! in_array($field, ['header_template', 'footer_template', 'cart_template'], true), 422);
+        if ($field === 'cart_template') {
+            abort_unless(\Illuminate\Support\Facades\Schema::connection('tenant')->hasColumn('storefront_appearances', 'cart_template'), 409);
+        }
         if ($template !== null) {
             $this->templates->resolve($families[$field], $template);
         }
@@ -238,7 +241,10 @@ final class AppearancePublicationService
             if ($draft->version !== $expectedVersion) {
                 throw ValidationException::withMessages(['version' => 'Cette configuration a été modifiée. Rechargez la page.']);
             }
-            foreach (['header_template' => 'header', 'footer_template' => 'footer', 'home_template' => 'home', 'category_template' => 'category'] as $field => $family) {
+            foreach (['header_template' => 'header', 'footer_template' => 'footer', 'home_template' => 'home', 'category_template' => 'category', 'cart_template' => 'cart'] as $field => $family) {
+                if ($field === 'cart_template' && ! isset($draft->{$field})) {
+                    continue;
+                }
                 $this->templates->resolve($family, $draft->{$field});
             }
             $pages = $draft->pages()->orderBy('id')->lockForUpdate()->get();
@@ -282,7 +288,8 @@ final class AppearancePublicationService
                         'position' => $image->position])->save();
                 }
             }
-            $published->forceFill([...$draft->only(self::TEMPLATES), 'version' => $published->version + 1])->save();
+            $fields = array_values(array_filter(self::TEMPLATES, fn (string $field): bool => $field !== 'cart_template' || isset($draft->{$field})));
+            $published->forceFill([...$draft->only($fields), 'version' => $published->version + 1])->save();
             $draft->forceFill(['version' => $draft->version + 1])->save();
             activity()->causedBy($actor)->performedOn($published)->event('storefront_appearance_published')
                 ->withProperties(['draft_version' => $expectedVersion, 'published_version' => $published->version])

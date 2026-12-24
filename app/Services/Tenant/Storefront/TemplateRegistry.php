@@ -12,6 +12,7 @@ final class TemplateRegistry
         'footer' => 'footers',
         'home' => 'home',
         'category' => 'categories',
+        'cart' => 'carts',
     ];
 
     /** @var array<string, array<string, array<string, mixed>>> */

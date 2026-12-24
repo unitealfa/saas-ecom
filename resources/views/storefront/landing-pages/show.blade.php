@@ -37,19 +37,25 @@
     @endif
 </head>
 <body class="min-h-screen bg-white text-zinc-900">
+    @unless ($preview)
+        <nav aria-label="Panier de la boutique" class="{{ ($cartHeaderStyle['colour'] ?? 'light') === 'dark' ? 'bg-zinc-900 text-white' : 'bg-white text-zinc-900' }}">
+            <div class="mx-auto {{ ($cartHeaderStyle['width'] ?? 'wide') === 'narrow' ? 'max-w-4xl' : 'max-w-7xl' }} flex justify-end px-4 py-2">
+                @include('storefront.components.cart-link', ['cartStyle' => $cartHeaderStyle])
+            </div>
+        </nav>
+    @endunless
     <main class="min-w-0" data-landing-page>
         <h1 class="sr-only">{{ $renderTitle }}</h1>
         <div class="aydra-landing-content flow-root isolate min-w-0 overflow-hidden">{!! $segments['before'] !!}</div>
         <div id="aydra-order-form" class="{{ $segments['form_html'] !== '' ? 'mx-auto w-full min-w-0 flow-root isolate overflow-hidden py-4' : 'mx-auto w-full max-w-3xl space-y-5 px-4 py-8 sm:px-6' }}">
             @if ($orderForm !== null)
                 @if ($segments['form_html'] !== '')
-                    <p class="mx-auto max-w-3xl px-4 py-3 text-sm text-zinc-700" role="note">La commande n'est pas encore disponible. Ne saisissez pas de véritables coordonnées : les champs sont uniquement destinés à la démonstration et ne sont pas transmis.</p>
-                    {!! app(\App\Services\Tenant\Storefront\LandingOrderLayout::class)->render($segments['form_html'], view('storefront.components.order-preparation', ['orderForm' => $orderForm, 'landingPage' => true])->render()) !!}
-                    <p role="status" class="mx-auto max-w-3xl px-4 py-3 text-sm">La prise de commande n'est pas encore disponible.</p>
+                    @if ($preview)<p class="mx-auto max-w-3xl px-4 py-3 text-sm text-zinc-700" role="note">Prévisualisation de la page. L’ajout au panier est désactivé.</p>@endif
+                    {!! app(\App\Services\Tenant\Storefront\LandingOrderLayout::class)->render($segments['form_html'], view('storefront.components.order-preparation', ['orderForm' => $orderForm, 'landingPage' => true, 'cartEnabled' => ! $preview])->render()) !!}
                     <noscript>Activez JavaScript pour modifier les sélections et consulter les prix. Aucune commande ne peut être envoyée.</noscript>
                 @else
                     <h2 class="text-2xl font-semibold">{{ $product['name'] }}</h2>
-                    @include('storefront.components.order-preparation', ['orderForm' => $orderForm, 'landingPage' => true])
+                    @include('storefront.components.order-preparation', ['orderForm' => $orderForm, 'landingPage' => true, 'cartEnabled' => ! $preview])
                 @endif
             @else
                 <p class="rounded-lg border p-4">Le formulaire sera disponible lorsque le produit sera publié et accessible.</p>

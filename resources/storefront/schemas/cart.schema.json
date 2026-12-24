@@ -1,0 +1,42 @@
+{
+  "type": "object",
+  "required": [
+    "family",
+    "sections",
+    "style"
+  ],
+  "properties": {
+    "family": {
+      "const": "cart"
+    },
+    "sections": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "items",
+          "summary"
+        ]
+      }
+    },
+    "style": {
+      "type": "object",
+      "required": [
+        "cart_layout"
+      ],
+      "properties": {
+        "cart_layout": {
+          "type": "string",
+          "enum": [
+            "stacked",
+            "compact",
+            "sidebar"
+          ]
+        }
+      }
+    }
+  }
+}
