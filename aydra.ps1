@@ -1135,28 +1135,48 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
 
         # A9: reuse the existing operation lock, never invoke the launcher recursively.
         . (Join-Path $dockerDir 'AydraStartup.ps1')
-        $recovering = Test-Path -LiteralPath (Join-Path $root 'dev-sync-incomplete.json')
-        if ($recovering) {
-            $null = Get-AydraPrivateFile (Join-Path $root 'dev-sync-incomplete.json')
-            $recoveryPython = Get-Command python.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
-            $digest = @(& $recoveryPython.Source -B (Join-Path $dockerDir 'AydraStartup.py') --root $root --inspect-sync-marker)
-            if ($LASTEXITCODE -ne 0 -or $digest.Count -ne 1 -or $digest[0] -cnotmatch '^[0-9a-f]{64}$') { throw 'DEV recovery marker invalid or data incident unresolved. Marker retained.' }
-            $script:AydraSyncRecoveryHash = $digest[0]
-            Assert-AydraNoInterruptedSync $root
-            Write-Host 'DEV interrupted batch: controlled rebuild; original marker retained until verification.' -ForegroundColor Yellow
-            Stop-AydraProfile $profile
-        }
-        try {
-            $startupProof = Invoke-AydraStartupMaintenance -Profile $profile -Root $root -Repo $PSScriptRoot -ReadOnly:$recovering -Manual:$Manual
-            Start-AydraProfile -Profile $profile -Build:($recovering -or (Test-AydraDevBuildNeeded $profile)) -StartupProof $startupProof
-        } catch {
-            if ($recovering) {
-                Write-Warning 'Recovery failed. Marker retained. Attempting graceful DEV shutdown.'
+        # AYDRA A9: retry only a stale source proof, with the normal checks intact.
+        for ($a9Attempt = 1; $a9Attempt -le 3; $a9Attempt++) {
+            try {
+                $recovering = Test-Path -LiteralPath (Join-Path $root 'dev-sync-incomplete.json')
+                if ($recovering) {
+                    $null = Get-AydraPrivateFile (Join-Path $root 'dev-sync-incomplete.json')
+                    $recoveryPython = Get-Command python.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
+                    $digest = @(& $recoveryPython.Source -B (Join-Path $dockerDir 'AydraStartup.py') --root $root --inspect-sync-marker)
+                    if ($LASTEXITCODE -ne 0 -or $digest.Count -ne 1 -or $digest[0] -cnotmatch '^[0-9a-f]{64}$') { throw 'DEV recovery marker invalid or data incident unresolved. Marker retained.' }
+                    $script:AydraSyncRecoveryHash = $digest[0]
+                    Assert-AydraNoInterruptedSync $root
+                    Write-Host 'DEV interrupted batch: controlled rebuild; original marker retained until verification.' -ForegroundColor Yellow
+                    Stop-AydraProfile $profile
+                }
+                try {
+                    $startupProof = Invoke-AydraStartupMaintenance -Profile $profile -Root $root -Repo $PSScriptRoot -ReadOnly:$recovering -Manual:$Manual
+                    Start-AydraProfile -Profile $profile -Build:($recovering -or (Test-AydraDevBuildNeeded $profile)) -StartupProof $startupProof
+                } catch {
+                    if ($recovering) {
+                        Write-Warning 'Recovery failed. Marker retained. Attempting graceful DEV shutdown.'
+                        Stop-AydraProfile $profile
+                    }
+                    throw
+                } finally {
+                    $script:AydraSyncRecoveryHash = $null
+                }
+                break
+            } catch {
+                $a9Failure = $_
+                if ($a9Failure.Exception.Message -cne 'A9 source inputs changed; startup/maintenance refused.' -or $Manual) {
+                    throw
+                }
+                Write-Warning 'A9 source proof became stale. Stopping DEV gracefully before a fresh preflight.'
                 Stop-AydraProfile $profile
+                Assert-AydraNoDevWatcher $root
+                Assert-AydraNoMaintenanceIncident $root
+                if ($a9Attempt -ge 3) {
+                    throw $a9Failure
+                }
+                Write-Host "A9: fresh preflight attempt $($a9Attempt + 1)/3. Recovery markers remain protected." -ForegroundColor Yellow
+                Start-Sleep -Seconds (2 * $a9Attempt)
             }
-            throw
-        } finally {
-            $script:AydraSyncRecoveryHash = $null
         }
         if (-not $recovering) {
             try { $null = Invoke-AydraLocalLandingUpgrade -Profile $profile -Root $root -Repo $PSScriptRoot -StartupProof $startupProof -Profiles $profiles -HistoricalDirectory $HistoricalDirectory }
