@@ -14,6 +14,7 @@ use App\Models\Tenant\Shop\Shop;
 use App\Models\Tenant\Users\User;
 use App\Services\Tenant\Authorization\TenantAccess;
 use App\Services\Tenant\Authorization\TenantQuotaService;
+use App\Services\Tenant\Storefront\GuestCartLifetime;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -146,7 +147,13 @@ class ShopProfileService
                     Gate::forUser($actor)->authorize('branding', $shop);
                     $values['favicon_media_id'] = $this->storeBranding($shop, $actor, $favicon, 'shop-favicon', $written);
                 }
+                if (isset($values['cart_lifetime_days'])) {
+                    app(GuestCartLifetime::class)->deadline(now(), (int) $values['cart_lifetime_days']);
+                }
                 $shop->forceFill($values)->save();
+                if ($shop->wasChanged('cart_lifetime_days')) {
+                    app(GuestCartLifetime::class)->rebaseActiveCarts($shop->getConnection(), $shop->cart_lifetime_days);
+                }
                 activity()->causedBy($actor)->performedOn($shop)->event('shop_profile_updated')
                     ->withProperties(['changed_fields' => array_keys($values)])->log('Profil de la boutique modifié.');
                 $shop->getConnection()->afterCommit(function () use (&$committed): void {

@@ -40,6 +40,12 @@ final class GuestCartController extends Controller
         ])->header('Cache-Control', 'private, no-store');
     }
 
+    private function cartCookie(Request $request, string $token, GuestCart $cart): Cookie
+    {
+        return Cookie::create(GuestCart::COOKIE, $token, $cart->cookieExpiresAt())
+            ->withPath('/')->withDomain(null)->withSecure($request->isSecure())->withHttpOnly(true)->withSameSite('lax');
+    }
+
     public function add(Request $request, string $product, GuestCart $cart)
     {
         $this->guard();
@@ -50,8 +56,7 @@ final class GuestCartController extends Controller
         ]);
         $token = $cart->add($request->cookie(GuestCart::COOKIE), $product, $data['variant_uuid'],
             (int) $data['quantity'], $data['customization'] ?? null);
-        $cookie = Cookie::create(GuestCart::COOKIE, $token, now()->addMinutes(GuestCart::COOKIE_MINUTES)->toDateTimeImmutable())
-            ->withPath('/')->withDomain(null)->withSecure($request->isSecure())->withHttpOnly(true)->withSameSite('lax');
+        $cookie = $this->cartCookie($request, $token, $cart);
 
         return response()->json(['message' => 'Produit ajouté au panier.'])
             ->withCookie($cookie)->header('Cache-Control', 'private, no-store');
@@ -63,7 +68,8 @@ final class GuestCartController extends Controller
         $data = $request->validate(['quantity' => ['required', 'integer', 'min:1', 'max:2147483647']]);
         $cart->change($request->cookie(GuestCart::COOKIE), $line, (int) $data['quantity']);
 
-        return to_route('tenant.storefront.cart')->with('cart_status', 'Quantité mise à jour.');
+        return to_route('tenant.storefront.cart')->with('cart_status', 'Quantité mise à jour.')
+            ->withCookie($this->cartCookie($request, $request->cookie(GuestCart::COOKIE), $cart));
     }
 
     public function remove(Request $request, string $line, GuestCart $cart)
@@ -71,6 +77,7 @@ final class GuestCartController extends Controller
         $this->guard();
         $cart->change($request->cookie(GuestCart::COOKIE), $line, null);
 
-        return to_route('tenant.storefront.cart')->with('cart_status', 'Article retiré.');
+        return to_route('tenant.storefront.cart')->with('cart_status', 'Article retiré.')
+            ->withCookie($this->cartCookie($request, $request->cookie(GuestCart::COOKIE), $cart));
     }
 }
