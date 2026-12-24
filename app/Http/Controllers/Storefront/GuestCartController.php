@@ -35,7 +35,7 @@ final class GuestCartController extends Controller
 
         $cartTemplate = app(\App\Services\Tenant\Storefront\TemplateRegistry::class)->forDisplay('cart', $templates['cart'] ?? 'classic');
 
-        return response()->view('storefront.cart.show', $cart->read($request->cookie(GuestCart::COOKIE)) + ['cartTemplate' => $cartTemplate, 
+        return response()->view('storefront.cart.show', $cart->read($request->cookie(GuestCart::COOKIE)) + ['cartTemplate' => $cartTemplate,
             'currency' => $profile['currency'] ?? 'DZD', 'data' => $data, 'templates' => $templates,
         ])->header('Cache-Control', 'private, no-store');
     }
