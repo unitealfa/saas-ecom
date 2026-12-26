@@ -46,6 +46,11 @@ return [
             'driver' => 'session',
             'provider' => 'tenant_users',
         ],
+
+        'customer' => [
+            'driver' => 'session',
+            'provider' => 'tenant_customers',
+        ],
     ],
 
     /*
@@ -73,6 +78,11 @@ return [
         'tenant_users' => [
             'driver' => 'eloquent',
             'model' => App\Models\Tenant\Users\User::class,
+        ],
+
+        'tenant_customers' => [
+            'driver' => 'eloquent',
+            'model' => App\Models\Tenant\Customers\Customer::class,
         ],
 
         // 'users' => [

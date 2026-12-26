@@ -14,3 +14,7 @@
     </svg>
     <span>Mon panier</span>
 </a>
+<a href="{{ route('tenant.storefront.customer.login', absolute: false) }}"
+   class="inline-flex shrink-0 items-center gap-2 rounded-md font-medium {{ $cartSpacing }} focus-visible:outline-2 focus-visible:outline-offset-2">
+    <span>Mon compte</span>
+</a>
