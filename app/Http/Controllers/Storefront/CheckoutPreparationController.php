@@ -9,6 +9,8 @@ use App\Services\Central\Geography\GeographyCatalog;
 use App\Services\Central\Users\PhoneNumberNormalizer;
 use App\Services\Tenant\Shop\ShopProfileCatalog;
 use App\Services\Tenant\Storefront\GuestCart;
+use App\Services\Tenant\Shipping\CustomerShippingRates;
+use Brick\Math\BigDecimal;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -44,12 +46,12 @@ final class CheckoutPreparationController extends Controller
 
         return response()->view('storefront.checkout.prepare', [
             'basket' => $basket, 'profile' => $profiles->publicProfile(), 'options' => $options,
-            'province' => $province, 'input' => [], 'review' => null, 'errors' => new \Illuminate\Support\MessageBag,
+            'province' => $province, 'input' => [], 'review' => null, 'shippingFee' => null, 'orderTotal' => null, 'errors' => new \Illuminate\Support\MessageBag,
         ])->header('Cache-Control', 'private, no-store');
     }
 
     public function review(Request $request, GuestCart $cart, ShopProfileCatalog $profiles,
-        GeographyCatalog $geography, PhoneNumberNormalizer $phones)
+        GeographyCatalog $geography, PhoneNumberNormalizer $phones, CustomerShippingRates $rates)
     {
         $basket = $this->cart($request, $cart);
         if (! $this->usable($basket)) {
@@ -79,12 +81,22 @@ final class CheckoutPreparationController extends Controller
             }
         }
         $errors = $validator->errors();
+        $shippingFee = null;
+        $orderTotal = null;
+        if ($errors->isEmpty()) {
+            $shippingFee = $rates->find($data['province_uuid'], $data['municipality_uuid']);
+            if ($shippingFee === null) {
+                $errors->add('municipality_uuid', 'La livraison à domicile est indisponible pour cette commune.');
+            } else {
+                $orderTotal = (string) BigDecimal::of($basket['total'])->plus($shippingFee)->toScale(2);
+            }
+        }
         $province = is_string($input['province_uuid'] ?? null) ? $input['province_uuid'] : null;
 
         return response()->view('storefront.checkout.prepare', [
             'basket' => $basket, 'profile' => $profiles->publicProfile(), 'options' => $options,
             'province' => $province, 'input' => array_map(fn ($value): string => is_string($value) ? $value : '', $input), 'errors' => $errors,
-            'review' => $errors->isEmpty() ? $data : null,
+            'review' => $errors->isEmpty() ? $data : null, 'shippingFee' => $shippingFee, 'orderTotal' => $orderTotal,
         ], $errors->isEmpty() ? 200 : 422)->header('Cache-Control', 'private, no-store');
     }
 }

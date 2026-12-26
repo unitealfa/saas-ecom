@@ -80,7 +80,13 @@
                 </div>
             @endforeach
             <p class="font-semibold">Sous-total {{ $basket['total'] }} {{ $profile['currency'] ?? 'DZD' }}</p>
-            <p class="text-xs text-zinc-600">Les frais de livraison restent à déterminer.</p>
+            @if ($shippingFee !== null)
+                <p>Livraison à domicile {{ $shippingFee }} {{ $profile['currency'] ?? 'DZD' }}</p>
+                <p class="font-semibold">Total {{ $orderTotal }} {{ $profile['currency'] ?? 'DZD' }}</p>
+                <p class="text-xs text-zinc-600">Le prix sera vérifié à nouveau lors de la commande.</p>
+            @else
+                <p class="text-xs text-zinc-600">Les frais de livraison seront affichés après la sélection de la commune.</p>
+            @endif
         </aside>
     </div>
 </main>

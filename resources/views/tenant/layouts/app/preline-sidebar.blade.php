@@ -10,6 +10,7 @@
     if ($access->allows('update', \App\Models\Tenant\Catalog\Tag::class)) $catalog[] = ['Étiquettes', 'tag', route('tenant.admin.tags.index', absolute: false), request()->routeIs('tenant.admin.tags.*')];
     elseif ($access->allows('create', \App\Models\Tenant\Catalog\Tag::class)) $catalog[] = ['Créer une étiquette', 'tag', route('tenant.admin.tags.create', absolute: false), request()->routeIs('tenant.admin.tags.*')];
     if ($access->allows('viewAny', \App\Models\Tenant\Products\ProductVariant::class)) $catalog[] = ['Stock', 'archive-box', route('tenant.admin.stock.index', absolute: false), request()->routeIs('tenant.admin.stock.*')];
+    if ($access->allows('viewAny', \App\Models\Tenant\Shipping\CustomerShippingRate::class)) $catalog[] = ['Tarifs de livraison', 'truck', route('tenant.admin.shipping.rates.index', absolute: false), request()->routeIs('tenant.admin.shipping.rates.*')];
     $shop = [];
     if ($actor && $actor->can('shop.profile.view')) $shop[] = ['Profil de la boutique', 'building-storefront', route('tenant.admin.shop.profile', absolute: false), request()->routeIs('tenant.admin.shop.profile')];
     if ($actor && (\App\Services\Tenant\Authorization\TenantAccess::allows($actor, 'shop.storefront.view')

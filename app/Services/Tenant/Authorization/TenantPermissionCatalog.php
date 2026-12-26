@@ -27,6 +27,8 @@ final class TenantPermissionCatalog
         'shop.stock.record' => 'Enregistrer le stock initial et les réceptions',
         'shop.stock.adjust' => 'Ajuster le stock après inventaire',
         'shop.stock.transform' => 'Enregistrer une transformation entre variantes',
+        'shop.delivery.rates.view' => 'Consulter les tarifs de livraison client',
+        'shop.delivery.rates.update' => 'Gérer les tarifs de livraison client',
         'shop.categories.view' => 'Consulter les catégories',
         'shop.categories.create' => 'Créer une catégorie',
         'shop.categories.update' => 'Modifier et organiser les catégories',
