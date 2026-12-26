@@ -16,6 +16,7 @@ Route::controller(\App\Http\Controllers\Storefront\CustomerAccountController::cl
         Route::get('/verification', 'showCode')->name('verify');
         Route::post('/verification', 'verify')->middleware('throttle:6,1')->name('verify.store');
         Route::get('/', 'profile')->name('profile');
+        Route::get('/commandes', 'orders')->name('orders');
         Route::put('/', 'update')->name('update');
         Route::post('/deconnexion', 'logout')->name('logout');
     });

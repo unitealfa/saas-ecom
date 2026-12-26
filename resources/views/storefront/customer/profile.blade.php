@@ -12,5 +12,6 @@
         <label class="block text-sm font-medium">Téléphone *<input class="mt-1 w-full rounded-lg border-indigo-200" type="tel" name="phone" required value="{{ old('phone', $customer->phone) }}"></label>
         <button class="rounded-lg bg-indigo-700 px-5 py-2.5 font-semibold text-white">Enregistrer</button>
     </form>
+    <a href="{{ route('tenant.storefront.customer.orders', absolute: false) }}" class="mt-4 inline-block font-semibold text-indigo-700">Mes commandes</a>
     <form method="post" action="{{ route('tenant.storefront.customer.logout') }}" class="mt-4">@csrf<button class="font-semibold text-indigo-700">Se déconnecter</button></form>
 </main></body></html>

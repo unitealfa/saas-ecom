@@ -4,6 +4,7 @@
     <a href="{{ route('tenant.home') }}" class="text-sm font-semibold text-indigo-700">← Retour à la boutique</a>
     <h1 class="mt-6 text-3xl font-semibold">Votre compte boutique</h1>
     <p class="mt-2 text-indigo-700">Connectez-vous avec un code reçu par e-mail pour accéder à votre profil.</p>
+    @if (session('status'))<p role="status" class="mt-5 rounded-xl bg-white p-4">{{ session('status') }}</p>@endif
     @if ($errors->any())<div role="alert" class="mt-5 rounded-xl bg-red-50 p-4 text-red-800">{{ $errors->first() }}</div>@endif
     <div class="mt-8 grid gap-6 md:grid-cols-2">
         <form method="post" action="{{ route('tenant.storefront.customer.code.request') }}" class="space-y-4 rounded-2xl bg-white p-6 shadow-sm">@csrf
