@@ -73,13 +73,6 @@ Route::middleware([
         require __DIR__.'/tenant/admin/content-pages.php';
 
     Route::middleware(['auth:tenant', EnsureActiveTenantAccount::class])->group(function (): void {
-        Route::controller(\App\Http\Controllers\Tenant\Admin\Orders\OrderController::class)
-            ->prefix('admin/orders')->name('admin.orders.')->group(function (): void {
-                Route::get('/', 'index')->name('index');
-                Route::get('{order}', 'show')->whereUuid('order')->name('show');
-                Route::post('{order}/cancel', 'cancel')->whereUuid('order')->name('cancel');
-                Route::post('{order}/confirm', 'confirm')->whereUuid('order')->name('confirm');
-            });
         Route::controller(\App\Http\Controllers\Tenant\Admin\Shipping\CustomerShippingRateController::class)
             ->prefix('admin/delivery-rates')->name('admin.shipping.rates.')->group(function (): void {
                 Route::get('/', 'index')->name('index');
@@ -96,6 +89,7 @@ Route::middleware([
         Route::get('admin/products/{product}/promotions', [ProductPromotionController::class, 'index'])->whereUuid('product')->name('admin.products.promotions');
         Route::post('admin/products/{product}/promotions', [ProductPromotionController::class, 'store'])->whereUuid('product')->name('admin.products.promotions.store');
         Route::patch('admin/products/{product}/promotions/{promotion}', [ProductPromotionController::class, 'toggle'])->whereUuid(['product', 'promotion'])->name('admin.products.promotions.toggle');
+        require __DIR__.'/tenant/admin/orders.php';
         require __DIR__.'/tenant/admin/storefront.php';
         Route::patch('admin/products/{product}/publication', ProductPublicationController::class)->whereUuid('product')->name('admin.products.publication');
         Route::get('admin/products/{product}/images', [ProductImageController::class, 'index'])->whereUuid('product')->name('admin.products.images');

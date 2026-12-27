@@ -7,6 +7,7 @@ use App\Models\Tenant\Permissions\Permission;
 final class TenantPermissionCatalog
 {
     public const array ALL = [
+        'shop.orders.view' => 'Consulter les commandes de la boutique',
         'shop.storefront.view' => 'Consulter l’apparence de la boutique',
         'shop.storefront.preview' => 'Prévisualiser le brouillon de la vitrine',
         'shop.storefront.templates.update' => 'Modifier les templates des pages',
@@ -29,7 +30,6 @@ final class TenantPermissionCatalog
         'shop.stock.transform' => 'Enregistrer une transformation entre variantes',
         'shop.delivery.rates.view' => 'Consulter les tarifs de livraison client',
         'shop.delivery.rates.update' => 'Gérer les tarifs de livraison client',
-        'shop.orders.view' => 'Consulter les commandes de la boutique',
         'shop.orders.cancel' => 'Annuler une commande en attente et libérer son stock',
         'shop.orders.confirm' => 'Confirmer une commande après échange avec le client',
         'shop.categories.view' => 'Consulter les catégories',
