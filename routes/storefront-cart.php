@@ -15,3 +15,5 @@ Route::get('/commande/preparer', [\App\Http\Controllers\Storefront\CheckoutPrepa
     ->middleware([\App\Http\Middleware\Tenant\EnsureStorefrontCustomer::class, 'throttle:60,1'])->name('storefront.checkout.prepare');
 Route::post('/commande/preparer', [\App\Http\Controllers\Storefront\CheckoutPreparationController::class, 'review'])
     ->middleware([\App\Http\Middleware\Tenant\EnsureStorefrontCustomer::class, 'throttle:20,1'])->name('storefront.checkout.review');
+Route::post('/commande', [\App\Http\Controllers\Storefront\CheckoutPreparationController::class, 'submit'])
+    ->middleware([\App\Http\Middleware\Tenant\EnsureStorefrontCustomer::class, 'throttle:20,1'])->name('storefront.checkout.submit');

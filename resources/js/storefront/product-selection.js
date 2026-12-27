@@ -107,14 +107,17 @@ if (root) {
         const state = {amount: null, revision: 0, timer: null, pending: null};
         states.set(line, state);
         const cartButton = line.querySelector('[data-cart-add]');
+        const checkoutButton = line.querySelector('[data-cart-checkout]');
         const cartMessage = line.querySelector('[data-cart-message]');
         state.adding = false;
         function syncCart() {
             if (cartButton) cartButton.disabled = state.adding || state.amount === null || !state.variant;
+            if (checkoutButton) checkoutButton.disabled = state.adding || state.amount === null || !state.variant;
         }
+        state.syncCart = syncCart;
         syncCart();
-        cartButton?.addEventListener('click', async () => {
-            if (cartButton.disabled) return;
+        async function addToCart(checkout) {
+            if (state.adding || state.amount === null || !state.variant) return;
             const custom = line.querySelector('[data-customization]');
             if (custom && !custom.reportValidity()) return;
             if (!quantity.reportValidity() || !state.variant) {
@@ -124,6 +127,7 @@ if (root) {
             state.adding = true;
             syncCart();
             cartMessage.textContent = 'Ajout en cours…';
+            let redirecting = false;
             try {
                 const response = await fetch(root.dataset.cartUrl, {
                     method: 'POST', credentials: 'same-origin', redirect: 'error',
@@ -138,14 +142,24 @@ if (root) {
                     cartMessage.textContent = first || 'Ajout impossible. Vérifiez le produit et réessayez.';
                 } else {
                     cartMessage.textContent = 'Produit ajouté au panier.';
+                    if (checkout) {
+                        const destination = new URL(root.dataset.checkoutUrl, location.origin);
+                        if (destination.origin !== location.origin) throw new Error('Invalid checkout origin');
+                        location.assign(destination.href);
+                        redirecting = true;
+                    }
                 }
             } catch {
                 cartMessage.textContent = 'Résultat incertain. Vérifiez votre panier avant de réessayer.';
             } finally {
-                state.adding = false;
-                syncCart();
+                if (!redirecting) {
+                    state.adding = false;
+                    syncCart();
+                }
             }
-        });
+        }
+        cartButton?.addEventListener('click', () => addToCart(false));
+        checkoutButton?.addEventListener('click', () => addToCart(true));
         const optionStatus = line.querySelector('[data-option-status]');
         function selectedValue(field) {
             return field.querySelector('select')?.value ?? field.querySelector('input:checked')?.value;
@@ -289,6 +303,10 @@ if (root) {
     });
     // Refresh quotes on reconnect or returning to the tab; never replace the form.
     function refreshPrices() { for (const state of states.values()) state.update(); }
+    window.addEventListener('pageshow', event => {
+        if (!event.persisted) return;
+        for (const state of states.values()) { state.adding = false; state.syncCart(); }
+    });
     window.addEventListener('online', refreshPrices);
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') refreshPrices();

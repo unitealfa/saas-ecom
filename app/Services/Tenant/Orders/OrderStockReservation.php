@@ -55,27 +55,31 @@ final class OrderStockReservation
             throw new LogicException('Les articles de commande sont incohérents.');
         }
         $target = $reserve ? 1 : 2;
-        if ($items->every(fn ($item): bool => (int) $item->reservation_status === $target)) {
+        $alreadyApplied = $items->every(fn ($item): bool => (int) $item->reservation_status === $target);
+        if ($alreadyApplied && ! $reserve) {
             return;
         }
-        if (! $items->every(fn ($item): bool => $reserve ? $item->reservation_status === null : (int) $item->reservation_status === 1)) {
+        if (! $alreadyApplied && ! $items->every(fn ($item): bool => $reserve ? $item->reservation_status === null : (int) $item->reservation_status === 1)) {
             throw ValidationException::withMessages(['stock' => 'Les réservations ont changé. Actualisez la commande.']);
         }
         foreach ($variants as $variant) {
             $product = $products->get($variant->product_id);
-            if ($reserve && ($variant->trashed() || ! $variant->is_active || $product === null || $product->trashed()
+            if ($reserve && ! $alreadyApplied && ($variant->trashed() || ! $variant->is_active || $product === null || $product->trashed()
                 || $product->status !== PublicationStatusEnum::PUBLISHED || $product->quota_disabled_at !== null)) {
                 throw ValidationException::withMessages(['stock' => 'Un article n’est plus disponible. Actualisez votre panier.']);
             }
-            if (! $this->stock->consistent($variant)) {
+            if (! $this->stock->consistent($variant, $this->stock->reconciliation($variant, true))) {
                 throw ValidationException::withMessages(['stock' => 'Le stock est incohérent ; un rapprochement est nécessaire.']);
             }
             $quantity = (int) $items->where('variant_id', $variant->id)->sum('quantity');
-            if ($quantity <= 0 || ($reserve && $quantity > $variant->physical_stock - $variant->reserved_stock)
+            if ($quantity <= 0 || ($reserve && ! $alreadyApplied && $quantity > $variant->physical_stock - $variant->reserved_stock)
                 || (! $reserve && $quantity > $variant->reserved_stock)) {
                 throw ValidationException::withMessages(['stock' => $reserve
                     ? 'Le stock disponible est insuffisant pour cette commande.' : 'La réservation ne correspond plus au stock.']);
             }
+        }
+        if ($alreadyApplied) {
+            return;
         }
         $correlation = (string) Str::uuid();
         foreach ($items as $item) {
@@ -86,7 +90,8 @@ final class OrderStockReservation
             $now = now();
             $db->table('stock_movements')->insert([
                 'uuid' => (string) Str::uuid(), 'variant_id' => $variant->id, 'order_item_id' => $item->id,
-                'variant_sequence' => (int) $db->table('stock_movements')->where('variant_id', $variant->id)->max('variant_sequence') + 1,
+                'variant_sequence' => (int) $db->table('stock_movements')->where('variant_id', $variant->id)
+                    ->orderByDesc('variant_sequence')->lockForUpdate()->value('variant_sequence') + 1,
                 'type' => $reserve ? 3 : 4, 'physical_delta' => 0, 'reserved_delta' => $reserve ? $quantity : -$quantity,
                 'quarantine_delta' => 0, 'return_received_delta' => 0, 'return_restocked_delta' => 0,
                 'return_lost_delta' => 0, 'return_missing_delta' => 0,

@@ -7,6 +7,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
+use Symfony\Component\Process\InputStream;
+use Symfony\Component\Process\Process;
 
 beforeEach(function (): void {
     $this->artisan('migrate', ['--no-interaction' => true])->assertSuccessful();
@@ -62,7 +64,41 @@ test('the last unit is reserved once and a second order cannot reserve it', func
             $orders[] = [$orderId, $revisionId];
         }
         $service = app(OrderStockReservation::class);
-        $db->transaction(fn () => $service->reserve(...$orders[0]));
+        $central = DB::connection('mysql')->getDatabaseName();
+        $input = new InputStream();
+        $worker = base_path('tests/Support/OrderReservationWorker.php');
+        $first = new Process([PHP_BINARY, $worker, $central, (string) tenant()->getTenantKey(), (string) $orders[0][0], (string) $orders[0][1], '1']);
+        $second = new Process([PHP_BINARY, $worker, $central, (string) tenant()->getTenantKey(), (string) $orders[1][0], (string) $orders[1][1], '0']);
+        $first->setInput($input)->setTimeout(45)->start();
+        try {
+            $output = '';
+            $deadline = microtime(true) + 20;
+            while (! str_contains($output, "reserved\n") && $first->isRunning() && microtime(true) < $deadline) {
+                $output .= $first->getIncrementalOutput();
+                usleep(50000);
+            }
+            expect($output)->toContain("reserved\n");
+            $second->setTimeout(45)->start();
+            $started = '';
+            $deadline = microtime(true) + 20;
+            while (! str_contains($started, "started\n") && $second->isRunning() && microtime(true) < $deadline) {
+                $started .= $second->getIncrementalOutput();
+                usleep(50000);
+            }
+            expect($started)->toContain("started\n");
+            usleep(300000);
+            expect($second->isRunning())->toBeTrue();
+            $input->write("commit\n");
+            $input->close();
+            $first->wait();
+            $second->wait();
+            expect($first->getExitCode())->toBe(0)
+                ->and($second->getExitCode())->toBe(2)
+                ->and($second->getOutput())->toContain('unavailable');
+        } finally {
+            if ($first->isRunning()) $first->stop(1);
+            if ($second->isRunning()) $second->stop(1);
+        }
         $db->transaction(fn () => $service->reserve(...$orders[0]));
         expect(fn () => $db->transaction(fn () => $service->reserve(...$orders[1])))->toThrow(ValidationException::class);
         expect((int) $db->table('product_variants')->where('id', $variantId)->value('reserved_stock'))->toBe(1)

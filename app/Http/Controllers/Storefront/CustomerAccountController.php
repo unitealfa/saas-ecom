@@ -129,9 +129,9 @@ final class CustomerAccountController extends Controller
         $orders = $db->table('orders as o')->join('order_revisions as r', function ($join): void {
             $join->on('r.id', '=', 'o.current_revision_id')->on('r.order_id', '=', 'o.id');
         })->where('o.customer_id', $customer->id)->whereIn('o.commercial_status', [1, 2])->orderByDesc('o.id')
-            ->paginate(20, ['o.uuid', 'o.number', 'o.commercial_status', 'o.created_at', 'r.id as revision_id', 'r.order_total', 'r.currency']);
+            ->paginate(20, ['o.uuid', 'o.number', 'o.commercial_status', 'o.cancelled_at', 'o.created_at', 'r.id as revision_id', 'r.order_total', 'r.currency']);
         $items = $db->table('order_items')->whereIn('revision_id', $orders->getCollection()->pluck('revision_id'))
-            ->orderBy('id')->get(['revision_id', 'product_name', 'variant_name', 'quantity', 'line_total'])->groupBy('revision_id');
+            ->orderBy('id')->get(['revision_id', 'product_name', 'variant_name', 'quantity', 'line_total', 'customization_text'])->groupBy('revision_id');
         return response()->view('storefront.customer.orders', compact('orders', 'items'))->header('Cache-Control', 'private, no-store');
     }
 

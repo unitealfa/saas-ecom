@@ -6,6 +6,7 @@
         <header class="flex flex-wrap items-end justify-between gap-4">
             <div><flux:heading size="xl">Pages de contenu</flux:heading><flux:text class="mt-1">Pages de vente indépendantes pour vos publicités. Elles ne changent pas les fiches produit ni l’apparence de la boutique.</flux:text></div>
             <div class="flex flex-wrap gap-2">
+                <flux:button icon="document-text" :href="route('tenant.admin.content-pages.sales-terms', absolute: false)">Conditions de vente</flux:button>
                 @if ($canManage)<flux:button variant="primary" icon="plus" :href="route('tenant.admin.content-pages.create', absolute: false)">Créer une Landing Page</flux:button>@endif
             </div>
         </header>

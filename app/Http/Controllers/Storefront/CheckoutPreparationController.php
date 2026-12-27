@@ -10,6 +10,10 @@ use App\Services\Central\Users\PhoneNumberNormalizer;
 use App\Services\Tenant\Shop\ShopProfileCatalog;
 use App\Services\Tenant\Storefront\GuestCart;
 use App\Services\Tenant\Shipping\CustomerShippingRates;
+use App\Services\Tenant\Orders\CartCheckout;
+use App\Services\Tenant\Storefront\LandingPageManager;
+use App\Models\Tenant\Customers\Customer;
+use Illuminate\Support\Str;
 use Brick\Math\BigDecimal;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
@@ -46,13 +50,18 @@ final class CheckoutPreparationController extends Controller
 
         return response()->view('storefront.checkout.prepare', [
             'basket' => $basket, 'profile' => $profiles->publicProfile(), 'options' => $options,
-            'province' => $province, 'input' => [], 'review' => null, 'shippingFee' => null, 'orderTotal' => null, 'errors' => new \Illuminate\Support\MessageBag,
+            'province' => $province, 'input' => [
+                'first_name' => $request->user('customer')->first_name,
+                'last_name' => $request->user('customer')->last_name,
+                'phone' => $request->user('customer')->phone,
+            ], 'review' => null, 'shippingFee' => null, 'orderTotal' => null, 'errors' => new \Illuminate\Support\MessageBag,
         ])->header('Cache-Control', 'private, no-store');
     }
 
     public function review(Request $request, GuestCart $cart, ShopProfileCatalog $profiles,
-        GeographyCatalog $geography, PhoneNumberNormalizer $phones, CustomerShippingRates $rates)
+        GeographyCatalog $geography, PhoneNumberNormalizer $phones, CustomerShippingRates $rates, LandingPageManager $pages)
     {
+        $request->session()->forget('checkout_review');
         $basket = $this->cart($request, $cart);
         if (! $this->usable($basket)) {
             return to_route('tenant.storefront.cart')->with('cart_status', 'Vérifiez les articles du panier avant de continuer.');
@@ -91,12 +100,44 @@ final class CheckoutPreparationController extends Controller
                 $orderTotal = (string) BigDecimal::of($basket['total'])->plus($shippingFee)->toScale(2);
             }
         }
+        $termsHash = null;
+        if ($errors->isEmpty()) {
+            $terms = $pages->salesTerms();
+            $text = trim((string) ($terms?->content['text'] ?? ''));
+            if ($text === '') {
+                $errors->add('order', 'La boutique doit publier ses conditions de vente avant de recevoir des commandes.');
+            } else {
+                $termsHash = hash('sha256', $text);
+                $request->session()->put('checkout_review', [
+                    'key' => (string) Str::uuid(), 'tenant' => (string) tenant()->getTenantKey(),
+                    'customer' => $request->user('customer')->uuid, 'expires_at' => now()->addMinutes(20)->timestamp,
+                    'contact' => $data, 'lines' => $basket['lines'], 'shipping' => $shippingFee,
+                    'total' => $orderTotal, 'terms_hash' => $termsHash, 'notice_hash' => hash('sha256', CartCheckout::NOTICE),
+                ]);
+            }
+        }
         $province = is_string($input['province_uuid'] ?? null) ? $input['province_uuid'] : null;
 
         return response()->view('storefront.checkout.prepare', [
             'basket' => $basket, 'profile' => $profiles->publicProfile(), 'options' => $options,
             'province' => $province, 'input' => array_map(fn ($value): string => is_string($value) ? $value : '', $input), 'errors' => $errors,
             'review' => $errors->isEmpty() ? $data : null, 'shippingFee' => $shippingFee, 'orderTotal' => $orderTotal,
+            'termsHash' => $termsHash,
         ], $errors->isEmpty() ? 200 : 422)->header('Cache-Control', 'private, no-store');
+    }
+
+    public function submit(Request $request, CartCheckout $checkout)
+    {
+        $input = $request->validate(['accept_terms' => ['accepted'], 'acknowledge_notice' => ['accepted'], 'review_key' => ['required', 'uuid']]);
+        $customer = $request->user('customer');
+        $review = $request->session()->get('checkout_review');
+        if (! $customer instanceof Customer || ! is_array($review)
+            || ($review['tenant'] ?? null) !== (string) tenant()->getTenantKey()
+            || ($review['customer'] ?? null) !== $customer->uuid || ($review['expires_at'] ?? 0) < now()->timestamp
+            || ! is_string($review['key'] ?? null) || ! hash_equals($review['key'], $input['review_key'])) {
+            throw ValidationException::withMessages(['order' => 'La préparation a expiré. Vérifiez à nouveau votre commande.']);
+        }
+        $checkout->submit($customer, $request->cookie(GuestCart::COOKIE), $review, true, true);
+        return to_route('tenant.storefront.customer.orders')->with('status', 'Votre commande a été enregistrée. La boutique vous contactera pour la confirmer.');
     }
 }

@@ -73,6 +73,7 @@ it('renders real inputs, quantity, variant choices and prices with optional prom
         'base_price' => '2000.00', 'available_stock' => 3,
         'promotion' => ['discount_percentage' => '50.00', 'discount_amount' => '1000.00', 'label' => 'Promo']];
     $form = [
+        'product_uuid' => (string) \Illuminate\Support\Str::uuid(),
         'product' => ['variants' => [$v], 'currency' => 'DZD', 'quote_url' => '/products/quote',
             'allows_customization' => true, 'customization_instructions' => 'Indiquer le texte.',
             'options' => [['uuid' => 'color', 'name' => 'Couleur', 'display_type' => 1, 'values' => [['uuid' => 'blue', 'name' => 'Bleu']]]]],
@@ -100,24 +101,19 @@ it('renders real inputs, quantity, variant choices and prices with optional prom
     foreach (['data-order-preparation', 'data-order-lines', 'data-order-line', 'data-public-price', 'data-line-title',
         'data-option-axis', 'data-variant-label', 'data-option-status', 'data-stock-status', 'data-price', 'data-quantity',
         'data-subtotal', 'data-quote-status', 'data-customization', 'data-remove-line', 'data-add-line',
-        'data-order-total-row', 'data-order-total', 'data-contact-fields', 'data-province', 'data-municipality', 'data-order-submit'] as $attribute) {
-        expect($xpath->query('//*[@'.$attribute.']')->length)->toBe(1);
+        'data-order-total-row', 'data-order-total', 'data-cart-view', 'data-cart-checkout'] as $attribute) {
+        \PHPUnit\Framework\Assert::assertSame(1, $xpath->query('//*[@'.$attribute.']')->length, $attribute);
     }
     expect($xpath->query('//*[@data-order-lines]/*')->length)->toBe(1)
-        ->and($xpath->query('//*[@data-contact-fields and @disabled]')->length)->toBe(1)
-        ->and($xpath->query('//*[@data-order-submit and @disabled and @type="button"]')->length)->toBe(1)
-        ->and($xpath->query('//*[@data-contact="phone" and @required and not(@name)]')->length)->toBe(1)
-        ->and($xpath->query('//*[@data-contact="first_name" and @required]')->length)->toBe(1)
-        ->and($xpath->query('//*[@data-contact="last_name" and @required]')->length)->toBe(1)
-        ->and($xpath->query('//*[@data-province and @required]')->length)->toBe(1)
-        ->and($xpath->query('//*[@data-municipality and @required]')->length)->toBe(1)
+        ->and($xpath->query('//*[@data-contact-fields]')->length)->toBe(0)
+        ->and($xpath->query('//a[@data-cart-view and @href]')->length)->toBe(1)
+        ->and($xpath->query('//button[@data-cart-checkout and @disabled and @type="button"]')->length)->toBe(1)
         ->and($xpath->query('//*[@data-customization and @required]')->length)->toBe(1)
         ->and($xpath->query('//*[@data-old-price or @data-promotion-box or @data-contact="address"]')->length)->toBe(0)
         ->and($xpath->query('//form')->length)->toBe(0)
         ->and($xpath->query('//*[@data-price]')->item(0)->textContent)->toBe('1000.00 DZD')
-        ->and($xpath->query('//*[@data-order-submit]')->item(0)->textContent)->toBe('Valider ma sélection')
-        ->and($xpath->query('//*[@data-contact="phone"]/parent::label')->item(0)->textContent)->toContain('Votre téléphone *')
-        ->and($custom)->toContain('Indiquer le texte.', 'lp-my-phone', 'lp-order-input');
+        ->and($xpath->query('//*[@data-cart-view]')->item(0)->textContent)->toBe('Valider ma sélection')
+        ->and($custom)->toContain('Indiquer le texte.', 'lp-order-input');
     $json = json_decode($xpath->query('//*[@data-order-preparation]')->item(0)->getAttribute('data-product-selection'), true, flags: JSON_THROW_ON_ERROR);
     expect($json['variants'][0]['price'])->toBe('1000.00')->and($json['municipalities']['province'][0]['name_fr'])->toBe('Hydra');
     $withPromo = $layout->render(LandingOrderLayout::exampleHtml(), $standard);

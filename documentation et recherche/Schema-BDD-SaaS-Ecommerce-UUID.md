@@ -2,6 +2,8 @@
 
 # Schéma BDD — SaaS e-commerce algérien
 
+**Décision du 27 décembre 2026 — taxes du parcours commande :** aucun calcul ni snapshot de taxe n'est demandé pour ce parcours. Les colonnes JSON `order_revisions.shipping_tax_snapshot` et `order_items.tax_snapshot` restent en place pour compatibilité des bases et historiques ; les nouvelles commandes y enregistrent un objet vide, sans déclaration de taux, de taxe nulle ou d'exonération. Cette décision remplace les indications imposant une ventilation fiscale au moment du checkout ; elle ne modifie pas les documents historiques.
+
 **Décision du 26 décembre 2026 — réservation au checkout :** une commande boutique exige un compte acheteur local. Sa soumission réussie réserve immédiatement le stock, sous verrous et dans la transaction de création ; deux commandes concurrentes ne peuvent pas réserver les mêmes unités. Les réservations d'une commande non confirmée ne sont pas expirées automatiquement : le commerçant les libère par une annulation ou un refus explicite. Cette décision remplace les anciennes indications de réservation après l'appel et d'absence d'annulation commerciale. La conception et l'implémentation de l'annulation doivent préserver les états historiques sans réutiliser les anciens codes retirés. Les paniers seuls ne réservent pas de stock.
 
 **Décision récente — comptes acheteurs :** les acheteurs disposent d'un compte distinct dans chaque boutique, authentifié par code e-mail. L'inscription et le suivi des nouvelles commandes sont demandés ; cette décision remplace les anciennes exclusions des comptes acheteurs et du suivi client ainsi que l'interdiction des e-mails de connexion nécessaires à ce parcours. Les anciennes commandes ne sont pas attribuées automatiquement. La première étape de code ajoute les comptes et codes locaux ; le rattachement des commandes et le parcours de commande restent à implémenter et à vérifier.
@@ -2559,6 +2561,7 @@ erDiagram
     orders {
         bigint_unsigned id PK "AUTO_INCREMENT ; interne"
         uuid uuid UK "UUID v4 ; public"
+        bigint_unsigned customer_id FK "nullable ; customers.id"
         bigint_unsigned visitor_id FK "nullable ; visitors.id"
         bigint_unsigned cart_id FK "nullable ; carts.id"
         bigint_unsigned original_session_id FK "nullable ; visit_sessions.id"
@@ -2583,6 +2586,9 @@ erDiagram
         tinyint_unsigned commercial_status "OrderStatusEnum ; AWAITING_CONFIRMATION/CONFIRMED/DRAFT"
         datetime validated_at "nullable ; date du clic Valider"
         datetime operationally_confirmed_at "nullable"
+        timestamp cancelled_at "nullable ; annulation explicite"
+        bigint_unsigned cancelled_by_id FK "nullable ; users.id"
+        text cancellation_reason "nullable"
         varchar submission_key
         char submission_hash "SHA-256 hex 64"
         int lock_version
