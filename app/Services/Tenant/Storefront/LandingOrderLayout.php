@@ -237,7 +237,7 @@ CSS;
                     if ($slot === 'line-title') {
                         $clone->setAttribute('data-custom-line-title', $label);
                         $this->label($clone, $label);
-                    } elseif (in_array($clone->tagName, ['label', 'button'], true)) {
+                    } elseif (in_array($clone->tagName, ['label', 'button', 'a'], true)) {
                         $this->label($clone, $label);
                     } elseif (in_array($slot, ['subtotal', 'total'], true)) {
                         $this->label($clone, $label.': ');
@@ -261,7 +261,7 @@ CSS;
             $priceScope->appendChild($lines->firstChild);
         }
         $line->appendChild($priceScope);
-        foreach (['data-cart-add', 'data-cart-message'] as $attribute) {
+        foreach (['data-cart-add', 'data-cart-checkout', 'data-cart-message'] as $attribute) {
             $control = $find('.//*[@'.$attribute.']');
             if ($control instanceof DOMElement) {
                 $copy = $document->importNode($control, true);

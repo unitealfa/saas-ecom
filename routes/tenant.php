@@ -73,6 +73,18 @@ Route::middleware([
         require __DIR__.'/tenant/admin/content-pages.php';
 
     Route::middleware(['auth:tenant', EnsureActiveTenantAccount::class])->group(function (): void {
+        Route::controller(\App\Http\Controllers\Tenant\Admin\Orders\OrderController::class)
+            ->prefix('admin/orders')->name('admin.orders.')->group(function (): void {
+                Route::get('/', 'index')->name('index');
+                Route::get('{order}', 'show')->whereUuid('order')->name('show');
+                Route::post('{order}/cancel', 'cancel')->whereUuid('order')->name('cancel');
+                Route::post('{order}/confirm', 'confirm')->whereUuid('order')->name('confirm');
+            });
+        Route::controller(\App\Http\Controllers\Tenant\Admin\Shipping\CustomerShippingRateController::class)
+            ->prefix('admin/delivery-rates')->name('admin.shipping.rates.')->group(function (): void {
+                Route::get('/', 'index')->name('index');
+                Route::post('/', 'store')->name('store');
+            });
         Route::controller(StockController::class)->prefix('admin/stock')->name('admin.stock.')->group(function (): void {
             Route::get('/', 'index')->name('index');
             Route::get('{variant}', 'show')->whereUuid('variant')->name('show');

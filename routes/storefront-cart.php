@@ -12,6 +12,8 @@ Route::delete('/panier/articles/{line}', [GuestCartController::class, 'remove'])
     ->whereUuid('line')->middleware('throttle:60,1')->name('storefront.cart.remove');
 
 Route::get('/commande/preparer', [\App\Http\Controllers\Storefront\CheckoutPreparationController::class, 'show'])
-    ->middleware('throttle:60,1')->name('storefront.checkout.prepare');
+    ->middleware([\App\Http\Middleware\Tenant\EnsureStorefrontCustomer::class, 'throttle:60,1'])->name('storefront.checkout.prepare');
 Route::post('/commande/preparer', [\App\Http\Controllers\Storefront\CheckoutPreparationController::class, 'review'])
-    ->middleware('throttle:20,1')->name('storefront.checkout.review');
+    ->middleware([\App\Http\Middleware\Tenant\EnsureStorefrontCustomer::class, 'throttle:20,1'])->name('storefront.checkout.review');
+Route::post('/commande', [\App\Http\Controllers\Storefront\CheckoutPreparationController::class, 'submit'])
+    ->middleware([\App\Http\Middleware\Tenant\EnsureStorefrontCustomer::class, 'throttle:20,1'])->name('storefront.checkout.submit');

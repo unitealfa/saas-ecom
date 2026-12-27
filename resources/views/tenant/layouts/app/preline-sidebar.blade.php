@@ -4,18 +4,21 @@
     $actor = auth('tenant')->user();
     $access = \Illuminate\Support\Facades\Gate::forUser($actor);
     $catalog = [];
+    if ($access->allows('viewAny', \App\Models\Tenant\Orders\Order::class)) $catalog[] = ['Commandes', 'shopping-bag', route('tenant.admin.orders.index', absolute: false), request()->routeIs('tenant.admin.orders.*')];
     if ($access->allows('viewAny', \App\Models\Tenant\Products\Product::class)) $catalog[] = ['Produits', 'cube', route('tenant.admin.products.index', absolute: false), request()->routeIs('tenant.admin.products.*')];
     elseif ($access->allows('create', \App\Models\Tenant\Products\Product::class)) $catalog[] = ['Créer un produit', 'cube', route('tenant.admin.products.create', absolute: false), request()->routeIs('tenant.admin.products.*')];
     if ($access->allows('viewAny', \App\Models\Tenant\Catalog\Category::class)) $catalog[] = ['Catégories', 'squares-2x2', route('tenant.admin.categories.index', absolute: false), request()->routeIs('tenant.admin.categories.*')];
     if ($access->allows('update', \App\Models\Tenant\Catalog\Tag::class)) $catalog[] = ['Étiquettes', 'tag', route('tenant.admin.tags.index', absolute: false), request()->routeIs('tenant.admin.tags.*')];
     elseif ($access->allows('create', \App\Models\Tenant\Catalog\Tag::class)) $catalog[] = ['Créer une étiquette', 'tag', route('tenant.admin.tags.create', absolute: false), request()->routeIs('tenant.admin.tags.*')];
     if ($access->allows('viewAny', \App\Models\Tenant\Products\ProductVariant::class)) $catalog[] = ['Stock', 'archive-box', route('tenant.admin.stock.index', absolute: false), request()->routeIs('tenant.admin.stock.*')];
+    if ($access->allows('viewAny', \App\Models\Tenant\Shipping\CustomerShippingRate::class)) $catalog[] = ['Tarifs de livraison', 'truck', route('tenant.admin.shipping.rates.index', absolute: false), request()->routeIs('tenant.admin.shipping.rates.*')];
     $shop = [];
+    if ($actor && (\App\Services\Tenant\Authorization\TenantAccess::allows($actor, 'shop.storefront.view') || \App\Services\Tenant\Authorization\TenantAccess::allows($actor, 'shop.storefront.content.update') || \App\Services\Tenant\Authorization\TenantAccess::allows($actor, 'shop.storefront.media.update') || \App\Services\Tenant\Authorization\TenantAccess::allows($actor, 'shop.storefront.publish'))) $shop[] = ['Conditions de vente', 'document-text', route('tenant.admin.content-pages.sales-terms', absolute: false), request()->routeIs('tenant.admin.content-pages.sales-terms*')];
     if ($actor && $actor->can('shop.profile.view')) $shop[] = ['Profil de la boutique', 'building-storefront', route('tenant.admin.shop.profile', absolute: false), request()->routeIs('tenant.admin.shop.profile')];
     if ($actor && (\App\Services\Tenant\Authorization\TenantAccess::allows($actor, 'shop.storefront.view')
         || \App\Services\Tenant\Authorization\TenantAccess::allows($actor, 'shop.storefront.content.update')
         || \App\Services\Tenant\Authorization\TenantAccess::allows($actor, 'shop.storefront.media.update'))) {
-        $shop[] = ['Pages de contenu', 'document-text', route('tenant.admin.content-pages.index', absolute: false), request()->routeIs('tenant.admin.content-pages.*')];
+        $shop[] = ['Pages de contenu', 'document-text', route('tenant.admin.content-pages.index', absolute: false), request()->routeIs('tenant.admin.content-pages.*') && ! request()->routeIs('tenant.admin.content-pages.sales-terms*')];
     }
     $appearance = [];
     if ($actor && $actor->can('shop.profile.view')) $appearance[] = ['Identité visuelle', 'paint-brush', route('tenant.admin.storefront.identity', absolute: false), request()->routeIs('tenant.admin.storefront.identity')];

@@ -1,0 +1,195 @@
+<?php
+
+namespace App\Services\Tenant\Orders;
+
+use App\Enums\Tenant\Products\PublicationStatusEnum;
+use App\Enums\Tenant\Storefront\ContentPageKindEnum;
+use App\Models\Tenant\Customers\Customer;
+use App\Models\Tenant\Orders\Order;
+use App\Models\Tenant\Products\Product;
+use App\Models\Tenant\Products\ProductPromotion;
+use App\Models\Tenant\Products\ProductVariant;
+use App\Models\Tenant\Shop\Shop;
+use App\Models\Tenant\Storefront\ContentPage;
+use App\Services\Central\Geography\GeographyCatalog;
+use App\Services\Tenant\Products\PromotionPrice;
+use App\Services\Tenant\Shipping\CustomerShippingRates;
+use App\Services\Tenant\Storefront\GuestCart;
+use Brick\Math\BigDecimal;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+
+final class CartCheckout
+{
+    public const string NOTICE = 'Vos coordonnées sont utilisées par cette boutique pour traiter et livrer votre commande.';
+    public const string NOTICE_VERSION = 'checkout-v1';
+
+    public function __construct(private readonly GuestCart $cart, private readonly GeographyCatalog $geography,
+        private readonly CustomerShippingRates $delivery, private readonly PromotionPrice $prices,
+        private readonly OrderStockReservation $stock) {}
+
+    /** @param array<string, mixed> $review */
+    public function submit(Customer $customer, ?string $token, array $review, bool $termsAccepted, bool $noticeAcknowledged): string
+    {
+        abort_unless(tenancy()->initialized, 403);
+        if (! $termsAccepted || ! $noticeAcknowledged
+            || ($review['tenant'] ?? null) !== (string) tenant()->getTenantKey()
+            || ($review['customer'] ?? null) !== $customer->uuid || ($review['expires_at'] ?? 0) < now()->timestamp
+            || ! is_string($review['key'] ?? null) || ! Str::isUuid($review['key'])
+            || ! is_string($review['notice_hash'] ?? null) || ! hash_equals(hash('sha256', self::NOTICE), $review['notice_hash'])) {
+            throw ValidationException::withMessages(['order' => 'La préparation a expiré. Vérifiez à nouveau votre commande.']);
+        }
+        $db = DB::connection('tenant');
+        return $db->transaction(function () use ($db, $customer, $token, $review): string {
+            $customer = Customer::whereKey($customer->id)->where('uuid', $customer->uuid)->lockForUpdate()->firstOrFail();
+            $key = 'checkout:'.$review['key'];
+            $hash = hash('sha256', json_encode($review, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+            $prior = $db->table('orders')->where('submission_key', $key)->lockForUpdate()->first();
+            if ($prior !== null) {
+                abort_unless((int) $prior->customer_id === (int) $customer->id && hash_equals($prior->submission_hash, $hash), 409);
+                return $prior->uuid;
+            }
+            $cart = $this->cart->lockForCheckout($token);
+            if ($cart === null) {
+                throw ValidationException::withMessages(['order' => 'Votre panier a expiré ou a déjà été commandé.']);
+            }
+            $shop = Shop::where('singleton', 1)->sharedLock()->firstOrFail();
+            abort_unless($shop->tenant_uuid === tenant()->uuid, 403);
+            $rows = $db->table('cart_items')->where('cart_id', $cart->id)->orderBy('id')->lockForUpdate()->get();
+            if ($rows->isEmpty() || $rows->count() !== count($review['lines'])) {
+                throw ValidationException::withMessages(['order' => 'Votre panier a changé. Vérifiez votre commande.']);
+            }
+            $products = Product::whereIn('id', $rows->pluck('product_id')->unique())->orderBy('uuid')->lockForUpdate()->get()->keyBy('id');
+            $variants = ProductVariant::whereIn('id', $rows->pluck('variant_id')->unique())->orderBy('uuid')->lockForUpdate()->get()->keyBy('id');
+            $terms = ContentPage::where('page_kind', ContentPageKindEnum::CONTENT)->where('type', 'sales-terms')
+                ->where('is_published', true)->whereNotNull('published_at')->where('published_at', '<=', now())->lockForUpdate()->first();
+            $termsText = trim((string) ($terms?->content['text'] ?? ''));
+            if ($termsText === '' || ! hash_equals($review['terms_hash'], hash('sha256', $termsText))) {
+                throw ValidationException::withMessages(['order' => 'Les conditions de vente ont changé. Vérifiez-les à nouveau.']);
+            }
+            $data = $review['contact'];
+            if (! $this->geography->belongsTo($data['municipality_uuid'], $data['province_uuid'])) {
+                throw ValidationException::withMessages(['order' => 'La zone de livraison n’est plus disponible.']);
+            }
+            $shipping = $this->delivery->find($data['province_uuid'], $data['municipality_uuid']);
+            if ($shipping === null || ! BigDecimal::of($shipping)->isEqualTo($review['shipping'])) {
+                throw ValidationException::withMessages(['order' => 'Le tarif de livraison a changé. Vérifiez votre commande.']);
+            }
+            $expected = collect($review['lines'])->keyBy('uuid');
+            $subtotal = BigDecimal::zero();
+            $catalogTotal = BigDecimal::zero();
+            $items = [];
+            foreach ($rows as $row) {
+                $product = $products->get($row->product_id);
+                $variant = $variants->get($row->variant_id);
+                $old = $expected->get($row->uuid);
+                if ($product === null || $variant === null || (int) $variant->product_id !== (int) $product->id
+                    || $product->status !== PublicationStatusEnum::PUBLISHED || $product->quota_disabled_at !== null
+                    || ! $variant->is_active || ! is_array($old) || (int) $row->quantity !== (int) $old['quantity']
+                    || $product->name !== ($old['name'] ?? null) || $variant->label !== ($old['variant'] ?? null)
+                    || $variant->uuid !== ($old['quote']['variant_uuid'] ?? null)
+                    || (string) ($row->customization_text ?? '') !== (string) ($old['customization'] ?? '')
+                    || ($product->allows_customization && trim((string) $row->customization_text) === '')
+                    || (! $product->allows_customization && trim((string) $row->customization_text) !== '')) {
+                    throw ValidationException::withMessages(['order' => 'Un article a changé. Vérifiez votre panier.']);
+                }
+                $category = $db->table('categories')->where('id', $product->category_id)->where('record_type', 1)
+                    ->where('is_active', true)->whereNull('deleted_at')->sharedLock()->first();
+                if ($category === null) {
+                    throw ValidationException::withMessages(['order' => 'Un article n’est plus disponible.']);
+                }
+                $promotions = ProductPromotion::where('product_id', $product->id)->where('is_active', true)
+                    ->where(fn ($query) => $query->whereNull('started_at')->orWhere('started_at', '<=', now()))
+                    ->where(fn ($query) => $query->whereNull('ended_at')->orWhere('ended_at', '>', now()))->lockForUpdate()->get();
+                $calculated = $this->prices->calculate($variant->sale_price, $variant->id, (int) $row->quantity, $promotions);
+                if (! BigDecimal::of($calculated['price'])->isEqualTo($old['quote']['price'])
+                    || ! BigDecimal::of($variant->sale_price)->isEqualTo($old['quote']['base_price'])) {
+                    throw ValidationException::withMessages(['order' => 'Un prix a changé. Vérifiez votre panier.']);
+                }
+                $lineTotal = BigDecimal::of($calculated['price'])->multipliedBy((int) $row->quantity)->toScale(2);
+                if ($lineTotal->isGreaterThan('999999999999.99')) {
+                    throw ValidationException::withMessages(['order' => 'Le montant d’un article dépasse la limite autorisée.']);
+                }
+                $options = $db->table('variant_option_values as v')->join('product_options as axis', 'axis.id', '=', 'v.option_id')
+                    ->join('product_options as value', 'value.id', '=', 'v.value_id')->where('v.variant_id', $variant->id)
+                    ->whereNull('axis.deleted_at')->whereNull('value.deleted_at')
+                    ->orderBy('axis.position')->orderBy('axis.id')->lockForUpdate()
+                    ->get(['axis.uuid as option_uuid', 'axis.name as option', 'value.uuid as value_uuid', 'value.name as value'])->all();
+                $axes = $db->table('product_options')->where('product_id', $product->id)->where('record_type', 1)
+                    ->whereNull('deleted_at')->lockForUpdate()->count();
+                if (count($options) !== $axes) {
+                    throw ValidationException::withMessages(['order' => 'Les options d’un article ont changé. Vérifiez votre panier.']);
+                }
+                $subtotal = $subtotal->plus($lineTotal);
+                $catalogTotal = $catalogTotal->plus(BigDecimal::of($variant->sale_price)->multipliedBy((int) $row->quantity));
+                $items[] = ['row' => $row, 'product' => $product, 'variant' => $variant,
+                    'price' => $calculated['price'], 'promotion' => $calculated['promotion'], 'total' => (string) $lineTotal,
+                    'options' => $options];
+            }
+            $total = $subtotal->plus($shipping)->toScale(2);
+            if ($total->isGreaterThan('999999999999.99') || $catalogTotal->isGreaterThan('999999999999.99')) {
+                throw ValidationException::withMessages(['order' => 'Le total du panier dépasse la limite autorisée.']);
+            }
+            if (! $total->isEqualTo($review['total'])) {
+                throw ValidationException::withMessages(['order' => 'Le total a changé. Vérifiez votre commande.']);
+            }
+            $areas = $this->geography->shopAddressOptions();
+            $province = collect($areas['provinces'])->firstWhere('uuid', $data['province_uuid']);
+            $municipality = collect($areas['municipalities'][$data['province_uuid']] ?? [])->firstWhere('uuid', $data['municipality_uuid']);
+            if ($province === null || $municipality === null) {
+                throw ValidationException::withMessages(['order' => 'La zone de livraison n’est plus disponible.']);
+            }
+            $owner = tenant()->owner;
+            abort_if($owner === null, 403);
+            $now = now();
+            $uuid = (string) Str::uuid();
+            $orderId = $db->table('orders')->insertGetId(['uuid' => $uuid, 'customer_id' => $customer->id,
+                'visitor_id' => $cart->visitor_id, 'cart_id' => $cart->id, 'number' => strtoupper(str_replace('-', '', $uuid)),
+                'data_policy_version' => self::NOTICE_VERSION, 'data_notice_acknowledged_at' => $now,
+                'notice_text_hash' => hash('sha256', self::NOTICE), 'order_type' => 1, 'channel' => 1,
+                'commercial_status' => 1, 'submission_key' => $key, 'submission_hash' => $hash,
+                'lock_version' => 1, 'retention_hold' => false, 'created_at' => $now, 'updated_at' => $now]);
+            $seller = ['format_version' => 1, 'owner_uuid' => $owner->uuid, 'legal_profile_version' => $owner->legal_profile_version,
+                'first_name' => $owner->first_name, 'last_name' => $owner->last_name, 'trade_name' => $shop->shop_name,
+                'legal_form' => $owner->legal_form, 'activity_nature' => $owner->activity_nature, 'nif' => $owner->nif,
+                'nis' => $owner->nis, 'registration_number' => $owner->registration_number, 'artisan_card_number' => $owner->artisan_card_number,
+                'legal_address' => $owner->legal_address, 'country_code' => $owner->country?->code, 'phone' => $owner->phone,
+                'email' => $owner->email, 'share_capital' => $owner->share_capital];
+            $revisionId = $db->table('order_revisions')->insertGetId(['uuid' => (string) Str::uuid(), 'order_id' => $orderId,
+                'province_uuid' => $data['province_uuid'], 'municipality_uuid' => $data['municipality_uuid'], 'revision_number' => 1,
+                'currency' => $shop->currency, 'country_code' => 'DZ', 'legal_seller_snapshot' => json_encode($seller, JSON_THROW_ON_ERROR),
+                'shipping_tax_snapshot' => '{}', 'recipient_last_name' => $data['last_name'], 'recipient_first_name' => $data['first_name'],
+                'phone' => $data['phone'], 'email' => $customer->email, 'address' => $data['address'],
+                'province_name' => $province['name_fr'], 'municipality_name' => $municipality['name_fr'], 'delivery_mode' => 1,
+                'catalog_subtotal' => (string) $catalogTotal->toScale(2), 'applied_subtotal' => (string) $subtotal->toScale(2),
+                'customer_shipping_fee' => $shipping, 'shipping_discount' => '0.00', 'shipping_charge_bearer' => 1,
+                'merchant_shipping_amount' => '0.00', 'order_total' => (string) $total, 'amount_to_collect' => (string) $total,
+                'sales_terms_version' => $review['terms_hash'], 'sales_terms_snapshot' => json_encode(['text' => $termsText], JSON_THROW_ON_ERROR), 'created_at' => $now]);
+            foreach ($items as $item) {
+                $promotion = $item['promotion'];
+                $db->table('order_items')->insert(['uuid' => (string) Str::uuid(), 'revision_id' => $revisionId,
+                    'variant_id' => $item['variant']->id, 'product_id' => $item['product']->id, 'sales_page_id' => $item['row']->sales_page_id,
+                    'promotion_id' => $promotion?->id, 'product_name' => $item['product']->name, 'variant_name' => $item['variant']->label,
+                    'sku' => $item['variant']->sku, 'options_snapshot' => json_encode($item['options'], JSON_THROW_ON_ERROR),
+                    'customization_text' => $item['row']->customization_text,
+                    'quantity' => $item['row']->quantity, 'catalog_unit_price' => $item['variant']->sale_price,
+                    'applied_unit_price' => $item['price'], 'is_price_overridden' => false, 'price_origin' => $promotion ? 2 : 1,
+                    'promotion_snapshot' => $promotion ? json_encode(['name' => $promotion->name, 'type' => $promotion->discount_type, 'value' => $promotion->value], JSON_THROW_ON_ERROR) : null,
+                    'unit_cost_snapshot' => $item['variant']->unit_cost, 'line_total' => $item['total'], 'tax_snapshot' => '{}', 'created_at' => $now]);
+            }
+            $db->table('orders')->where('id', $orderId)->update(['current_revision_id' => $revisionId]);
+            $this->stock->reserve($orderId, $revisionId);
+            $db->table('sales_terms_acceptances')->insert(['uuid' => (string) Str::uuid(), 'order_id' => $orderId, 'revision_id' => $revisionId,
+                'operation_key' => 'terms:'.$uuid, 'sales_terms_version' => $review['terms_hash'], 'terms_hash' => $review['terms_hash'],
+                'accepted_at' => $now, 'acceptance_mode' => 1, 'created_at' => $now]);
+            $db->table('carts')->where('id', $cart->id)->update(['status' => 2, 'converted_at' => $now, 'updated_at' => $now]);
+            $db->table('order_history')->insert(['uuid' => (string) Str::uuid(), 'order_id' => $orderId,
+                'next_revision_id' => $revisionId, 'action' => 'submitted', 'new_status' => 1,
+                'correlation_id' => (string) Str::uuid(), 'origin' => 1, 'created_at' => $now]);
+            activity()->causedBy($customer)->performedOn(Order::query()->findOrFail($orderId))
+                ->event('order.submitted')->withProperties(['order_uuid' => $uuid])->log('Commande reçue et stock réservé.');
+            return $uuid;
+        }, 3);
+    }
+}

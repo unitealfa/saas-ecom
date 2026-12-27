@@ -3,7 +3,7 @@
     $initial = $product['variants'][0];
     $multipleSelections = count($product['variants']) > 1 || $product['allows_customization'];
 @endphp
-<section class="space-y-5 rounded-xl border border-zinc-200 p-4" aria-label="Préparation de commande" data-order-preparation data-cart-url="{{ route('tenant.storefront.cart.add', $orderForm['product_uuid'], absolute: false) }}" data-cart-token="{{ csrf_token() }}" data-product-selection="{{ json_encode(['variants' => $product['variants'], 'currency' => $product['currency'], 'quote_url' => $product['quote_url'], 'max_lines' => $multipleSelections ? $orderForm['max_lines'] : 1, 'max_quantity' => $orderForm['max_quantity'], 'municipalities' => $orderForm['geography']['municipalities']], JSON_THROW_ON_ERROR) }}">
+<section class="space-y-5 rounded-xl border border-zinc-200 p-4" aria-label="Préparation de commande" data-order-preparation data-cart-url="{{ route('tenant.storefront.cart.add', $orderForm['product_uuid'], absolute: false) }}" data-checkout-url="{{ route('tenant.storefront.checkout.prepare', absolute: false) }}" data-cart-token="{{ csrf_token() }}" data-product-selection="{{ json_encode(['variants' => $product['variants'], 'currency' => $product['currency'], 'quote_url' => $product['quote_url'], 'max_lines' => $multipleSelections ? $orderForm['max_lines'] : 1, 'max_quantity' => $orderForm['max_quantity'], 'municipalities' => $orderForm['geography']['municipalities']], JSON_THROW_ON_ERROR) }}">
     <h2 class="text-lg font-semibold">Préparer votre commande</h2>
     <p class="text-sm text-zinc-600">Choisissez vos options et votre quantité, puis ajoutez chaque sélection au panier.</p>
     <div data-order-lines class="space-y-4">
@@ -49,6 +49,7 @@
                 @endif
                 @if ($cartEnabled ?? true)
                     <button type="button" data-cart-add disabled class="rounded bg-zinc-900 px-4 py-2 text-white disabled:cursor-not-allowed disabled:opacity-50">Ajouter au panier</button>
+                    <button type="button" data-cart-checkout disabled class="rounded bg-indigo-700 px-4 py-2 text-white disabled:cursor-not-allowed disabled:opacity-50">Ajouter cette sélection et commander le panier</button>
                     <p data-cart-message role="status" aria-live="polite"></p>
                 @endif
                 <button type="button" data-remove-line hidden disabled class="text-sm underline disabled:opacity-50">Supprimer cette sélection</button>

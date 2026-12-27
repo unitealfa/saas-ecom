@@ -162,6 +162,18 @@ final class GuestCart
         return $id === null ? null : (int) $id;
     }
 
+    /** Lock the visitor and cart using the same order as cart mutations. */
+    public function lockForCheckout(?string $token): ?object
+    {
+        $db = $this->db();
+        if ($db->transactionLevel() < 1) {
+            throw new \LogicException('Le panier exige une transaction de commande.');
+        }
+        $days = $this->lifetime->days(true);
+        $visitorId = $this->visitorId($token, true);
+        return $visitorId === null ? null : $this->activeCart($visitorId, true, $days);
+    }
+
     private function touch(int $id, int $days): void
     {
         $now = now();

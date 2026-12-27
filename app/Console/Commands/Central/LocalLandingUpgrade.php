@@ -32,6 +32,8 @@ final class LocalLandingUpgrade extends Command
         '2026_12_21_140000_allow_multiple_landing_pages_per_product' => 'fe9c33c9539985fdb319e27029858105b9911bfba13015ba020121576f7ca7f8',
     ];
 
+    private bool $manualDeploymentRequired = false;
+
     public function handle(TenantSchemaVersions $versions, TenantDeploymentService $deployments, CentralUserAccess $access): int
     {
         try {
@@ -54,8 +56,12 @@ final class LocalLandingUpgrade extends Command
             $plan = $this->plan($versions);
             $digest = hash('sha256', json_encode([$server, $plan], JSON_THROW_ON_ERROR));
             if (! $this->option('apply')) {
-                $this->line(json_encode(['version' => 1, 'server' => $server, 'digest' => $digest, 'pending' => count($plan)], JSON_THROW_ON_ERROR));
+                $this->line(json_encode(['version' => 1, 'server' => $server, 'digest' => $digest,
+                    'pending' => count($plan), 'manual_required' => $this->manualDeploymentRequired], JSON_THROW_ON_ERROR));
                 return self::SUCCESS;
+            }
+            if ($this->manualDeploymentRequired) {
+                throw new LogicException('Migration tenant hors périmètre Landing Pages. Déploiement manuel requis.');
             }
             if (getenv('AYDRA_LOCAL_LANDING_BACKUP_VERIFIED') !== '1'
                 || ! hash_equals($server, (string) $this->option('server'))
@@ -72,7 +78,7 @@ final class LocalLandingUpgrade extends Command
                 throw new LogicException('Déploiement Landing Pages déjà en cours.');
             }
             try {
-                if ($plan !== $this->plan($versions)) {
+                if ($plan !== $this->plan($versions) || $this->manualDeploymentRequired) {
                     throw new LogicException('État des boutiques modifié depuis le précontrôle.');
                 }
                 foreach ($plan as $item) {
@@ -100,6 +106,7 @@ final class LocalLandingUpgrade extends Command
     /** @return list<array{uuid:string, pending:list<string>, deployment:string, schema:string}> */
     private function plan(TenantSchemaVersions $versions): array
     {
+        $this->manualDeploymentRequired = false;
         $names = array_map(fn (string $path): string => pathinfo($path, PATHINFO_FILENAME), $versions->files());
         if (array_diff(array_keys(self::REVIEWED), $names) !== []) {
             throw new LogicException('Migrations Landing Pages manquantes.');
@@ -126,10 +133,8 @@ final class LocalLandingUpgrade extends Command
                 }
                 $pending = array_values(array_diff($names, $applied));
                 $landingPending = array_values(array_intersect($pending, array_keys(self::REVIEWED)));
-                if ($landingPending !== [] && (array_diff($pending, array_keys(self::REVIEWED)) !== []
-                    || array_slice($names, -count(self::REVIEWED)) !== array_keys(self::REVIEWED))) {
-                    throw new LogicException('Migration tenant hors périmètre Landing Pages. Déploiement manuel requis.');
-                }
+                $manualRequired = array_diff($pending, array_keys(self::REVIEWED)) !== []
+                    || ($landingPending !== [] && array_slice($names, -count(self::REVIEWED)) !== array_keys(self::REVIEWED));
                 [$first, $second, $third] = array_keys(self::REVIEWED);
                 // Detect previous partial MySQL DDL; never attempt to drop or repair it automatically.
                 $urlTable = $schema->hasTable('content_page_urls');
@@ -159,11 +164,12 @@ final class LocalLandingUpgrade extends Command
                     ->select('product_id')->groupBy('product_id')->havingRaw('COUNT(*) > 1')->exists()) {
                     throw new LogicException('Plusieurs Landing Pages pour le même produit; aucune suppression automatique.');
                 }
-                return ['pending' => $landingPending, 'last' => end($applied)];
+                return ['pending' => $landingPending, 'last' => end($applied), 'manual_required' => $manualRequired];
             });
             if ($tenant->schema_version !== $ledger['last']) {
                 throw new LogicException('Version centrale de boutique différente de son historique SQL.');
             }
+            $this->manualDeploymentRequired = $this->manualDeploymentRequired || $ledger['manual_required'];
             if ($ledger['pending'] === []) {
                 continue;
             }
