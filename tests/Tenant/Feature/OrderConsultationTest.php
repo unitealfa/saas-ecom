@@ -1,14 +1,23 @@
 <?php
 
+use App\Models\Tenant\Orders\Order;
+use App\Policies\Tenant\OrderPolicy;
 use App\Services\Tenant\Orders\OrderLabels;
-use App\Services\Tenant\Orders\OrderReadAccess;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
 
 test('order consultation has protected tenant routes', function (): void {
+    $routes = collect(Route::getRoutes());
+
     expect(Route::has('tenant.admin.orders.index'))->toBeTrue()
         ->and(Route::has('tenant.admin.orders.show'))->toBeTrue()
-        ->and(Route::getRoutes()->getByName('tenant.admin.orders.index')->gatherMiddleware())->toContain('auth:tenant')
-        ->and(OrderReadAccess::allows(null))->toBeFalse();
+        ->and(Gate::getPolicyFor(Order::class))->toBeInstanceOf(OrderPolicy::class);
+
+    foreach (['index', 'show', 'cancel', 'confirm'] as $action) {
+        $name = 'tenant.admin.orders.'.$action;
+        expect($routes->filter(fn ($route): bool => $route->getName() === $name))->toHaveCount(1)
+            ->and(Route::getRoutes()->getByName($name)?->gatherMiddleware())->toContain('auth:tenant');
+    }
 });
 
 test('order labels preserve documented codes', function (): void {

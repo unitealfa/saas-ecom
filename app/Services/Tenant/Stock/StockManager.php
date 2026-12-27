@@ -34,12 +34,20 @@ final class StockManager
             && $totals['quarantine'] === (int) $variant->quarantine_stock && $totals['active_reservations'] === (int) $variant->reserved_stock;
     }
 
-    public function reconciliation(ProductVariant $variant): array
+    public function reconciliation(ProductVariant $variant, bool $lock = false): array
     {
         $db = DB::connection('tenant');
-        $sum = $db->table('stock_movements')->where('variant_id', $variant->id)
-            ->selectRaw('COALESCE(SUM(physical_delta), 0) AS p, COALESCE(SUM(reserved_delta), 0) AS r, COALESCE(SUM(quarantine_delta), 0) AS q')->first();
-        $active = $db->table('order_items')->where('variant_id', $variant->id)->where('reservation_status', 1)->sum('quantity');
+        if ($lock && $db->transactionLevel() < 1) {
+            throw new \LogicException('Le rapprochement verrouillé exige une transaction.');
+        }
+        $movements = $db->table('stock_movements')->where('variant_id', $variant->id);
+        $reservations = $db->table('order_items')->where('variant_id', $variant->id)->where('reservation_status', 1);
+        if ($lock) {
+            $movements->lockForUpdate();
+            $reservations->lockForUpdate();
+        }
+        $sum = $movements->selectRaw('COALESCE(SUM(physical_delta), 0) AS p, COALESCE(SUM(reserved_delta), 0) AS r, COALESCE(SUM(quarantine_delta), 0) AS q')->first();
+        $active = $reservations->selectRaw('COALESCE(SUM(quantity), 0) AS quantity')->first()->quantity;
 
         return ['physical' => (int) $sum->p, 'reserved' => (int) $sum->r,
             'quarantine' => (int) $sum->q, 'active_reservations' => (int) $active];

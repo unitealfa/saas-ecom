@@ -5,7 +5,7 @@
     <section class="mx-auto grid max-w-6xl gap-5 min-w-0">
         <header class="flex flex-wrap items-end justify-between gap-3">
             <div><flux:heading size="xl">Conditions de vente</flux:heading><flux:text class="mt-1">Les brouillons restent privés. Chaque publication conserve sa version précédente.</flux:text></div>
-            <flux:button :href="route('tenant.admin.content-pages.index', absolute: false)">Retour aux pages</flux:button>
+            <flux:button :href="$canViewPages ? route('tenant.admin.content-pages.index', absolute: false) : route('tenant.dashboard', absolute: false)">Retour</flux:button>
         </header>
         @if ($page?->is_published)
             <p class="rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">Une version publique est active : {{ substr(hash('sha256', (string) ($page->content['text'] ?? '')), 0, 12) }}.</p>
@@ -20,11 +20,20 @@
                 @error('text')<p class="text-sm text-red-600">{{ $message }}</p>@enderror
                 <flux:button type="submit" variant="primary">Enregistrer le brouillon</flux:button>
             </form>
-            @if ($page && $canPublish)
+        @endif
+        @if ($page && $canPublish)
+            @if (! $page->is_published || array_key_exists('draft_text', $page->content))
                 <form method="post" action="{{ route('tenant.admin.content-pages.sales-terms.publication', absolute: false) }}" class="flex flex-wrap gap-2">
                     @csrf @method('patch')<input type="hidden" name="expected_version" value="{{ $page->version }}">
-                    <input type="hidden" name="action" value="{{ $page->is_published ? 'unpublish' : 'publish' }}">
-                    <flux:button type="submit">{{ $page->is_published ? 'Dépublier' : 'Publier la version enregistrée' }}</flux:button>
+                    <input type="hidden" name="action" value="publish">
+                    <flux:button type="submit">Publier la version enregistrée</flux:button>
+                </form>
+            @endif
+            @if ($page->is_published)
+                <form method="post" action="{{ route('tenant.admin.content-pages.sales-terms.publication', absolute: false) }}" class="flex flex-wrap gap-2">
+                    @csrf @method('patch')<input type="hidden" name="expected_version" value="{{ $page->version }}">
+                    <input type="hidden" name="action" value="unpublish">
+                    <flux:button type="submit">Dépublier</flux:button>
                 </form>
             @endif
         @endif

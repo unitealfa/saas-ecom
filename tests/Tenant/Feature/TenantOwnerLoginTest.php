@@ -523,13 +523,13 @@ test('verified owners enter their shop once through a browser-bound signed grant
         return $page->uuid;
     });
     $this->get($base.'/admin/content-pages/create')->assertOk()->assertSee('Suivant')->assertDontSee('Copier le prompt IA');
-    $this->get($base.'/admin/content-pages')->assertOk()->assertSee('Pages de contenu')->assertDontSee('Conditions de vente')->assertSee('aydra-tenant-sidebar', false);
+    $this->get($base.'/admin/content-pages')->assertOk()->assertSee('Pages de contenu')->assertSee('Conditions de vente')->assertSee('aydra-tenant-sidebar', false);
     $this->get($base.'/admin/content-pages/'.$pageUuid.'/edit')->assertOk()->assertSee('Enregistrer le brouillon')->assertSee('aydra-tenant-sidebar', false);
     $this->get($base.'/pages/landing-produit-test')->assertOk()->assertSee('Préparer votre commande')
         ->assertSee('Taille')->assertSee('Image du produit')->assertSee('id="aydra-order-form"', false)
         ->assertSee('data-stock-status', false)->assertDontSee('data-product-gallery', false)->assertDontSee('Conditions de vente')->assertDontSee('Ajouter au panier')->assertDontSee('aria-label="Navigation principale"', false);
     $this->get($base.'/pages/landing-produit-test?utm_source=facebook&fbclid=test')->assertOk()->assertSee('data-landing-page', false);
-    $this->get($base.'/admin/content-pages/sales-terms')->assertNotFound();
+    $this->get($base.'/admin/content-pages/sales-terms')->assertOk()->assertSee('Conditions de vente');
     $imageUuid = $tenant->run(fn (): string => Media::where('model_id', ContentPage::where('uuid', $pageUuid)->value('id'))
         ->where('collection_name', 'landing-page')->sole()->uuid);
     $tenant->run(function () use ($pageUuid, $imageUuid): void {

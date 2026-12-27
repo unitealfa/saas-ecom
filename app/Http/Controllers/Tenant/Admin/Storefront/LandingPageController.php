@@ -7,6 +7,8 @@ use App\Http\Requests\Tenant\Storefront\ManageLandingPageUrlRequest;
 use App\Http\Requests\Tenant\Storefront\StoreLandingPageImageRequest;
 use App\Http\Requests\Tenant\Storefront\StoreLandingPageRequest;
 use App\Http\Requests\Tenant\Storefront\UpdateLandingPageRequest;
+use App\Http\Requests\Tenant\Storefront\SaveSalesTermsRequest;
+use App\Http\Requests\Tenant\Storefront\PublishSalesTermsRequest;
 use App\Models\Tenant\Media\Media;
 use App\Models\Tenant\Products\Product;
 use App\Models\Tenant\Storefront\ContentPage;
@@ -23,6 +25,33 @@ use Illuminate\Http\Request;
 
 final class LandingPageController extends Controller
 {
+    public function salesTerms(Request $request): View
+    {
+        $actor = $this->actor($request);
+        $canManage = TenantAccess::allows($actor, 'shop.storefront.content.update');
+        $canPublish = TenantAccess::allows($actor, 'shop.storefront.publish');
+        $canViewPages = $canManage || TenantAccess::allows($actor, 'shop.storefront.view')
+            || TenantAccess::allows($actor, 'shop.storefront.media.update');
+        abort_unless($canViewPages || $canPublish, 403);
+        $page = ContentPage::where('page_kind', ContentPageKindEnum::CONTENT->value)->where('type', 'sales-terms')->first();
+        $text = (string) ($page?->content['draft_text'] ?? $page?->content['text'] ?? '');
+        return view('tenant.pages.admin.content-pages.sales-terms', compact('page', 'text', 'canManage', 'canPublish', 'canViewPages'));
+    }
+
+    public function saveSalesTerms(SaveSalesTermsRequest $request, LandingPageManager $manager): RedirectResponse
+    {
+        $manager->saveSalesTerms($this->actor($request), $request->validated());
+        return to_route('tenant.admin.content-pages.sales-terms')->with('status', 'Brouillon enregistré. Publiez-le pour le rendre visible.');
+    }
+
+    public function publishSalesTerms(PublishSalesTermsRequest $request, LandingPageManager $manager): RedirectResponse
+    {
+        $data = $request->validated();
+        $manager->publishSalesTerms($this->actor($request), (int) $data['expected_version'], $data['action'] === 'publish');
+        return to_route('tenant.admin.content-pages.sales-terms')->with('status', $data['action'] === 'publish'
+            ? 'Conditions de vente publiées.' : 'Conditions de vente dépubliées.');
+    }
+
     public function index(Request $request, LandingPageManager $manager): View
     {
         $actor = $this->actor($request);

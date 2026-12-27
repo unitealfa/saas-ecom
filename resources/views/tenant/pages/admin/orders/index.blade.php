@@ -5,7 +5,7 @@
     <div class="mx-auto max-w-7xl space-y-6 p-4 md:p-8">
         <header>
             <h1 class="text-2xl font-semibold">Commandes</h1>
-            <p class="mt-1 text-sm text-slate-600 dark:text-slate-300">Consultez les commandes et leurs informations de livraison.</p>
+            <p class="mt-1 text-sm text-slate-600 dark:text-slate-300">Consultez les commandes, leur confirmation et leur suivi.</p>
         </header>
         <form method="GET" action="{{ route('tenant.admin.orders.index', absolute: false) }}"
             class="flex flex-wrap items-end gap-3 rounded-xl border border-slate-300 p-4 dark:border-slate-700">
@@ -42,12 +42,12 @@
                                 <a class="font-semibold text-blue-700 hover:underline dark:text-blue-300"
                                     href="{{ route('tenant.admin.orders.show', $order->uuid, false) }}">{{ $order->number }}</a>
                                 @if ($order->data_policy_version === 'TEST-ONLY')
-                                    <span class="ml-1 rounded bg-amber-100 px-2 py-1 text-xs text-amber-900">Test</span>
+                                    <span class="ml-1 rounded bg-amber-100 px-2 py-1 text-xs text-amber-900">Test fictif</span>
                                 @endif
                             </th>
                             <td class="px-4 py-3">{{ trim(($order->recipient_first_name ?? '').' '.($order->recipient_last_name ?? '')) ?: 'Non renseigné' }}</td>
-                            <td class="px-4 py-3">{{ Labels::label(Labels::STATUSES, $order->commercial_status) }}</td>
-                            <td class="px-4 py-3">{{ $order->municipality_name ?? '—' }}, {{ $order->province_name ?? '—' }}</td>
+                            <td class="px-4 py-3">{{ $order->cancelled_at ? 'Annulée' : Labels::label(Labels::STATUSES, $order->commercial_status) }}</td>
+                            <td class="px-4 py-3">{{ Labels::label(Labels::DELIVERY, $order->delivery_mode) }}<br>{{ $order->municipality_name ?? '—' }}, {{ $order->province_name ?? '—' }}</td>
                             <td class="whitespace-nowrap px-4 py-3">{{ $order->order_total === null ? '—' : number_format((float) $order->order_total, 2, ',', ' ') }} {{ $order->currency }}</td>
                             <td class="whitespace-nowrap px-4 py-3">{{ $order->created_at ? \Illuminate\Support\Carbon::parse($order->created_at)->format('d/m/Y H:i') : '—' }}</td>
                             <td class="px-4 py-3"><a class="text-blue-700 underline dark:text-blue-300" href="{{ route('tenant.admin.orders.show', $order->uuid, false) }}">Consulter</a></td>

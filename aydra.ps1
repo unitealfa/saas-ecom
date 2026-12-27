@@ -1178,18 +1178,19 @@ Stable updates with a changed database fingerprint are blocked pending a reviewe
                 Start-Sleep -Seconds (2 * $a9Attempt)
             }
         }
+        $landingReady = $false
         if (-not $recovering) {
-            try { $null = Invoke-AydraLocalLandingUpgrade -Profile $profile -Root $root -Repo $PSScriptRoot -StartupProof $startupProof -Profiles $profiles -HistoricalDirectory $HistoricalDirectory }
+            try { $landingReady = Invoke-AydraLocalLandingUpgrade -Profile $profile -Root $root -Repo $PSScriptRoot -StartupProof $startupProof -Profiles $profiles -HistoricalDirectory $HistoricalDirectory }
             catch { Stop-AydraProfile $profile; throw }
         }
-        if (-not $NoDemo -and -not $recovering) {
+        if (-not $NoDemo -and -not $recovering -and $landingReady) {
             try {
                 Invoke-AydraStorefrontDemo -Profile $profile -Root $root -Repo $PSScriptRoot -Profiles $profiles -HistoricalDirectory $HistoricalDirectory -Manual:$Manual
                 Test-AydraLocalLandingLinks $profile
             }
             catch { Write-Warning 'Demo initialization incomplete; DEV data retained. Use dev -NoDemo to start without fixtures.'; Stop-AydraProfile $profile; throw }
-        } elseif ($recovering -and -not $NoDemo) {
-            Write-Host 'Demo initialization deferred until the next normal DEV startup after recovery.'
+        } elseif (($recovering -or -not $landingReady) -and -not $NoDemo) {
+            Write-Host 'Demo initialization deferred until DEV recovery or manual tenant migrations are complete.'
         }
         if(-not $NoWatch){
             # Python acquires operation.lock then dev-watch.lock itself. Never hold the

@@ -14,7 +14,7 @@
         <h1 class="text-3xl font-bold">{{ $review ? 'Vérifier la préparation' : 'Préparer ma commande' }}</h1>
     </div>
     <p class="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
-        Cette étape vérifie les informations. Aucune commande n’est encore enregistrée ni envoyée au transporteur.
+        Vérifiez votre commande avant de l’envoyer. La boutique vous contactera pour la confirmer.
     </p>
     @if ($errors->any())
         <div role="alert" class="rounded-lg bg-red-50 p-4 text-red-900">
@@ -34,6 +34,13 @@
                         {{ collect($options['municipalities'][$review['province_uuid']] ?? [])->firstWhere('uuid', $review['municipality_uuid'])['name_fr'] ?? '' }}
                     </dd></div>
                 </dl>
+                <form method="POST" action="{{ route('tenant.storefront.checkout.submit', absolute: false) }}" class="space-y-4 border-t border-zinc-200 pt-4">@csrf
+                    <input type="hidden" name="review_key" value="{{ session('checkout_review.key') }}">
+                    <p class="text-sm">{{ \App\Services\Tenant\Orders\CartCheckout::NOTICE }}</p>
+                    <label class="flex gap-2 text-sm"><input type="checkbox" name="acknowledge_notice" value="1" required> J’ai pris connaissance de cette information.</label>
+                    <label class="flex gap-2 text-sm"><input type="checkbox" name="accept_terms" value="1" required> J’accepte les <a class="underline" href="{{ route('tenant.storefront.sales-terms', absolute: false) }}" target="_blank" rel="noopener">conditions de vente</a>.</label>
+                    <button type="submit" class="rounded-lg bg-indigo-700 px-5 py-3 font-semibold text-white">Commander</button>
+                </form>
                 <a class="inline-flex rounded-md border px-4 py-2 font-medium" href="{{ route('tenant.storefront.checkout.prepare', absolute: false) }}">Recommencer la saisie</a>
             @else
                 <h2 class="text-xl font-semibold">Livraison à domicile</h2>
@@ -80,7 +87,13 @@
                 </div>
             @endforeach
             <p class="font-semibold">Sous-total {{ $basket['total'] }} {{ $profile['currency'] ?? 'DZD' }}</p>
-            <p class="text-xs text-zinc-600">Les frais de livraison restent à déterminer.</p>
+            @if ($shippingFee !== null)
+                <p>Livraison à domicile {{ $shippingFee }} {{ $profile['currency'] ?? 'DZD' }}</p>
+                <p class="font-semibold">Total {{ $orderTotal }} {{ $profile['currency'] ?? 'DZD' }}</p>
+                <p class="text-xs text-zinc-600">Le prix sera vérifié à nouveau lors de la commande.</p>
+            @else
+                <p class="text-xs text-zinc-600">Les frais de livraison seront affichés après la sélection de la commune.</p>
+            @endif
         </aside>
     </div>
 </main>

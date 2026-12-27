@@ -4,13 +4,20 @@
 <x-tenant::layouts.app :title="'Commande '.$record->number" :shop-name="$shopName">
     <div class="mx-auto max-w-6xl space-y-6 p-4 md:p-8">
         <a class="text-sm text-blue-700 underline dark:text-blue-300" href="{{ route('tenant.admin.orders.index', absolute: false) }}">Retour aux commandes</a>
+        @if (session('status'))
+            <p role="status" class="rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-emerald-900">{{ session('status') }}</p>
+        @endif
         <header>
             <h1 class="text-2xl font-semibold">Commande {{ $record->number }}</h1>
-            <p class="mt-1">{{ Labels::label(Labels::STATUSES, $record->commercial_status) }} · {{ Labels::label(Labels::TYPES, $record->order_type) }} · {{ Labels::label(Labels::CHANNELS, $record->channel) }}</p>
+            <p class="mt-1">{{ $record->cancelled_at ? 'Annulée' : Labels::label(Labels::STATUSES, $record->commercial_status) }} · {{ Labels::label(Labels::TYPES, $record->order_type) }} · {{ Labels::label(Labels::CHANNELS, $record->channel) }}</p>
             @if ($record->data_policy_version === 'TEST-ONLY')
                 <p class="mt-2 inline-block rounded bg-amber-100 px-3 py-1 text-sm text-amber-900">Commande fictive de test</p>
             @endif
+            @if ($record->cancelled_at && $record->cancellation_reason)
+                <p class="mt-2 text-sm">Motif d’annulation : {{ $record->cancellation_reason }}</p>
+            @endif
         </header>
+
         @if ($revisions->isNotEmpty())
             <nav aria-label="Versions de la commande" class="flex flex-wrap items-center gap-2 text-sm">
                 <span>Version consultée</span>
@@ -18,11 +25,14 @@
                     <a class="rounded-lg border px-3 py-2 {{ $revision?->id === $version->id ? 'font-bold' : '' }}"
                         @if ($revision?->id === $version->id) aria-current="true" @endif
                         href="{{ route('tenant.admin.orders.show', ['order' => $record->uuid, 'revision' => $version->uuid], false) }}">
-                        Version {{ $version->revision_number }} @if ((int) $version->id === (int) $record->confirmed_revision_id) · Confirmée @endif
+                        Version {{ $version->revision_number }}
+                        @if ((int) $version->id === (int) $record->confirmed_revision_id) · Confirmée @endif
+                        @if ((int) $version->id === (int) $record->current_revision_id) · Courante @endif
                     </a>
                 @endforeach
             </nav>
         @endif
+
         @if ($snapshot === null)
             <p role="alert" class="rounded-xl border p-4">Aucune version courante disponible pour cette commande.</p>
         @else
@@ -47,6 +57,7 @@
                     </dl>
                 </section>
             </div>
+
             <section class="space-y-3 rounded-xl border border-slate-300 p-5 dark:border-slate-700">
                 <h2 class="text-lg font-semibold">Articles</h2>
                 <div class="overflow-x-auto">
@@ -79,18 +90,48 @@
                     @endforeach
                 </dl>
             </section>
+
+            @if ($isCurrentRevision && $record->cancelled_at === null && (int) $record->commercial_status === 1 && $record->confirmed_revision_id === null)
+                @if ($canConfirm)
+                    <form method="POST" action="{{ route('tenant.admin.orders.confirm', $record->uuid, false) }}" class="space-y-3 rounded-xl border border-indigo-100 p-5 dark:border-indigo-900">
+                        @csrf
+                        <input type="hidden" name="expected_version" value="{{ $record->lock_version }}">
+                        <input type="hidden" name="revision_uuid" value="{{ $revision->uuid }}">
+                        <h2 class="text-lg font-semibold">Confirmer la commande</h2>
+                        <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="customer_agreed" value="1" required> Le client a confirmé les articles et le total après échange.</label>
+                        <button type="submit" class="rounded-lg bg-blue-700 px-4 py-2 font-medium text-white">Confirmer</button>
+                    </form>
+                @endif
+                @if ($canCancel)
+                    <form method="POST" action="{{ route('tenant.admin.orders.cancel', $record->uuid, false) }}" class="space-y-3 rounded-xl border border-red-200 p-5 dark:border-red-900">
+                        @csrf
+                        <input type="hidden" name="expected_version" value="{{ $record->lock_version }}">
+                        <h2 class="text-lg font-semibold">Annuler la commande</h2>
+                        <p class="text-sm">La réservation de stock éventuelle sera libérée.</p>
+                        <label class="block text-sm">Motif (facultatif)<textarea name="reason" maxlength="4000" rows="3" class="mt-1 block w-full rounded-lg border bg-transparent p-2"></textarea></label>
+                        <button type="submit" class="rounded-lg bg-red-700 px-4 py-2 font-medium text-white">Annuler la commande</button>
+                    </form>
+                @endif
+            @endif
         @endif
+
         <section class="rounded-xl border border-slate-300 p-5 dark:border-slate-700">
             <h2 class="mb-3 text-lg font-semibold">Expédition</h2>
             @if ($shipment)
-                <p>Statut {{ Labels::label(Labels::SHIPMENTS, $shipment->status) }}</p>
-                <p>Suivi {{ $shipment->tracking ?? 'Non renseigné' }}</p>
-                <p>Référence marchand {{ $shipment->merchant_reference ?? 'Non renseignée' }}</p>
-                <p>Référence externe {{ $shipment->external_reference ?? 'Non renseignée' }}</p>
+                <p>Transporteur : {{ $shipment->provider_name ?? 'Non renseigné' }}</p>
+                <p>Statut : {{ Labels::label(Labels::SHIPMENTS, $shipment->status) }}</p>
+                <p>Suivi : {{ $shipment->tracking ?? 'Non renseigné' }}</p>
+                <p>Référence marchand : {{ $shipment->merchant_reference ?? 'Non renseignée' }}</p>
+                <p>Référence externe : {{ $shipment->external_reference ?? 'Non renseignée' }}</p>
+                @if ($shipment->weight_kg !== null)<p>Poids : {{ $shipment->weight_kg }} kg</p>@endif
+                <p>Fragile : {{ $shipment->is_fragile ? 'Oui' : 'Non' }}</p>
+                @if ($shipment->shipped_at)<p>Expédiée le : {{ $shipment->shipped_at }}</p>@endif
+                @if ($shipment->delivered_at)<p>Livrée le : {{ $shipment->delivered_at }}</p>@endif
             @else
                 <p class="text-sm">Aucune expédition enregistrée.</p>
             @endif
         </section>
+
         <section class="rounded-xl border border-slate-300 p-5 dark:border-slate-700">
             <h2 class="mb-3 text-lg font-semibold">Historique</h2>
             <p class="mb-2 text-xs">Les 50 dernières entrées.</p>

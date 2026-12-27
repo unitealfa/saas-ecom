@@ -337,7 +337,12 @@ function Invoke-AydraLocalLandingUpgrade($Profile,[string]$Root,[string]$Repo,$S
     }
     $raw = Invoke-AydraCompose -Profile $Profile -Arguments ($base+$artisan+$command) -Timeout 180
     $plan = $raw | ConvertFrom-Json -ErrorAction Stop
-    if ($plan.version -ne 1 -or $plan.server -cnotmatch '^[a-f0-9-]{36}$' -or $plan.digest -cnotmatch '^[a-f0-9]{64}$' -or $null -eq $plan.pending -or [int]$plan.pending -lt 0) { throw 'Invalid local Landing Pages deployment plan.' }
+    if ($plan.version -ne 1 -or $plan.server -cnotmatch '^[a-f0-9-]{36}$' -or $plan.digest -cnotmatch '^[a-f0-9]{64}$' -or $null -eq $plan.pending -or [int]$plan.pending -lt 0 -or ($Profile.Mode -ceq 'dev' -and $plan.manual_required -isnot [bool]) -or ($null -ne $plan.manual_required -and $plan.manual_required -isnot [bool])) { throw 'Invalid local Landing Pages deployment plan.' }
+    if ($plan.manual_required) {
+        if ($Profile.Mode -cne 'dev') { throw 'Tenant migrations outside the reviewed Landing Pages scope require manual deployment.' }
+        Write-Warning 'Tenant migrations require manual deployment. Landing auto-upgrade and demo initialization are deferred; use Admin > Déploiements.'
+        return $false
+    }
     if ([int]$plan.pending -eq 0) {
         Write-Host '[PASS] LOCAL_LANDING_SCHEMA_READY' -ForegroundColor Green
         return $true

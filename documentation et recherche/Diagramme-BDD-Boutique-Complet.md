@@ -476,6 +476,7 @@ cart_items {
 orders {
   u64 id PK "AUTO_INCREMENT ; interne"
   uuid uuid UK "UUID v4 ; public"
+  u64 customer_id FK "? ; compte acheteur local"
   u64 visitor_id FK "?"
   u64 cart_id FK "?"
   u64 original_session_id FK "?"
@@ -500,6 +501,9 @@ orders {
   u8 commercial_status
   datetime validated_at "?"
   datetime operationally_confirmed_at "?"
+  timestamp cancelled_at "?"
+  u64 cancelled_by_id FK "?"
+  text cancellation_reason "?"
   varchar submission_key
   char submission_hash
   int lock_version
@@ -1395,6 +1399,7 @@ order_revisions |o..o{ orders : "FK current_revision_id"
 order_revisions |o..o{ orders : "FK confirmed_revision_id"
 users |o..o{ orders : "FK confirmation_owner_id"
 users |o..o{ orders : "FK operationally_confirmed_by_id"
+users |o..o{ orders : "FK cancelled_by_id"
 orders ||..o{ order_revisions : "FK order_id"
 users |o..o{ order_revisions : "FK author_id"
 free_shipping_rules |o..o{ order_revisions : "FK free_shipping_rule_id"
@@ -2062,7 +2067,9 @@ Le contenu détaillé de chaque panier. Exemple : deux t-shirts rouges taille M,
 | `created_at` | la date où cette ligne a été créée dans la base. |
 | `updated_at` | la date de la dernière modification de cette ligne. Exemple : si tu modifies l’élément aujourd’hui, cette date devient celle d’aujourd’hui. |
 
-### 18. `orders` — 34 champs
+### 18. `orders` — 38 champs
+
+`customer_id` identifie le compte acheteur local pour les nouvelles commandes ; les commandes historiques peuvent rester sans compte. Une annulation explicite conserve l'état commercial historique et renseigne `cancelled_at`, son auteur local `cancelled_by_id` et un `cancellation_reason` facultatif. Le stock réservé est libéré dans la même transaction. Ces champs sont ajoutés par migration ; leur présence sur une base existante dépend du déploiement.
 
 La fiche principale de chaque commande, avec son identité et son état commercial. Exemple : la commande de Karim reste la même commande même si son contenu est modifié avant expédition.
 
