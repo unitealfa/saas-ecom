@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Préparer la commande — {{ $profile['shop_name'] }}</title>
-    @vite('resources/css/app.css')
+    @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body class="min-h-screen bg-zinc-50 text-zinc-900">
 <main class="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
@@ -43,8 +43,14 @@
                 </form>
                 <a class="inline-flex rounded-md border px-4 py-2 font-medium" href="{{ route('tenant.storefront.checkout.prepare', absolute: false) }}">Recommencer la saisie</a>
             @else
-                <h2 class="text-xl font-semibold">Livraison à domicile</h2>
-                <form method="GET" action="{{ route('tenant.storefront.checkout.prepare', absolute: false) }}" class="space-y-2">
+                <h2 class="text-xl font-semibold">Coordonnées de livraison</h2>
+                @if (! $customer)
+                    <p class="rounded-lg bg-indigo-50 p-3 text-sm text-indigo-950">
+                        Vous pouvez commander sans compte.
+                        <a class="font-semibold underline" href="{{ route('tenant.storefront.customer.login', ['checkout' => 1], false) }}">Se connecter ou créer un compte</a>
+                    </p>
+                @endif
+                <form method="GET" action="{{ route('tenant.storefront.checkout.prepare', absolute: false) }}" class="space-y-2" data-checkout-fallback>
                     <label for="province" class="block text-sm font-medium">Wilaya</label>
                     <select id="province" name="province_uuid" required class="w-full rounded-md border border-zinc-300 bg-white p-2">
                         <option value="">Choisir une wilaya</option>
@@ -54,10 +60,17 @@
                     </select>
                     <button class="rounded-md border border-zinc-300 px-3 py-2 text-sm" type="submit">Afficher les communes</button>
                 </form>
-                @if ($province !== null && collect($options['provinces'])->contains('uuid', $province))
-                    <form method="POST" action="{{ route('tenant.storefront.checkout.review', absolute: false) }}" class="space-y-4 border-t border-zinc-200 pt-4">
+                <form method="POST" action="{{ route('tenant.storefront.checkout.review', absolute: false) }}" class="space-y-4 border-t border-zinc-200 pt-4"
+                      data-checkout-address data-municipalities="{{ json_encode($options['municipalities'], JSON_THROW_ON_ERROR) }}">
                         @csrf
-                        <input type="hidden" name="province_uuid" value="{{ $province }}">
+                        <label class="grid gap-1 text-sm font-medium">Wilaya
+                            <select name="province_uuid" required data-checkout-province class="rounded-md border border-zinc-300 bg-white p-3">
+                                <option value="">Choisir une wilaya</option>
+                                @foreach ($options['provinces'] as $item)
+                                    <option value="{{ $item['uuid'] }}" @selected($province === $item['uuid'])>{{ $item['name_fr'] }}</option>
+                                @endforeach
+                            </select>
+                        </label>
                         @foreach (['first_name' => 'Prénom', 'last_name' => 'Nom', 'phone' => 'Téléphone', 'address' => 'Adresse de livraison'] as $field => $label)
                             <label class="grid gap-1 text-sm font-medium">{{ $label }}
                                 <input name="{{ $field }}" value="{{ $input[$field] ?? '' }}" required
@@ -73,9 +86,13 @@
                                 @endforeach
                             </select>
                         </label>
-                        <button type="submit" class="w-full rounded-lg bg-zinc-900 px-4 py-3 font-semibold text-white focus-visible:outline-2">Vérifier les informations</button>
+                        @if (! $customer)
+                            <label class="grid gap-1 text-sm font-medium">E-mail (facultatif)
+                                <input type="email" name="email" maxlength="255" autocomplete="email" value="{{ $input['email'] ?? '' }}" class="rounded-md border border-zinc-300 bg-white p-3">
+                            </label>
+                        @endif
+                        <button type="submit" class="w-full rounded-lg bg-zinc-900 px-4 py-3 font-semibold text-white focus-visible:outline-2">Vérifier ma commande</button>
                     </form>
-                @endif
             @endif
         </section>
         <aside class="space-y-3 rounded-xl border border-zinc-200 bg-white p-5">

@@ -49,6 +49,7 @@ class UpdateShopProfileRequest extends FormRequest
             'theme_code' => ['sometimes', 'required', 'string', 'max:255'],
             'colors' => ['sometimes', 'required', 'array', 'max:20'],
             'colors.*' => ['required', 'string', 'regex:/^#(?:[a-fA-F0-9]{3}|[a-fA-F0-9]{6}|[a-fA-F0-9]{8})$/D'],
+            'checkout_requires_account' => ['sometimes', 'boolean'],
             'cart_lifetime_days' => ['required', 'integer', 'min:1', 'max:2147483647'],
             'logo' => ['nullable', 'file', 'image', 'mimetypes:image/png,image/jpeg,image/webp', 'max:2048', 'dimensions:max_width=5000,max_height=5000'],
             'favicon' => ['nullable', 'file', 'image', 'mimetypes:image/png,image/jpeg,image/webp', 'max:1024', 'dimensions:max_width=5000,max_height=5000'],
@@ -60,7 +61,7 @@ class UpdateShopProfileRequest extends FormRequest
         ];
         if ($this->routeIs('tenant.admin.storefront.identity.update')) {
             foreach (['description', 'about', 'business_type', 'contact_email', 'contact_phone', 'contact_whatsapp',
-                'locale', 'timezone', 'theme_code', 'colors', 'cart_lifetime_days'] as $field) {
+                'locale', 'timezone', 'theme_code', 'colors', 'cart_lifetime_days', 'checkout_requires_account'] as $field) {
                 $rules[$field] = ['prohibited'];
             }
             unset($rules['colors.*']);

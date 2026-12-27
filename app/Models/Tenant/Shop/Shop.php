@@ -16,7 +16,7 @@ use LogicException;
 use Stancl\Tenancy\Database\Concerns\TenantConnection;
 
 #[Fillable([
-    'business_type', 'theme_code', 'colors', 'cart_lifetime_days',
+    'business_type', 'theme_code', 'colors', 'cart_lifetime_days', 'checkout_requires_account',
     'description', 'about', 'contact_email', 'contact_phone', 'contact_whatsapp',
     'locale', 'timezone',
 ])]
@@ -46,6 +46,7 @@ class Shop extends Model
             'colors' => 'array',
             'shipping_tax_configuration' => 'array',
             'cart_lifetime_days' => 'integer',
+            'checkout_requires_account' => 'boolean',
         ];
     }
 

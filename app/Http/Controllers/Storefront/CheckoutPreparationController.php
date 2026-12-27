@@ -7,16 +7,16 @@ use App\Http\Controllers\Controller;
 use App\Models\Central\Domains\Domain;
 use App\Services\Central\Geography\GeographyCatalog;
 use App\Services\Central\Users\PhoneNumberNormalizer;
+use App\Services\Tenant\Orders\CartCheckout;
+use App\Services\Tenant\Shipping\CustomerShippingRates;
 use App\Services\Tenant\Shop\ShopProfileCatalog;
 use App\Services\Tenant\Storefront\GuestCart;
-use App\Services\Tenant\Shipping\CustomerShippingRates;
-use App\Services\Tenant\Orders\CartCheckout;
 use App\Services\Tenant\Storefront\LandingPageManager;
-use App\Models\Tenant\Customers\Customer;
-use Illuminate\Support\Str;
 use Brick\Math\BigDecimal;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\MessageBag;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Stancl\Tenancy\Resolvers\DomainTenantResolver;
 
@@ -48,13 +48,16 @@ final class CheckoutPreparationController extends Controller
         abort_unless($province === null || (is_string($province)
             && collect($options['provinces'])->contains('uuid', $province)), 404);
 
+        $customer = $request->attributes->get('checkout_customer');
+
         return response()->view('storefront.checkout.prepare', [
             'basket' => $basket, 'profile' => $profiles->publicProfile(), 'options' => $options,
-            'province' => $province, 'input' => [
-                'first_name' => $request->user('customer')->first_name,
-                'last_name' => $request->user('customer')->last_name,
-                'phone' => $request->user('customer')->phone,
-            ], 'review' => null, 'shippingFee' => null, 'orderTotal' => null, 'errors' => new \Illuminate\Support\MessageBag,
+            'customer' => $customer, 'province' => $province, 'input' => [
+                'first_name' => $customer?->first_name ?? '',
+                'last_name' => $customer?->last_name ?? '',
+                'phone' => $customer?->phone ?? '',
+                'email' => $customer?->email ?? '',
+            ], 'review' => null, 'shippingFee' => null, 'orderTotal' => null, 'errors' => new MessageBag,
         ])->header('Cache-Control', 'private, no-store');
     }
 
@@ -67,11 +70,12 @@ final class CheckoutPreparationController extends Controller
             return to_route('tenant.storefront.cart')->with('cart_status', 'Vérifiez les articles du panier avant de continuer.');
         }
         $options = $geography->shopAddressOptions();
-        $input = $request->only(['first_name', 'last_name', 'phone', 'province_uuid', 'municipality_uuid', 'address']);
+        $input = $request->only(['first_name', 'last_name', 'phone', 'email', 'province_uuid', 'municipality_uuid', 'address']);
         $validator = Validator::make($input, [
             'first_name' => ['required', 'string', 'max:100'],
             'last_name' => ['required', 'string', 'max:100'],
             'phone' => ['required', 'string', 'max:255'],
+            'email' => ['nullable', 'email', 'max:255'],
             'province_uuid' => ['required', 'uuid'],
             'municipality_uuid' => ['required', 'uuid'],
             'address' => ['required', 'string', 'max:1000'],
@@ -110,7 +114,7 @@ final class CheckoutPreparationController extends Controller
                 $termsHash = hash('sha256', $text);
                 $request->session()->put('checkout_review', [
                     'key' => (string) Str::uuid(), 'tenant' => (string) tenant()->getTenantKey(),
-                    'customer' => $request->user('customer')->uuid, 'expires_at' => now()->addMinutes(20)->timestamp,
+                    'customer' => $request->attributes->get('checkout_customer')?->uuid, 'expires_at' => now()->addMinutes(20)->timestamp,
                     'contact' => $data, 'lines' => $basket['lines'], 'shipping' => $shippingFee,
                     'total' => $orderTotal, 'terms_hash' => $termsHash, 'notice_hash' => hash('sha256', CartCheckout::NOTICE),
                 ]);
@@ -120,6 +124,7 @@ final class CheckoutPreparationController extends Controller
 
         return response()->view('storefront.checkout.prepare', [
             'basket' => $basket, 'profile' => $profiles->publicProfile(), 'options' => $options,
+            'customer' => $request->attributes->get('checkout_customer'),
             'province' => $province, 'input' => array_map(fn ($value): string => is_string($value) ? $value : '', $input), 'errors' => $errors,
             'review' => $errors->isEmpty() ? $data : null, 'shippingFee' => $shippingFee, 'orderTotal' => $orderTotal,
             'termsHash' => $termsHash,
@@ -129,15 +134,20 @@ final class CheckoutPreparationController extends Controller
     public function submit(Request $request, CartCheckout $checkout)
     {
         $input = $request->validate(['accept_terms' => ['accepted'], 'acknowledge_notice' => ['accepted'], 'review_key' => ['required', 'uuid']]);
-        $customer = $request->user('customer');
+        $customer = $request->attributes->get('checkout_customer');
         $review = $request->session()->get('checkout_review');
-        if (! $customer instanceof Customer || ! is_array($review)
+        if (! is_array($review)
             || ($review['tenant'] ?? null) !== (string) tenant()->getTenantKey()
-            || ($review['customer'] ?? null) !== $customer->uuid || ($review['expires_at'] ?? 0) < now()->timestamp
+            || ($review['customer'] ?? null) !== $customer?->uuid || ($review['expires_at'] ?? 0) < now()->timestamp
             || ! is_string($review['key'] ?? null) || ! hash_equals($review['key'], $input['review_key'])) {
             throw ValidationException::withMessages(['order' => 'La préparation a expiré. Vérifiez à nouveau votre commande.']);
         }
         $checkout->submit($customer, $request->cookie(GuestCart::COOKIE), $review, true, true);
-        return to_route('tenant.storefront.customer.orders')->with('status', 'Votre commande a été enregistrée. La boutique vous contactera pour la confirmer.');
+        $request->session()->forget('checkout_review');
+        $message = 'Votre commande a été enregistrée. La boutique vous contactera pour la confirmer.';
+
+        return $customer
+            ? to_route('tenant.storefront.customer.orders')->with('status', $message)
+            : to_route('tenant.storefront.cart')->with('cart_status', $message);
     }
 }

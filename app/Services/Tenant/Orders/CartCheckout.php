@@ -23,6 +23,7 @@ use Illuminate\Validation\ValidationException;
 final class CartCheckout
 {
     public const string NOTICE = 'Vos coordonnées sont utilisées par cette boutique pour traiter et livrer votre commande.';
+
     public const string NOTICE_VERSION = 'checkout-v1';
 
     public function __construct(private readonly GuestCart $cart, private readonly GeographyCatalog $geography,
@@ -30,32 +31,39 @@ final class CartCheckout
         private readonly OrderStockReservation $stock) {}
 
     /** @param array<string, mixed> $review */
-    public function submit(Customer $customer, ?string $token, array $review, bool $termsAccepted, bool $noticeAcknowledged): string
+    public function submit(?Customer $customer, ?string $token, array $review, bool $termsAccepted, bool $noticeAcknowledged): string
     {
         abort_unless(tenancy()->initialized, 403);
         if (! $termsAccepted || ! $noticeAcknowledged
             || ($review['tenant'] ?? null) !== (string) tenant()->getTenantKey()
-            || ($review['customer'] ?? null) !== $customer->uuid || ($review['expires_at'] ?? 0) < now()->timestamp
+            || ($review['customer'] ?? null) !== $customer?->uuid || ($review['expires_at'] ?? 0) < now()->timestamp
             || ! is_string($review['key'] ?? null) || ! Str::isUuid($review['key'])
             || ! is_string($review['notice_hash'] ?? null) || ! hash_equals(hash('sha256', self::NOTICE), $review['notice_hash'])) {
             throw ValidationException::withMessages(['order' => 'La préparation a expiré. Vérifiez à nouveau votre commande.']);
         }
         $db = DB::connection('tenant');
+
         return $db->transaction(function () use ($db, $customer, $token, $review): string {
-            $customer = Customer::whereKey($customer->id)->where('uuid', $customer->uuid)->lockForUpdate()->firstOrFail();
+            $shop = Shop::where('singleton', 1)->sharedLock()->firstOrFail();
+            abort_unless($shop->tenant_uuid === tenant()->uuid, 403);
+            if ($shop->checkout_requires_account && $customer === null) {
+                throw ValidationException::withMessages(['order' => 'Connectez-vous pour passer commande.']);
+            }
+            if ($customer !== null) {
+                $customer = Customer::whereKey($customer->id)->where('uuid', $customer->uuid)->lockForUpdate()->firstOrFail();
+            }
             $key = 'checkout:'.$review['key'];
             $hash = hash('sha256', json_encode($review, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
             $prior = $db->table('orders')->where('submission_key', $key)->lockForUpdate()->first();
             if ($prior !== null) {
-                abort_unless((int) $prior->customer_id === (int) $customer->id && hash_equals($prior->submission_hash, $hash), 409);
+                abort_unless(($prior->customer_id === null ? null : (int) $prior->customer_id) === ($customer === null ? null : (int) $customer->id) && hash_equals($prior->submission_hash, $hash), 409);
+
                 return $prior->uuid;
             }
             $cart = $this->cart->lockForCheckout($token);
             if ($cart === null) {
                 throw ValidationException::withMessages(['order' => 'Votre panier a expiré ou a déjà été commandé.']);
             }
-            $shop = Shop::where('singleton', 1)->sharedLock()->firstOrFail();
-            abort_unless($shop->tenant_uuid === tenant()->uuid, 403);
             $rows = $db->table('cart_items')->where('cart_id', $cart->id)->orderBy('id')->lockForUpdate()->get();
             if ($rows->isEmpty() || $rows->count() !== count($review['lines'])) {
                 throw ValidationException::withMessages(['order' => 'Votre panier a changé. Vérifiez votre commande.']);
@@ -144,7 +152,7 @@ final class CartCheckout
             abort_if($owner === null, 403);
             $now = now();
             $uuid = (string) Str::uuid();
-            $orderId = $db->table('orders')->insertGetId(['uuid' => $uuid, 'customer_id' => $customer->id,
+            $orderId = $db->table('orders')->insertGetId(['uuid' => $uuid, 'customer_id' => $customer?->id,
                 'visitor_id' => $cart->visitor_id, 'cart_id' => $cart->id, 'number' => strtoupper(str_replace('-', '', $uuid)),
                 'data_policy_version' => self::NOTICE_VERSION, 'data_notice_acknowledged_at' => $now,
                 'notice_text_hash' => hash('sha256', self::NOTICE), 'order_type' => 1, 'channel' => 1,
@@ -160,7 +168,7 @@ final class CartCheckout
                 'province_uuid' => $data['province_uuid'], 'municipality_uuid' => $data['municipality_uuid'], 'revision_number' => 1,
                 'currency' => $shop->currency, 'country_code' => 'DZ', 'legal_seller_snapshot' => json_encode($seller, JSON_THROW_ON_ERROR),
                 'shipping_tax_snapshot' => '{}', 'recipient_last_name' => $data['last_name'], 'recipient_first_name' => $data['first_name'],
-                'phone' => $data['phone'], 'email' => $customer->email, 'address' => $data['address'],
+                'phone' => $data['phone'], 'email' => $customer?->email ?? ($data['email'] ?? null), 'address' => $data['address'],
                 'province_name' => $province['name_fr'], 'municipality_name' => $municipality['name_fr'], 'delivery_mode' => 1,
                 'catalog_subtotal' => (string) $catalogTotal->toScale(2), 'applied_subtotal' => (string) $subtotal->toScale(2),
                 'customer_shipping_fee' => $shipping, 'shipping_discount' => '0.00', 'shipping_charge_bearer' => 1,
@@ -187,8 +195,15 @@ final class CartCheckout
             $db->table('order_history')->insert(['uuid' => (string) Str::uuid(), 'order_id' => $orderId,
                 'next_revision_id' => $revisionId, 'action' => 'submitted', 'new_status' => 1,
                 'correlation_id' => (string) Str::uuid(), 'origin' => 1, 'created_at' => $now]);
-            activity()->causedBy($customer)->performedOn(Order::query()->findOrFail($orderId))
+            $activity = activity();
+            if ($customer !== null) {
+                $activity->causedBy($customer);
+            } else {
+                $activity->causedByAnonymous();
+            }
+            $activity->performedOn(Order::query()->findOrFail($orderId))
                 ->event('order.submitted')->withProperties(['order_uuid' => $uuid])->log('Commande reçue et stock réservé.');
+
             return $uuid;
         }, 3);
     }

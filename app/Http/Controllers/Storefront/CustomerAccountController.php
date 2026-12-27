@@ -17,10 +17,14 @@ final class CustomerAccountController extends Controller
 {
     public function show(Request $request)
     {
+        if ($request->query('checkout') === '1') {
+            $request->session()->put('customer_return_checkout', (string) tenant()->getTenantKey());
+        }
         if ($request->session()->get('customer_tenant') === (string) tenant()->getTenantKey()
             && Auth::guard('customer')->check()) {
             return to_route('tenant.storefront.customer.profile');
         }
+
         return response()->view('storefront.customer.auth')->header('Cache-Control', 'private, no-store');
     }
 
@@ -89,6 +93,7 @@ final class CustomerAccountController extends Controller
             }
             if (! Hash::check($data['code'], $row->code_hash)) {
                 $db->table('customer_login_codes')->where('id', $row->id)->increment('attempts');
+
                 return null;
             }
             $customer = Customer::where('email', $row->email)->lockForUpdate()->first();
@@ -99,6 +104,7 @@ final class CustomerAccountController extends Controller
                 $customer = Customer::where('email', $row->email)->lockForUpdate()->first();
             }
             $db->table('customer_login_codes')->where('id', $row->id)->delete();
+
             return $customer;
         }, 3);
         if (! $customer) {
@@ -119,6 +125,7 @@ final class CustomerAccountController extends Controller
     public function profile(Request $request)
     {
         $customer = $this->customer($request);
+
         return response()->view('storefront.customer.profile', compact('customer'))->header('Cache-Control', 'private, no-store');
     }
 
@@ -132,6 +139,7 @@ final class CustomerAccountController extends Controller
             ->paginate(20, ['o.uuid', 'o.number', 'o.commercial_status', 'o.cancelled_at', 'o.created_at', 'r.id as revision_id', 'r.order_total', 'r.currency']);
         $items = $db->table('order_items')->whereIn('revision_id', $orders->getCollection()->pluck('revision_id'))
             ->orderBy('id')->get(['revision_id', 'product_name', 'variant_name', 'quantity', 'line_total', 'customization_text'])->groupBy('revision_id');
+
         return response()->view('storefront.customer.orders', compact('orders', 'items'))->header('Cache-Control', 'private, no-store');
     }
 
@@ -148,6 +156,7 @@ final class CustomerAccountController extends Controller
         }
         $data['phone'] = $phones->normalize($data['phone'], 'DZ');
         $customer->update($data);
+
         return to_route('tenant.storefront.customer.profile')->with('status', 'Votre profil a été mis à jour.');
     }
 
@@ -157,6 +166,7 @@ final class CustomerAccountController extends Controller
         Auth::guard('customer')->logout();
         $request->session()->forget('customer_tenant');
         $request->session()->regenerate();
+
         return to_route('tenant.home');
     }
 
@@ -165,6 +175,7 @@ final class CustomerAccountController extends Controller
         abort_unless($request->session()->get('customer_tenant') === (string) tenant()->getTenantKey(), 403);
         $customer = Auth::guard('customer')->user();
         abort_unless($customer instanceof Customer, 403);
+
         return $customer;
     }
 }
