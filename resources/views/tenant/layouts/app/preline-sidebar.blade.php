@@ -25,6 +25,10 @@
         if (\App\Services\Tenant\Authorization\TenantAccess::allows($actor, 'shop.storefront.header.update')) $appearance[] = ['En-tête', 'rectangle-stack', route('tenant.admin.storefront.header', absolute: false), request()->routeIs('tenant.admin.storefront.header')];
         if (\App\Services\Tenant\Authorization\TenantAccess::allows($actor, 'shop.storefront.footer.update')) $appearance[] = ['Pied de page', 'bars-3-bottom-left', route('tenant.admin.storefront.footer', absolute: false), request()->routeIs('tenant.admin.storefront.footer')];
     }
+    $orders = [];
+    if (\App\Services\Tenant\Orders\OrderReadAccess::allows($actor)) {
+        $orders[] = ['Commandes', 'document-text', route('tenant.admin.orders.index', absolute: false), request()->routeIs('tenant.admin.orders.*')];
+    }
     $team = [];
     if ($access->allows('viewAny', \App\Models\Tenant\Users\User::class)) $team[] = ['Équipe', 'users', route('tenant.admin.users.index', absolute: false), request()->routeIs('tenant.admin.users.*')];
     if ($access->allows('viewAny', \App\Models\Tenant\Roles\Role::class)) $team[] = ['Profils et rôles', 'user-group', route('tenant.admin.roles.index', absolute: false), request()->routeIs('tenant.admin.roles.*')];
@@ -48,7 +52,7 @@
             {{ $navigation ?? '' }}
             @php($dashboardCurrent = request()->routeIs('tenant.dashboard'))
             <a class="aydra-tenant-link {{ $dashboardCurrent ? 'is-current' : '' }}" href="{{ route('tenant.dashboard', absolute: false) }}" title="Tableau de bord" @if($dashboardCurrent) aria-current="page" @endif><flux:icon.home class="size-5 shrink-0" /><span x-show="!mini || mobile">Tableau de bord</span></a>
-            @foreach (['Catalogue' => $catalog, 'Boutique' => $shop, 'Équipe' => $team] as $heading => $items)
+            @foreach (['Catalogue' => $catalog, 'Commandes' => $orders, 'Boutique' => $shop, 'Équipe' => $team] as $heading => $items)
                 @if (count($items) || ($heading === 'Boutique' && count($appearance)))
                     <div class="aydra-tenant-nav-section"><p x-show="!mini || mobile">{{ $heading }}</p>
                         @foreach ($items as [$label, $icon, $href, $current])

@@ -84,6 +84,7 @@ Route::middleware([
         Route::get('admin/products/{product}/promotions', [ProductPromotionController::class, 'index'])->whereUuid('product')->name('admin.products.promotions');
         Route::post('admin/products/{product}/promotions', [ProductPromotionController::class, 'store'])->whereUuid('product')->name('admin.products.promotions.store');
         Route::patch('admin/products/{product}/promotions/{promotion}', [ProductPromotionController::class, 'toggle'])->whereUuid(['product', 'promotion'])->name('admin.products.promotions.toggle');
+        require __DIR__.'/tenant/admin/orders.php';
         require __DIR__.'/tenant/admin/storefront.php';
         Route::patch('admin/products/{product}/publication', ProductPublicationController::class)->whereUuid('product')->name('admin.products.publication');
         Route::get('admin/products/{product}/images', [ProductImageController::class, 'index'])->whereUuid('product')->name('admin.products.images');

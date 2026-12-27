@@ -7,6 +7,7 @@ use App\Models\Tenant\Permissions\Permission;
 final class TenantPermissionCatalog
 {
     public const array ALL = [
+        'shop.orders.view' => 'Consulter les commandes de la boutique',
         'shop.storefront.view' => 'Consulter l’apparence de la boutique',
         'shop.storefront.preview' => 'Prévisualiser le brouillon de la vitrine',
         'shop.storefront.templates.update' => 'Modifier les templates des pages',
