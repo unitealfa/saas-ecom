@@ -21,4 +21,9 @@ final class OrderPolicy
     {
         return TenantAccess::allows($user, 'shop.orders.confirm');
     }
+
+    public function updateVariant(User $user): bool
+    {
+        return TenantAccess::allows($user, 'shop.orders.variants.update');
+    }
 }

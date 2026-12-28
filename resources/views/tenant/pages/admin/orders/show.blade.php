@@ -10,6 +10,9 @@
         <header>
             <h1 class="text-2xl font-semibold">Commande {{ $record->number }}</h1>
             <p class="mt-1">{{ $record->cancelled_at ? 'Annulée' : Labels::label(Labels::STATUSES, $record->commercial_status) }} · {{ Labels::label(Labels::TYPES, $record->order_type) }} · {{ Labels::label(Labels::CHANNELS, $record->channel) }}</p>
+            @if ($snapshot !== null && $isCurrentRevision && $record->cancelled_at === null && (int) $record->commercial_status === 1 && $record->confirmed_revision_id === null && $canConfirm && $snapshot->order_total === null)
+                <a class="mt-3 inline-flex rounded-lg border border-amber-500 px-4 py-2 text-sm font-medium text-amber-900 dark:text-amber-200" href="#order-delivery">Modifier la livraison</a>
+            @endif
             @if ($record->data_policy_version === 'TEST-ONLY')
                 <p class="mt-2 inline-block rounded bg-amber-100 px-3 py-1 text-sm text-amber-900">Commande fictive de test</p>
             @endif
@@ -77,6 +80,28 @@
                                             @endforeach
                                         @endif
                                         @if ($item->customization_text)<div class="whitespace-pre-line text-xs">{{ $item->customization_text }}</div>@endif
+                                        @if ($canChangeVariant && (int) $item->reservation_status === 1)
+                                            <form method="POST" action="{{ route('tenant.admin.orders.items.variant', ['order' => $record->uuid, 'item' => $item->uuid], false) }}" class="mt-3 space-y-2 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+                                                @csrf
+                                                <input type="hidden" name="expected_version" value="{{ $record->lock_version }}">
+                                                <input type="hidden" name="revision_uuid" value="{{ $revision->uuid }}">
+                                                <label class="block text-xs font-medium">Changer la variante
+                                                    <select name="variant_uuid" required class="mt-1 block w-full rounded-lg border bg-transparent p-2 text-sm">
+                                                        @php($availableVariants = $variantOptionsByProduct->get($item->product_id, collect()))
+                                                        @if (! $availableVariants->contains('uuid', $item->variant_uuid))
+                                                            <option value="" selected disabled>Choisir une variante disponible</option>
+                                                        @endif
+                                                        @foreach ($availableVariants as $variantOption)
+                                                            @php($available = (int) $variantOption->physical_stock - (int) $variantOption->reserved_stock + ((int) $variantOption->id === (int) $item->variant_id ? (int) $item->quantity : 0))
+                                                            <option value="{{ $variantOption->uuid }}" @selected($variantOption->uuid === $item->variant_uuid) @disabled($variantOption->uuid !== $item->variant_uuid && $available < (int) $item->quantity)>
+                                                                {{ $variantOption->label }} · SKU {{ $variantOption->sku }} · {{ max(0, $available) }} disponible(s)
+                                                            </option>
+                                                        @endforeach
+                                                    </select>
+                                                </label>
+                                                <button type="submit" class="rounded-lg border border-blue-600 px-3 py-2 text-sm font-medium text-blue-700 dark:text-blue-300">Enregistrer la variante</button>
+                                            </form>
+                                        @endif
                                     </td>
                                     <td>{{ $item->quantity }}</td>
                                     <td>{{ number_format((float) $item->applied_unit_price, 2, ',', ' ') }} {{ $snapshot->currency }}</td>
@@ -99,9 +124,11 @@
             </section>
 
             @if ($isCurrentRevision && $record->cancelled_at === null && (int) $record->commercial_status === 1 && $record->confirmed_revision_id === null)
+                <section id="order-actions" class="space-y-4 rounded-xl border border-slate-300 p-5 dark:border-slate-700">
+                    <h2 class="text-lg font-semibold">Actions disponibles</h2>
                 @if ($canConfirm)
                     @if ($snapshot->order_total === null)
-                        <form method="POST" action="{{ route('tenant.admin.orders.delivery', $record->uuid, false) }}" class="space-y-4 rounded-xl border border-amber-200 p-5 dark:border-amber-900">
+                        <form id="order-delivery" method="POST" action="{{ route('tenant.admin.orders.delivery', $record->uuid, false) }}" class="space-y-4 rounded-xl border border-amber-200 p-5 dark:border-amber-900">
                             @csrf
                             <input type="hidden" name="expected_version" value="{{ $record->lock_version }}">
                             <input type="hidden" name="revision_uuid" value="{{ $revision->uuid }}">
@@ -155,9 +182,9 @@
                         @csrf
                         <input type="hidden" name="expected_version" value="{{ $record->lock_version }}">
                         <input type="hidden" name="revision_uuid" value="{{ $revision->uuid }}">
-                        <h2 class="text-lg font-semibold">Confirmer la commande</h2>
+                        <h3 class="text-base font-semibold">Valider la commande</h3>
                         <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="customer_agreed" value="1" required> Le client a confirmé les articles et le total après échange.</label>
-                        <button type="submit" class="rounded-lg bg-blue-700 px-4 py-2 font-medium text-white">Confirmer</button>
+                        <button type="submit" class="rounded-lg bg-blue-700 px-4 py-2 font-medium text-white">Valider</button>
                     </form>
                     @endif
                 @endif
@@ -165,12 +192,13 @@
                     <form method="POST" action="{{ route('tenant.admin.orders.cancel', $record->uuid, false) }}" class="space-y-3 rounded-xl border border-red-200 p-5 dark:border-red-900">
                         @csrf
                         <input type="hidden" name="expected_version" value="{{ $record->lock_version }}">
-                        <h2 class="text-lg font-semibold">Annuler la commande</h2>
+                        <h3 class="text-base font-semibold">Annuler la commande</h3>
                         <p class="text-sm">La réservation de stock éventuelle sera libérée.</p>
-                        <label class="block text-sm">Motif (facultatif)<textarea name="reason" maxlength="4000" rows="3" class="mt-1 block w-full rounded-lg border bg-transparent p-2"></textarea></label>
+                        <label class="block text-sm">Motif obligatoire<textarea name="reason" required maxlength="4000" rows="3" class="mt-1 block w-full rounded-lg border bg-transparent p-2"></textarea></label>
                         <button type="submit" class="rounded-lg bg-red-700 px-4 py-2 font-medium text-white">Annuler la commande</button>
                     </form>
                 @endif
+                </section>
             @endif
         @endif
 
@@ -196,7 +224,7 @@
             <p class="mb-2 text-xs">Les 50 dernières entrées.</p>
             <ul class="space-y-2 text-sm">
                 @forelse ($history as $entry)
-                    <li class="border-t py-2">{{ $entry->created_at }} · {{ $entry->action }}
+                    <li class="border-t py-2">{{ $entry->created_at }} · {{ trim(($entry->first_name ?? '').' '.($entry->last_name ?? '')) ?: 'Système' }} · {{ $entry->action }}
                         @if ($entry->new_status !== null) · {{ Labels::label(Labels::STATUSES, $entry->new_status) }} @endif
                         @if ($entry->note)<p class="whitespace-pre-line">{{ $entry->note }}</p>@endif
                     </li>

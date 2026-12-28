@@ -10,4 +10,5 @@ Route::controller(OrderController::class)->prefix('admin/orders')->name('admin.o
     Route::post('{order}/cancel', 'cancel')->whereUuid('order')->name('cancel');
     Route::post('{order}/delivery', 'defineDelivery')->whereUuid('order')->name('delivery');
     Route::post('{order}/confirm', 'confirm')->whereUuid('order')->name('confirm');
+    Route::post('{order}/items/{item}/variant', 'changeVariant')->whereUuid('order')->whereUuid('item')->name('items.variant');
 });

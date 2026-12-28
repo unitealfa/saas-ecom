@@ -5,12 +5,9 @@ namespace App\Http\Controllers\Storefront;
 use App\Enums\VerificationStatusEnum;
 use App\Http\Controllers\Controller;
 use App\Models\Central\Domains\Domain;
-use App\Models\Central\Shipping\PickupPoint;
 use App\Services\Central\Geography\GeographyCatalog;
-use App\Services\Central\Shipping\PickupPointCatalog;
 use App\Services\Central\Users\PhoneNumberNormalizer;
 use App\Services\Tenant\Orders\CartCheckout;
-use App\Services\Tenant\Shipping\CustomerShippingRates;
 use App\Services\Tenant\Shop\ShopProfileCatalog;
 use App\Services\Tenant\Storefront\GuestCart;
 use App\Services\Tenant\Storefront\LandingPageManager;
@@ -38,8 +35,7 @@ final class CheckoutPreparationController extends Controller
             && ! collect($cart['lines'])->contains(fn (array $line): bool => $line['quote'] === null);
     }
 
-    public function show(Request $request, GuestCart $cart, ShopProfileCatalog $profiles, GeographyCatalog $geography,
-        PickupPointCatalog $pickupPoints, CustomerShippingRates $shippingRates)
+    public function show(Request $request, GuestCart $cart, ShopProfileCatalog $profiles, GeographyCatalog $geography)
     {
         $basket = $this->cart($request, $cart);
         if (! $this->usable($basket)) {
@@ -51,32 +47,22 @@ final class CheckoutPreparationController extends Controller
             && collect($options['provinces'])->contains('uuid', $province)), 404);
 
         $customer = $request->attributes->get('checkout_customer');
-        $carriers = $shippingRates->enabledCarriers();
-        $enabledUuids = array_column($carriers, 'uuid');
-        $shopDeliveryAvailable = $shippingRates->shopDeliveryAvailable($province);
 
         return response()->view('storefront.checkout.prepare', [
             'basket' => $basket, 'profile' => $profiles->publicProfile(), 'options' => $options,
-            'pickupPoints' => array_values(array_filter($pickupPoints->activeOptions(), fn (array $point): bool => in_array($point['carrier_uuid'], $enabledUuids, true))), 'carriers' => $carriers,
-            'shopDeliveryAvailable' => $shopDeliveryAvailable,
-            'carrierSnapshot' => null,
             'customer' => $customer, 'province' => $province, 'input' => [
                 'first_name' => $customer?->first_name ?? '',
                 'last_name' => $customer?->last_name ?? '',
                 'phone' => $customer?->phone ?? '',
                 'email' => $customer?->email ?? '',
                 'delivery_mode' => '',
-                'delivery_source' => $carriers === [] && $shopDeliveryAvailable ? 'shop' : 'carrier',
-                'carrier_uuid' => '',
                 'address' => '',
-                'pickup_point_uuid' => '',
             ], 'review' => null, 'shippingFee' => null, 'orderTotal' => null, 'errors' => new MessageBag,
         ])->header('Cache-Control', 'private, no-store');
     }
 
     public function review(Request $request, GuestCart $cart, ShopProfileCatalog $profiles,
-        GeographyCatalog $geography, PhoneNumberNormalizer $phones, LandingPageManager $pages,
-        PickupPointCatalog $pickupPoints, CustomerShippingRates $shippingRates)
+        GeographyCatalog $geography, PhoneNumberNormalizer $phones, LandingPageManager $pages)
     {
         $request->session()->forget('checkout_review');
         $basket = $this->cart($request, $cart);
@@ -85,10 +71,8 @@ final class CheckoutPreparationController extends Controller
         }
         $options = $geography->shopAddressOptions();
         $input = $request->only([
-            'first_name', 'last_name', 'phone', 'email', 'province_uuid', 'municipality_uuid',
-            'delivery_mode', 'delivery_source', 'carrier_uuid', 'address', 'pickup_point_uuid',
+            'first_name', 'last_name', 'phone', 'email', 'province_uuid', 'municipality_uuid', 'delivery_mode', 'address',
         ]);
-        $input['delivery_source'] = $input['delivery_source'] ?? 'carrier';
         $validator = Validator::make($input, [
             'first_name' => ['required', 'string', 'max:100'],
             'last_name' => ['required', 'string', 'max:100'],
@@ -97,10 +81,7 @@ final class CheckoutPreparationController extends Controller
             'province_uuid' => ['required', 'uuid'],
             'municipality_uuid' => ['required', 'uuid'],
             'delivery_mode' => ['required', 'integer', 'in:1,2'],
-            'delivery_source' => ['required', 'in:carrier,shop'],
-            'carrier_uuid' => ['nullable', 'required_if:delivery_source,carrier', 'uuid'],
-            'address' => ['nullable', 'string', 'max:1000', 'required_if:delivery_mode,1'],
-            'pickup_point_uuid' => ['nullable', 'uuid', 'required_if:delivery_mode,2'],
+            'address' => ['nullable', 'string', 'max:1000'],
         ]);
         $data = null;
         if (! $validator->fails()) {
@@ -116,38 +97,11 @@ final class CheckoutPreparationController extends Controller
             }
             if ((int) $data['delivery_mode'] === 1) {
                 $data['address'] = trim((string) ($data['address'] ?? ''));
-                $data['pickup_point_uuid'] = null;
                 if ($data['address'] === '') {
-                    $validator->errors()->add('address', 'Saisissez une adresse rÃ©elle pour la livraison Ã  domicile.');
+                    $validator->errors()->add('address', 'Saisissez une adresse de livraison à domicile.');
                 }
             } else {
                 $data['address'] = null;
-                if ($data['delivery_source'] === 'shop') {
-                    $validator->errors()->add('delivery_mode', 'La livraison par la boutique est disponible à domicile uniquement.');
-                } else {
-                    $point = PickupPoint::with(['carrier', 'province', 'municipality'])
-                        ->where('uuid', $data['pickup_point_uuid'])
-                        ->where('is_carrier_active', true)
-                        ->whereHas('carrier', fn ($query) => $query->active())
-                        ->first();
-                    if ($point === null || $point->province->uuid !== $data['province_uuid']
-                        || ($point->municipality !== null && $point->municipality->uuid !== $data['municipality_uuid'])) {
-                        $validator->errors()->add('pickup_point_uuid', 'Choisissez un bureau actif dans la zone sélectionnée.');
-                    } elseif ($point->carrier->uuid !== $data['carrier_uuid']) {
-                        $validator->errors()->add('pickup_point_uuid', 'Choisissez un bureau du transporteur sélectionné.');
-                    }
-                }
-            }
-            if (! $validator->errors()->has('carrier_uuid') && ! $validator->errors()->has('delivery_mode')) {
-                try {
-                    $data['carrier_snapshot'] = $shippingRates->checkoutSelection(
-                        $data['delivery_source'], $data['carrier_uuid'] ?? null, $data['province_uuid'],
-                        $data['municipality_uuid'], (int) $data['delivery_mode'],
-                    );
-                } catch (ValidationException $exception) {
-                    $field = array_key_first($exception->errors()) ?? 'carrier_uuid';
-                    $validator->errors()->add($field, $exception->errors()[$field][0] ?? 'Mode de livraison indisponible.');
-                }
             }
         }
         $errors = $validator->errors();
@@ -171,17 +125,8 @@ final class CheckoutPreparationController extends Controller
         }
         $province = is_string($input['province_uuid'] ?? null) ? $input['province_uuid'] : null;
 
-        $carriers = $shippingRates->enabledCarriers();
-        $enabledUuids = array_column($carriers, 'uuid');
-        $shopDeliveryAvailable = $shippingRates->shopDeliveryAvailable($province);
-
         return response()->view('storefront.checkout.prepare', [
             'basket' => $basket, 'profile' => $profiles->publicProfile(), 'options' => $options,
-            'pickupPoints' => array_values(array_filter($pickupPoints->activeOptions(), fn (array $point): bool => in_array($point['carrier_uuid'], $enabledUuids, true)
-                && (! is_array($data) || ($data['carrier_uuid'] ?? null) === $point['carrier_uuid']))),
-            'carriers' => $carriers,
-            'shopDeliveryAvailable' => $shopDeliveryAvailable,
-            'carrierSnapshot' => $errors->isEmpty() ? ($data['carrier_snapshot'] ?? null) : null,
             'customer' => $request->attributes->get('checkout_customer'),
             'province' => $province, 'input' => array_map(fn ($value): string => is_string($value) ? $value : '', $input), 'errors' => $errors,
             'review' => $errors->isEmpty() ? $data : null, 'shippingFee' => $shippingFee, 'orderTotal' => $orderTotal,

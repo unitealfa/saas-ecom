@@ -15,6 +15,6 @@ final class CancelOrderRequest extends FormRequest
 
     public function rules(): array
     {
-        return ['expected_version' => ['required', 'integer', 'min:0'], 'reason' => ['nullable', 'string', 'max:4000']];
+        return ['expected_version' => ['required', 'integer', 'min:0'], 'reason' => ['required', 'string', 'max:4000']];
     }
 }

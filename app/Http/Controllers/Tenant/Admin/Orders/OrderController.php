@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Tenant\Admin\Orders;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\Orders\CancelOrderRequest;
+use App\Http\Requests\Tenant\Orders\ChangeOrderVariantRequest;
 use App\Http\Requests\Tenant\Orders\ConfirmOrderRequest;
 use App\Http\Requests\Tenant\Orders\DefineOrderDeliveryRequest;
 use App\Models\Tenant\Orders\Order;
@@ -11,6 +12,7 @@ use App\Models\Tenant\Shop\Shop;
 use App\Services\Central\Shipping\PickupPointCatalog;
 use App\Services\Tenant\Orders\OrderCancellation;
 use App\Services\Tenant\Orders\OrderConfirmation;
+use App\Services\Tenant\Orders\OrderVariantChange;
 use App\Services\Tenant\Shipping\CustomerShippingRates;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
@@ -32,7 +34,8 @@ final class OrderController extends Controller
                 'o.data_policy_version', 'o.current_revision_id', 'o.confirmed_revision_id',
                 'r.recipient_first_name', 'r.recipient_last_name', 'r.phone', 'r.secondary_phone', 'r.email',
                 'r.address', 'r.province_name', 'r.municipality_name', 'r.postal_code', 'r.delivery_mode',
-                'r.carrier_uuid', 'r.carrier_snapshot', 'r.applied_subtotal', 'r.order_total', 'r.currency',
+                'r.carrier_uuid', 'r.carrier_snapshot', 'r.applied_subtotal', 'r.customer_shipping_fee',
+                'r.order_total', 'r.currency',
             ]);
     }
 
@@ -65,8 +68,13 @@ final class OrderController extends Controller
             fn ($value) => $value !== null && $value !== '',
         ));
         $shopName = Shop::sole()->shop_name;
+        $actor = $request->user('tenant');
+        $canCancel = Gate::forUser($actor)->allows('cancel', Order::class);
+        $canConfirm = Gate::forUser($actor)->allows('confirm', Order::class);
 
-        return response()->view('tenant.pages.admin.orders.index', compact('orders', 'shopName', 'search', 'filters'))
+        return response()->view('tenant.pages.admin.orders.index', compact(
+            'orders', 'shopName', 'search', 'filters', 'canCancel', 'canConfirm',
+        ))
             ->header('Cache-Control', 'private, no-store');
     }
 
@@ -90,13 +98,17 @@ final class OrderController extends Controller
 
         $snapshot = $revision === null ? null : $db->table('order_revisions')
             ->where('order_id', $record->id)->where('id', $revision->id)->first();
-        $items = $revision === null ? collect() : $db->table('order_items')
-            ->where('revision_id', $revision->id)->orderBy('id')->get([
-                'product_name', 'variant_name', 'sku', 'quantity', 'applied_unit_price', 'line_total',
-                'customization_text', 'options_snapshot', 'reservation_status',
+        $items = $revision === null ? collect() : $db->table('order_items as i')
+            ->leftJoin('product_variants as v', 'v.id', '=', 'i.variant_id')
+            ->where('i.revision_id', $revision->id)->orderBy('i.id')->get([
+                'i.uuid', 'i.product_id', 'i.variant_id', 'v.uuid as variant_uuid', 'i.product_name', 'i.variant_name', 'i.sku', 'i.quantity',
+                'i.applied_unit_price', 'i.line_total', 'i.customization_text', 'i.options_snapshot', 'i.reservation_status',
             ]);
-        $history = $db->table('order_history')->where('order_id', $record->id)
-            ->orderByDesc('id')->limit(50)->get(['action', 'note', 'new_status', 'created_at']);
+        $history = $db->table('order_history as h')->leftJoin('users as actors', 'actors.id', '=', 'h.actor_id')
+            ->where('h.order_id', $record->id)
+            ->orderByDesc('h.id')->limit(50)->get([
+                'h.action', 'h.note', 'h.new_status', 'h.created_at', 'actors.first_name', 'actors.last_name',
+            ]);
         $shipment = $db->table('shipments as s')->leftJoin('shipping_providers as p', 'p.id', '=', 's.provider_id')
             ->where('s.order_id', $record->id)
             ->first([
@@ -106,6 +118,7 @@ final class OrderController extends Controller
         $shopName = Shop::sole()->shop_name;
         $canCancel = Gate::forUser($actor)->allows('cancel', Order::class);
         $canConfirm = Gate::forUser($actor)->allows('confirm', Order::class);
+        $canUpdateVariant = Gate::forUser($actor)->allows('updateVariant', Order::class);
         $carrierOptions = $shippingRates->enabledCarriers();
         $carrierSnapshot = is_string($snapshot?->carrier_snapshot ?? null)
             ? json_decode($snapshot->carrier_snapshot, true)
@@ -117,6 +130,14 @@ final class OrderController extends Controller
             (string) $snapshot->province_uuid, (string) $snapshot->municipality_uuid,
         );
         $isCurrentRevision = $revision !== null && (int) $revision->id === (int) $record->current_revision_id;
+        $hasShipmentInProgress = $db->table('shipments')->where('order_id', $record->id)->where('status', '>=', 3)->exists();
+        $canChangeVariant = $canUpdateVariant && $isCurrentRevision && ! $hasShipmentInProgress
+            && $record->cancelled_at === null && (int) $record->commercial_status === 1 && $record->confirmed_revision_id === null;
+        $variantOptionsByProduct = $canChangeVariant && $items->isNotEmpty()
+            ? $db->table('product_variants')->whereIn('product_id', $items->pluck('product_id')->unique())
+                ->whereNull('deleted_at')->where('is_active', true)->orderBy('position')->orderBy('id')
+                ->get(['id', 'uuid', 'product_id', 'label', 'sku', 'physical_stock', 'reserved_stock'])->groupBy('product_id')
+            : collect();
         $activePickupPoints = $snapshot !== null && $snapshot->order_total === null
             ? array_values(array_filter($pickupPoints->activeOptions(), fn (array $point): bool => $point['province_uuid'] === $snapshot->province_uuid
                 && ($point['municipality_uuid'] === null || $point['municipality_uuid'] === $snapshot->municipality_uuid)
@@ -125,7 +146,7 @@ final class OrderController extends Controller
 
         return response()->view('tenant.pages.admin.orders.show', compact(
             'record', 'revisions', 'revision', 'snapshot', 'items', 'history', 'shipment', 'shopName',
-            'canCancel', 'canConfirm', 'isCurrentRevision', 'activePickupPoints',
+            'canCancel', 'canConfirm', 'canChangeVariant', 'variantOptionsByProduct', 'isCurrentRevision', 'activePickupPoints',
             'carrierOptions', 'deliverySource', 'shopDeliveryRate',
         ))->header('Cache-Control', 'private, no-store');
     }
@@ -162,5 +183,16 @@ final class OrderController extends Controller
         );
 
         return to_route('tenant.admin.orders.show', $order)->with('status', 'Livraison enregistrée. Vérifiez le total avec le client avant de confirmer la commande.');
+    }
+
+    public function changeVariant(ChangeOrderVariantRequest $request, string $order, string $item,
+        OrderVariantChange $variantChange): Response
+    {
+        $variantChange->change(
+            $request->user('tenant'), $order, (int) $request->validated('expected_version'),
+            $request->validated('revision_uuid'), $item, $request->validated('variant_uuid'),
+        );
+
+        return to_route('tenant.admin.orders.show', $order)->with('status', 'Variante de l’article modifiée ; les réservations de stock ont été mises à jour.');
     }
 }

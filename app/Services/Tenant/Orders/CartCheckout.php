@@ -4,7 +4,6 @@ namespace App\Services\Tenant\Orders;
 
 use App\Enums\Tenant\Products\PublicationStatusEnum;
 use App\Enums\Tenant\Storefront\ContentPageKindEnum;
-use App\Models\Central\Shipping\PickupPoint;
 use App\Models\Tenant\Customers\Customer;
 use App\Models\Tenant\Orders\Order;
 use App\Models\Tenant\Products\Product;
@@ -14,7 +13,6 @@ use App\Models\Tenant\Shop\Shop;
 use App\Models\Tenant\Storefront\ContentPage;
 use App\Services\Central\Geography\GeographyCatalog;
 use App\Services\Tenant\Products\PromotionPrice;
-use App\Services\Tenant\Shipping\CustomerShippingRates;
 use App\Services\Tenant\Storefront\GuestCart;
 use Brick\Math\BigDecimal;
 use Illuminate\Support\Facades\DB;
@@ -28,8 +26,7 @@ final class CartCheckout
     public const string NOTICE_VERSION = 'checkout-v1';
 
     public function __construct(private readonly GuestCart $cart, private readonly GeographyCatalog $geography,
-        private readonly PromotionPrice $prices, private readonly OrderStockReservation $stock,
-        private readonly CustomerShippingRates $shippingRates) {}
+        private readonly PromotionPrice $prices, private readonly OrderStockReservation $stock) {}
 
     /** @param array<string, mixed> $review */
     public function submit(?Customer $customer, ?string $token, array $review, bool $termsAccepted, bool $noticeAcknowledged): string
@@ -148,35 +145,9 @@ final class CartCheckout
             if (! in_array($deliveryMode, [1, 2], true)) {
                 throw ValidationException::withMessages(['delivery_mode' => 'Choisissez un mode de livraison.']);
             }
-            $carrierSnapshot = $this->shippingRates->checkoutSelection(
-                (string) ($data['delivery_source'] ?? 'carrier'),
-                isset($data['carrier_uuid']) ? (string) $data['carrier_uuid'] : null,
-                (string) $data['province_uuid'], (string) $data['municipality_uuid'], $deliveryMode,
-            );
             $address = $deliveryMode === 1 ? trim((string) ($data['address'] ?? '')) : null;
-            $pickupPoint = null;
-            $pickupPointSnapshot = null;
             if ($deliveryMode === 1 && $address === '') {
-                throw ValidationException::withMessages(['address' => 'Saisissez une adresse rÃ©elle pour la livraison Ã  domicile.']);
-            }
-            if ($deliveryMode === 2) {
-                $pickupPoint = PickupPoint::with(['carrier', 'province', 'municipality'])
-                    ->where('uuid', $data['pickup_point_uuid'] ?? '')
-                    ->where('is_carrier_active', true)
-                    ->whereHas('carrier', fn ($query) => $query->active())
-                    ->first();
-                if ($pickupPoint === null || $pickupPoint->carrier->uuid !== $carrierSnapshot['uuid']
-                    || $pickupPoint->province->uuid !== $data['province_uuid']
-                    || ($pickupPoint->municipality !== null && $pickupPoint->municipality->uuid !== $data['municipality_uuid'])) {
-                    throw ValidationException::withMessages(['pickup_point_uuid' => 'Choisissez un bureau actif dans la zone sÃ©lectionnÃ©e.']);
-                }
-                $pickupPointSnapshot = json_encode([
-                    'uuid' => $pickupPoint->uuid, 'carrier_uuid' => $pickupPoint->carrier->uuid,
-                    'carrier_name' => $pickupPoint->carrier->name, 'external_code' => $pickupPoint->external_code,
-                    'name' => $pickupPoint->name, 'address' => $pickupPoint->address, 'phone' => $pickupPoint->phone,
-                    'map_url' => $pickupPoint->map_url, 'province_uuid' => $pickupPoint->province->uuid,
-                    'municipality_uuid' => $pickupPoint->municipality?->uuid, 'reference_version' => $pickupPoint->reference_version,
-                ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+                throw ValidationException::withMessages(['address' => 'Saisissez une adresse de livraison à domicile.']);
             }
             $owner = tenant()->owner;
             abort_if($owner === null, 403);
@@ -200,10 +171,8 @@ final class CartCheckout
                 'shipping_tax_snapshot' => '{}', 'recipient_last_name' => $data['last_name'], 'recipient_first_name' => $data['first_name'],
                 'phone' => $data['phone'], 'email' => $customer?->email ?? ($data['email'] ?? null), 'address' => $address,
                 'province_name' => $province['name_fr'], 'municipality_name' => $municipality['name_fr'],
-                'delivery_mode' => $deliveryMode, 'pickup_point_uuid' => $pickupPoint?->uuid,
-                'pickup_point_snapshot' => $pickupPointSnapshot,
-                'carrier_uuid' => $carrierSnapshot['uuid'],
-                'carrier_snapshot' => json_encode($carrierSnapshot, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+                'delivery_mode' => $deliveryMode, 'pickup_point_uuid' => null,
+                'pickup_point_snapshot' => null, 'carrier_uuid' => null, 'carrier_snapshot' => null,
                 'catalog_subtotal' => (string) $catalogTotal->toScale(2), 'applied_subtotal' => (string) $subtotal->toScale(2),
                 'customer_shipping_fee' => null, 'shipping_discount' => null, 'shipping_charge_bearer' => null,
                 'merchant_shipping_amount' => null, 'order_total' => null, 'amount_to_collect' => null,

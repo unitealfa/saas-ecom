@@ -30,7 +30,7 @@
             <table class="w-full text-left text-sm">
                 <thead class="bg-slate-100 dark:bg-slate-800">
                     <tr>
-                        @foreach (['Référence', 'Client', 'Statut', 'Livraison', 'Total', 'Date', 'Détail'] as $heading)
+                        @foreach (['Référence', 'Client', 'Téléphone', 'Date', 'Produits', 'Livraison', 'Total', 'État', 'Actions'] as $heading)
                             <th scope="col" class="whitespace-nowrap px-4 py-3 font-semibold">{{ $heading }}</th>
                         @endforeach
                     </tr>
@@ -46,23 +46,42 @@
                                 @endif
                             </th>
                             <td class="px-4 py-3">{{ trim(($order->recipient_first_name ?? '').' '.($order->recipient_last_name ?? '')) ?: 'Non renseigné' }}</td>
-                            <td class="px-4 py-3">{{ $order->cancelled_at ? 'Annulée' : Labels::label(Labels::STATUSES, $order->commercial_status) }}</td>
-                            <td class="px-4 py-3">{{ $order->delivery_mode === null ? 'À définir' : Labels::label(Labels::DELIVERY, $order->delivery_mode) }}<br>{{ $order->municipality_name ?? '—' }}, {{ $order->province_name ?? '—' }}</td>
+                            <td class="whitespace-nowrap px-4 py-3">{{ $order->phone ?: '—' }}</td>
+                            <td class="whitespace-nowrap px-4 py-3">{{ $order->created_at ? \Illuminate\Support\Carbon::parse($order->created_at)->format('d/m/Y H:i') : '—' }}</td>
+                            <td class="whitespace-nowrap px-4 py-3">{{ $order->applied_subtotal === null ? '—' : number_format((float) $order->applied_subtotal, 2, ',', ' ').' '.$order->currency }}</td>
+                            <td class="px-4 py-3">
+                                @php($carrierSnapshot = is_string($order->carrier_snapshot) ? json_decode($order->carrier_snapshot, true) : null)
+                                @php($deliverySolution = ! is_array($carrierSnapshot) ? 'Solution à confirmer' : (($carrierSnapshot['type'] ?? null) === 'shop_delivery' ? 'Livraison par la boutique' : ($carrierSnapshot['name'] ?? 'Transporteur renseigné')))
+                                <span>{{ $order->delivery_mode === null ? 'À définir' : Labels::label(Labels::DELIVERY, $order->delivery_mode) }}</span>
+                                <span class="block text-xs text-slate-600 dark:text-slate-300">{{ $order->municipality_name ?? '—' }}, {{ $order->province_name ?? '—' }}</span>
+                                <span class="block text-xs text-slate-600 dark:text-slate-300">{{ $deliverySolution }}</span>
+                                <span class="block text-xs text-slate-600 dark:text-slate-300">Frais : {{ $order->customer_shipping_fee === null ? 'à confirmer' : number_format((float) $order->customer_shipping_fee, 2, ',', ' ').' '.$order->currency }}</span>
+                            </td>
                             <td class="whitespace-nowrap px-4 py-3">
                                 @if ($order->order_total === null)
                                     <span class="font-medium">À confirmer</span>
-                                    @if ($order->applied_subtotal !== null)
-                                        <span class="block text-xs text-slate-600 dark:text-slate-300">Sous-total produits : {{ number_format((float) $order->applied_subtotal, 2, ',', ' ') }} {{ $order->currency }}</span>
-                                    @endif
                                 @else
                                     {{ number_format((float) $order->order_total, 2, ',', ' ') }} {{ $order->currency }}
                                 @endif
                             </td>
-                            <td class="whitespace-nowrap px-4 py-3">{{ $order->created_at ? \Illuminate\Support\Carbon::parse($order->created_at)->format('d/m/Y H:i') : '—' }}</td>
-                            <td class="px-4 py-3"><a class="text-blue-700 underline dark:text-blue-300" href="{{ route('tenant.admin.orders.show', $order->uuid, false) }}">Consulter</a></td>
+                            <td class="whitespace-nowrap px-4 py-3">{{ $order->cancelled_at ? 'Annulée' : Labels::label(Labels::STATUSES, $order->commercial_status) }}</td>
+                            <td class="min-w-36 space-y-1 px-4 py-3">
+                                <a class="block text-blue-700 underline dark:text-blue-300" href="{{ route('tenant.admin.orders.show', $order->uuid, false) }}">Consulter</a>
+                                @if (! $order->cancelled_at && (int) $order->commercial_status === 1 && $order->confirmed_revision_id === null && $order->current_revision_id !== null)
+                                    @if ($canConfirm)
+                                        <a class="block text-blue-700 underline dark:text-blue-300" href="{{ route('tenant.admin.orders.show', $order->uuid, false) }}#order-actions">{{ $order->order_total === null ? 'Valider la livraison' : 'Valider' }}</a>
+                                        @if ($order->order_total === null)
+                                            <a class="block text-blue-700 underline dark:text-blue-300" href="{{ route('tenant.admin.orders.show', $order->uuid, false) }}#order-delivery">Modifier la livraison</a>
+                                        @endif
+                                    @endif
+                                    @if ($canCancel)
+                                        <a class="block text-red-700 underline dark:text-red-300" href="{{ route('tenant.admin.orders.show', $order->uuid, false) }}#order-actions">Annuler</a>
+                                    @endif
+                                @endif
+                            </td>
                         </tr>
                     @empty
-                        <tr><td colspan="7" class="p-8 text-center">Aucune commande trouvée.</td></tr>
+                        <tr><td colspan="9" class="p-8 text-center">Aucune commande trouvée.</td></tr>
                     @endforelse
                 </tbody>
             </table>

@@ -32,6 +32,7 @@ final class TenantPermissionCatalog
         'shop.delivery.rates.update' => 'Gérer les tarifs de livraison client',
         'shop.orders.cancel' => 'Annuler une commande en attente et libérer son stock',
         'shop.orders.confirm' => 'Confirmer une commande après échange avec le client',
+        'shop.orders.variants.update' => 'Modifier la variante d’un article avant expédition',
         'shop.categories.view' => 'Consulter les catégories',
         'shop.categories.create' => 'Créer une catégorie',
         'shop.categories.update' => 'Modifier et organiser les catégories',
