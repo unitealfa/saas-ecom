@@ -9,7 +9,7 @@
     @if (collect($lines)->contains(fn ($line) => $line['quote'] === null))
         <p class="rounded-md bg-amber-50 p-3 text-sm text-amber-900">Les articles indisponibles sont exclus du sous-total.</p>
     @endif
-    <p class="text-sm text-zinc-600">Les prix sont recalculés à chaque consultation. Les frais de livraison ne sont pas inclus.</p>
+    <p class="text-sm text-zinc-600">Les frais de livraison et le total final seront affichés après le choix de votre commune.</p>
     @if ($expires_at)
         <p class="text-xs text-zinc-600">Expiration du panier : {{ $expires_at }} (heure du serveur).</p>
     @endif

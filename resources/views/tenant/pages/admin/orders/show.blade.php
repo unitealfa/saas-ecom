@@ -49,9 +49,13 @@
                 <section class="rounded-xl border border-slate-300 p-5 dark:border-slate-700">
                     <h2 class="mb-3 text-lg font-semibold">Livraison</h2>
                     <dl class="space-y-2 text-sm">
-                        <div><dt class="font-medium">Mode</dt><dd>{{ Labels::label(Labels::DELIVERY, $snapshot->delivery_mode) }}</dd></div>
+                        <div><dt class="font-medium">Mode</dt><dd>{{ $snapshot->delivery_mode === null ? 'À définir' : Labels::label(Labels::DELIVERY, $snapshot->delivery_mode) }}</dd></div>
                         <div><dt class="font-medium">Wilaya / commune</dt><dd>{{ $snapshot->province_name }} / {{ $snapshot->municipality_name }}</dd></div>
-                        <div><dt class="font-medium">Adresse</dt><dd class="whitespace-pre-line">{{ $snapshot->address }}</dd></div>
+                        @if ($snapshot->address)<div><dt class="font-medium">Adresse</dt><dd class="whitespace-pre-line">{{ $snapshot->address }}</dd></div>@endif
+                        @if ($snapshot->pickup_point_snapshot)
+                            @php($pickup = json_decode($snapshot->pickup_point_snapshot, true))
+                            <div><dt class="font-medium">Bureau de livraison</dt><dd>{{ $pickup['carrier_name'] ?? '' }} · {{ $pickup['name'] ?? '' }}<br>{{ $pickup['address'] ?? '' }}</dd></div>
+                        @endif
                         @if ($snapshot->postal_code)<div><dt class="font-medium">Code postal</dt><dd>{{ $snapshot->postal_code }}</dd></div>@endif
                         @if ($snapshot->customer_note)<div><dt class="font-medium">Note client</dt><dd class="whitespace-pre-line">{{ $snapshot->customer_note }}</dd></div>@endif
                     </dl>
@@ -85,14 +89,68 @@
                     </table>
                 </div>
                 <dl class="space-y-1 border-t pt-3 text-sm">
-                    @foreach (['applied_subtotal' => 'Sous-total', 'customer_shipping_fee' => 'Livraison facturée', 'shipping_discount' => 'Remise livraison', 'order_total' => 'Total commande', 'amount_to_collect' => 'Montant à encaisser'] as $field => $label)
-                        <div class="flex justify-between gap-3"><dt>{{ $label }}</dt><dd class="font-medium">{{ number_format((float) $snapshot->{$field}, 2, ',', ' ') }} {{ $snapshot->currency }}</dd></div>
+                    @php($carrierSnapshot = is_string($snapshot->carrier_snapshot ?? null) ? json_decode($snapshot->carrier_snapshot, true) : null)
+                    <div class="flex justify-between gap-3"><dt>Transporteur choisi</dt><dd class="font-medium">{{ is_array($carrierSnapshot) ? ($carrierSnapshot['name'] ?? 'Non renseigné') : 'Non renseigné' }}</dd></div>
+                    @if (is_array($carrierSnapshot['rate'] ?? null))<div class="flex justify-between gap-3"><dt>Tarif transporteur de référence</dt><dd class="font-medium">{{ $carrierSnapshot['rate']['amount'] }} {{ $carrierSnapshot['rate']['currency'] }} · indicatif</dd></div>@endif
+                    @foreach (['applied_subtotal' => 'Sous-total produits', 'customer_shipping_fee' => 'Frais de livraison', 'shipping_discount' => 'Remise livraison', 'order_total' => 'Total commande', 'amount_to_collect' => 'Montant à encaisser'] as $field => $label)
+                        <div class="flex justify-between gap-3"><dt>{{ $label }}</dt><dd class="font-medium">{{ $snapshot->{$field} === null ? 'À confirmer' : number_format((float) $snapshot->{$field}, 2, ',', ' ').' '.$snapshot->currency }}</dd></div>
                     @endforeach
                 </dl>
             </section>
 
             @if ($isCurrentRevision && $record->cancelled_at === null && (int) $record->commercial_status === 1 && $record->confirmed_revision_id === null)
                 @if ($canConfirm)
+                    @if ($snapshot->order_total === null)
+                        <form method="POST" action="{{ route('tenant.admin.orders.delivery', $record->uuid, false) }}" class="space-y-4 rounded-xl border border-amber-200 p-5 dark:border-amber-900">
+                            @csrf
+                            <input type="hidden" name="expected_version" value="{{ $record->lock_version }}">
+                            <input type="hidden" name="revision_uuid" value="{{ $revision->uuid }}">
+                            <h2 class="text-lg font-semibold">Confirmer les informations de livraison</h2>
+                            <p class="text-sm">Après avoir contacté le client, choisissez le mode et saisissez le tarif réellement convenu. Cette étape crée une nouvelle version de la commande.</p>
+                            <label class="block text-sm">Organisation de la livraison
+                                <select name="delivery_source" required class="mt-1 block w-full rounded-lg border bg-transparent p-2">
+                                    <option value="carrier" @selected($deliverySource === 'carrier')>Transporteur sélectionné</option>
+                                    @if ($shopDeliveryRate !== null)
+                                        <option value="shop" @selected($deliverySource === 'shop')>Livraison assurée par la boutique</option>
+                                    @endif
+                                </select>
+                            </label>
+                            <label class="block text-sm">Mode de livraison
+                                <select name="delivery_mode" required class="mt-1 block w-full rounded-lg border bg-transparent p-2">
+                                    <option value="1" @selected((int) $snapshot->delivery_mode === 1)>À domicile</option>
+                                    <option value="2" @selected((int) $snapshot->delivery_mode === 2) @disabled($deliverySource === 'shop')>Bureau de livraison</option>
+                                </select>
+                            </label>
+                            <label class="block text-sm">Transporteur (si transporteur sélectionné)
+                                <select name="carrier_uuid" class="mt-1 block w-full rounded-lg border bg-transparent p-2">
+                                    <option value="">Choisir un transporteur actif</option>
+                                    @foreach ($carrierOptions as $carrier)
+                                        <option value="{{ $carrier['uuid'] }}" @selected(($snapshot->carrier_uuid ?? null) === $carrier['uuid'])>{{ $carrier['name'] }}</option>
+                                    @endforeach
+                                </select>
+                            </label>
+                            @if ($shopDeliveryRate !== null)
+                                <p class="rounded-lg bg-zinc-50 p-3 text-sm dark:bg-zinc-800">Tarif manuel de la boutique pour cette zone : {{ $shopDeliveryRate['amount'] }} {{ $shopDeliveryRate['currency'] }} à domicile. Vous pouvez convenir d’un autre montant avec le client avant confirmation.</p>
+                            @endif
+                            <label class="block text-sm">Adresse communiquée par le client (domicile)
+                                <textarea name="address" maxlength="1000" rows="3" class="mt-1 block w-full rounded-lg border bg-transparent p-2">{{ $snapshot->address }}</textarea>
+                            </label>
+                            <label class="block text-sm">Bureau (si livraison en bureau)
+                                <select name="pickup_point_uuid" class="mt-1 block w-full rounded-lg border bg-transparent p-2">
+                                    <option value="">Choisir un bureau actif</option>
+                                    @foreach ($activePickupPoints as $point)
+                                        @if ($point['province_uuid'] ?? false)
+                                            <option value="{{ $point['uuid'] }}" data-carrier="{{ $point['carrier_uuid'] }}" @selected($snapshot->pickup_point_uuid === $point['uuid'])>{{ $point['carrier'] }} · {{ $point['name'] }} — {{ $point['province'] }}{{ $point['municipality'] ? ' / '.$point['municipality'] : '' }}</option>
+                                        @endif
+                                    @endforeach
+                                </select>
+                            </label>
+                            <label class="block text-sm">Frais convenus avec le client ({{ $snapshot->currency }})
+                                <input name="customer_shipping_fee" type="number" min="0" max="999999.99" step="0.01" required class="mt-1 block w-full rounded-lg border bg-transparent p-2">
+                            </label>
+                            <button type="submit" class="rounded-lg bg-amber-700 px-4 py-2 font-medium text-white">Enregistrer la livraison</button>
+                        </form>
+                    @else
                     <form method="POST" action="{{ route('tenant.admin.orders.confirm', $record->uuid, false) }}" class="space-y-3 rounded-xl border border-indigo-100 p-5 dark:border-indigo-900">
                         @csrf
                         <input type="hidden" name="expected_version" value="{{ $record->lock_version }}">
@@ -101,6 +159,7 @@
                         <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="customer_agreed" value="1" required> Le client a confirmé les articles et le total après échange.</label>
                         <button type="submit" class="rounded-lg bg-blue-700 px-4 py-2 font-medium text-white">Confirmer</button>
                     </form>
+                    @endif
                 @endif
                 @if ($canCancel)
                     <form method="POST" action="{{ route('tenant.admin.orders.cancel', $record->uuid, false) }}" class="space-y-3 rounded-xl border border-red-200 p-5 dark:border-red-900">

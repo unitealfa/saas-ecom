@@ -6,7 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Central\Shipping\ShippingCarrierActionRequest;
 use App\Http\Requests\Central\Shipping\StoreShippingCarrierRequest;
 use App\Models\Central\Shipping\ShippingCarrier;
+use App\Services\Central\Geography\GeographyCatalog;
 use App\Services\Central\Shipping\ShippingCarrierService;
+use App\Services\Central\Shipping\ShippingRateCatalog;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -52,11 +54,36 @@ class ShippingCarrierController extends Controller
         return $this->redirectWithStatus($carrier, 'Transporteur ajouté inactif. Vous pouvez l’activer avec le droit dédié.');
     }
 
-    public function show(ShippingCarrier $carrier): View
+    public function show(Request $request, ShippingCarrier $carrier, GeographyCatalog $geography,
+        ShippingRateCatalog $rates): View
     {
         Gate::forUser($this->centralActor())->authorize('view', $carrier);
+        $filters = $request->validate(['province_uuid' => ['nullable', 'uuid']]);
+        $options = $geography->shopAddressOptions();
+        $provinceUuid = $filters['province_uuid'] ?? null;
+        abort_unless($provinceUuid === null || collect($options['provinces'])->contains('uuid', $provinceUuid), 404);
+        $allReferenceRates = $rates->forCarrier($carrier->uuid);
+        $referenceRates = $provinceUuid === null ? $allReferenceRates : array_values(array_filter(
+            $allReferenceRates,
+            static fn (array $rate): bool => $rate['province_uuid'] === $provinceUuid,
+        ));
+        $coveredProvinces = array_unique(array_column($allReferenceRates, 'province_uuid'));
+        $missingProvinces = array_values(array_filter(
+            $options['provinces'],
+            static fn (array $province): bool => ! in_array($province['uuid'], $coveredProvinces, true),
+        ));
+        $returnProvinces = array_unique(array_column(array_filter(
+            $allReferenceRates,
+            static fn (array $rate): bool => $rate['service'] === 'return',
+        ), 'province_uuid'));
+        $missingReturnProvinces = array_values(array_filter(
+            $options['provinces'],
+            static fn (array $province): bool => ! in_array($province['uuid'], $returnProvinces, true),
+        ));
 
-        return view('central.pages.admin.shipping.carriers.show', compact('carrier'));
+        return view('central.pages.admin.shipping.carriers.show', compact(
+            'carrier', 'options', 'provinceUuid', 'referenceRates', 'missingProvinces', 'missingReturnProvinces',
+        ));
     }
 
     public function edit(ShippingCarrier $carrier): View

@@ -1647,7 +1647,7 @@ tenant_migration_schedules {
 
 ## 5. BDD de chaque boutique : `boutique_{slug_initial}`
 
-Le décompte actuel est de **59 tables locales**. Le [diagramme boutique complet](Diagramme-BDD-Boutique-Complet.md) les réunit en un seul dessin et explique chaque champ. Les décomptes des versions antérieures restent historiques.
+Le décompte actuel est de **60 tables locales**. Le [diagramme boutique complet](Diagramme-BDD-Boutique-Complet.md) les réunit en un seul dessin et explique chaque champ. Les décomptes des versions antérieures restent historiques.
 
 Ce même modèle est migré dans chaque BDD tenant. Aucun `tenant_id` n’est ajouté à toutes les lignes : le contexte de connexion assure déjà la séparation. La ligne unique `shop` conserve la référence de rattachement.
 
@@ -2638,6 +2638,8 @@ erDiagram
         varchar sales_terms_version
         json sales_terms_snapshot
         timestamp created_at
+        uuid carrier_uuid "nullable ; REF central.shipping_carriers.uuid"
+        json carrier_snapshot "nullable ; transporteur et tarif de référence figés"
     }
     order_items {
         bigint_unsigned id PK "AUTO_INCREMENT ; interne"
@@ -3015,6 +3017,8 @@ Les références vers un autre module sont indiquées sur les champs, même si l
 - **`return_items` :** Une même ligne de commande ne peut apparaître qu’une seule fois dans un même retour. Chaque ligne de retour doit correspondre à la bonne révision expédiée et à la bonne variante. Techniquement, `expected_quantity` doit être supérieure à 0 et ne peut pas dépasser la quantité qui avait été expédiée. Au MVP, on impose encore plus simple : `expected_quantity` doit être exactement égale à la quantité expédiée, et chaque ligne expédiée doit avoir sa ligne de retour. Tous les compteurs restent positifs ou nuls. On ne peut pas recevoir plus que ce qu’on attendait. Ce qui a été reçu doit toujours être expliqué comme « remis en stock », « perdu » ou « encore en quarantaine ». À la clôture, `reçue + manquante_documentee = attendue`. S’il manque quelque chose, un `discrepancy_reason` est obligatoire. Les quantités finales viennent du journal `stock_movements`, notamment `documented_missing_quantity = somme des return_missing_delta`. Une unité manquante n’a jamais été reçue, donc elle ne doit jamais augmenter le stock.
 
 ### T10 — Livraison et prix
+
+Le catalogue central `shipping_rates` conserve les tarifs de référence publics ; `ShippingRateCatalog` les met en cache. Chaque boutique choisit les transporteurs présentés aux clients dans `shop_carriers`, sans compte API ni secret. Le checkout et les révisions figent le transporteur et le tarif indicatif ; le commerçant confirme séparément les frais dus par le client. L'envoi au transporteur reste manuel.
 
 **`shipping_providers` — Les personnes ou sociétés qui livrent pour la boutique. Exemple : un livreur interne ou EcoTrack, avec le suivi de l’argent qu’ils doivent reverser.**
 
@@ -4627,6 +4631,15 @@ erDiagram
         timestamp created_at "nullable"
         timestamp updated_at "nullable"
     }
+    shop_carriers {
+        bigint_unsigned id PK "AUTO_INCREMENT ; interne"
+        uuid uuid UK "UUID v4 ; public"
+        uuid carrier_uuid UK "REF central.shipping_carriers.uuid ; aucune FK interbase"
+        bigint_unsigned created_by_id FK "users.id ; compte local"
+        boolean is_active
+        timestamp created_at "nullable"
+        timestamp updated_at "nullable"
+    }
     carrier_remittance_batches {
         bigint_unsigned id PK "AUTO_INCREMENT ; interne"
         uuid uuid UK "UUID v4 ; public"
@@ -4645,6 +4658,7 @@ erDiagram
         timestamp updated_at "nullable"
     }
     carrier_accounts ||--o{ shipping_rates : carrier_account_id
+    users ||--o{ shop_carriers : created_by_id
     carrier_accounts ||--o{ carrier_remittance_batches : carrier_account_id
     carrier_accounts |o--o| shipping_providers : carrier_account_id
     carrier_remittance_batches |o--o{ remittance_statements : carrier_remittance_batch_id
@@ -4922,11 +4936,11 @@ Chaque index parent UNIQUE est créé une seule fois même s’il reçoit plusie
 
 **Référentiel central C10 :** UNIQUE(geographic_areas.id,type), UNIQUE(geographic_areas.id,parent_id,type). FK(carrier_geo_mappings.geographic_area_id,zone_type) → geographic_areas(id,type). province_type=1 et municipality_type=CASE WHEN municipality_id IS NOT NULL THEN 2 ELSE NULL END STORED pour pickup_points. FK(pickup_points.province_id,province_type) → geographic_areas(id,type) ; FK(pickup_points.municipality_id,province_id,municipality_type) → geographic_areas(id,parent_id,type). province_id non NULL ; municipality_id facultatif, mais s’il existe son parent correspond exactement à la wilaya. Les FK simples restent présentes. RESTRICT pour ces liens et ceux au réseau ; pas de cascade/codes réaffectés ni de FK vers une BDD tenant. Index réseau/état/zone et UUID selon lectures. En V4.8, les 27 tables centrales antérieures conservaient tous leurs champs ; V4.9 adapte uniquement les éléments centraux décrits en C1–C4 ; les clés composites ajoutées sur geographic_areas ne changent ni ses valeurs ni son modèle pays/wilaya/commune.
 
-**Bureau central dans les colis locaux :** order_revisions.pickup_point_uuid et shipments.pickup_point_uuid ont exactement le même stockage UUID/collation ; FK locale(shipped_revision_id,order_id,pickup_point_uuid) → order_revisions(id,order_id,pickup_point_uuid), avec UNIQUE parent. Aucun FK local ne cible central.pickup_points ou un pickup_points local retiré. À domicile UUID et snapshot NULL ; stop desk UUID/snapshot requis. CHECK de mode et FK(shipped_revision_id,order_id,delivery_mode) empêchent qu’un NULL fasse disparaître la protection. Le service résout l’UUID central, contrôle réseau du compte, géographie et autorisation boutique avant la révision, puis conserve le choix exact pour l’envoi. Un changement de disponibilité/code du catalogue ne change pas le snapshot historique.
+**Bureau central dans les colis locaux :** order_revisions.pickup_point_uuid et shipments.pickup_point_uuid ont exactement le même stockage UUID/collation ; FK locale(shipped_revision_id,order_id,pickup_point_uuid) → order_revisions(id,order_id,pickup_point_uuid), avec UNIQUE parent. Aucun FK local ne cible central.pickup_points ou un pickup_points local retiré. Au checkout, le client choisit domicile ou un bureau actif dans sa zone; la destination est gardee dans la premiere revision. Les frais restent NULL jusqua confirmation explicite du commerçant; aucun montant absent nest converti en 0. Le commerçant peut corriger la livraison et creer une revision complete avant confirmation. Le service résout l’UUID central, vérifie disponibilité et géographie avant la révision, puis conserve le choix exact pour l’envoi. Un changement de disponibilité/code du catalogue ne change pas le snapshot historique.
 
 **Renvoi type 4 :** unpaid_resend_slot=CASE WHEN order_type=4 THEN 1 ELSE NULL END STORED ; UNIQUE(original_return_id,unpaid_resend_slot). order_type IN (1,2,4) ; type 4 exige original_order_id et original_return_id non NULL. FK locale(original_return_id,original_order_id) → order_returns(id,order_id), avec UNIQUE parent ; chaîne sans cycle, source différente et origine effectivement expédiée. Type 1 n’a pas d’origine ; type 2 garde ses contrôles incident/SAV. Le retour source ne s’efface pas et ne donne pas deux enfants impayés. La forme de la nouvelle commande, son encaissement source réellement nul, sa réception/inspection, ses quantités et son allocation aux remèdes sont contrôlés sous verrou. original_incident_id/quantity sont tous deux NULL en renvoi sans incident ; s’ils sont renseignés, leur appartenance/valeur reste contrôlée sans limiter le renvoi du colis à cette seule ligne d’incident.
 
-**Prix :** DECIMAL(14,2), return_cost_recovery_amount NOT NULL DEFAULT 0, >=0 ; motif non vide si >0. Montant 0 hors type 4 vérifié par service/trigger contre le parent. customer_shipping_fee >=0 ; 0<=shipping_discount<=customer_shipping_fee ; order_total=applied_subtotal+customer_shipping_fee−shipping_discount+return_cost_recovery_amount ; amount_to_collect=order_total. Les révisions étant immuables, une modification de prix crée une autre révision entière. Aucun ancien crédit, prix différentiel, champ ou table d’affectation d’avoir n’entre dans ce calcul. La dette du retour ancien et le revenu récupéré sur le nouveau dossier restent des faits distincts.
+**Prix :** DECIMAL(14,2), return_cost_recovery_amount NOT NULL DEFAULT 0, >=0 ; motif non vide si >0. Montant 0 hors type 4 vérifié par service/trigger contre le parent. Avant accord logistique, customer_shipping_fee, shipping_discount, shipping_charge_bearer, merchant_shipping_amount, order_total et amount_to_collect sont NULL ; seul le sous-total des produits est connu. Après accord, customer_shipping_fee >=0 est saisi explicitement, 0<=shipping_discount<=customer_shipping_fee et order_total=applied_subtotal+customer_shipping_fee−shipping_discount+return_cost_recovery_amount ; amount_to_collect=order_total. L’absence de tarif ne vaut jamais un tarif nul. Les révisions étant immuables, une modification de livraison/prix crée une autre révision entière. Aucun ancien crédit, prix différentiel, champ ou table d’affectation d’avoir n’entre dans ce calcul. La dette du retour ancien et le revenu récupéré sur le nouveau dossier restent des faits distincts.
 
 Les restrictions MySQL 8.4 sur les FK de colonnes générées STORED, les actions référentielles et les CHECK restent celles du §6.7 : aucun CASCADE/SET NULL et aucun contrôle NEW/OLD d’une colonne générée. Contrôler la forme à partir des colonnes de base, avec vérifications transactionnelles quand un parent est nécessaire. [Documentation MySQL : colonnes générées](https://dev.mysql.com/doc/refman/8.4/en/create-table-generated-columns.html), [clés étrangères](https://dev.mysql.com/doc/refman/8.4/en/create-table-foreign-keys.html), [CHECK](https://dev.mysql.com/doc/refman/8.4/en/create-table-check-constraints.html).
 

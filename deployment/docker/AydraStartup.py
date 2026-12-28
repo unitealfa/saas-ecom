@@ -91,16 +91,21 @@ def qualify_local_demo(repo, row):
 
 def inputs(repo):
     report = audit(repo)
-    # Reviewed V11.1 free-plan and V5 landing-quota sources; the historical audit is unchanged.
-    # A7/FreePlan qualification independently checks the corresponding sources and dependencies.
-    v5 = {
+    # A7's exact source and dependency hashes are the authority for reviewed seeders.
+    candidates = plan(repo)
+    a7_sources = {
+        'database/seeders/Central/' + item['name'] + '.php': item['sha256']
+        for item in candidates['selected']
+    }
+    reviewed_sources = {
         'database/seeders/Central/FreePlanSeeder.php': '57b8ae93ca6c2090cc67ff18b4bafb917608fdaba41c5611b5875fc0c9ca5009',
         'database/seeders/Central/LandingPageQuotaFeatureSeeder.php': '94e9c7930eabec58e8611f88dc6ca97dfa26ae706200ca72ab5bce53fdf1e91c',
+        **a7_sources,
     }
     bad = [r for r in report['seeders']
            if r['source_status'] != 'matches_audited_source'
-           and not (r['source_status'] == 'modified_unreviewed'
-                    and r.get('sha256') is not None and v5.get(r['path']) == r['sha256'])]
+           and not (r['source_status'] in ('modified_unreviewed', 'new_unreviewed')
+                    and r.get('sha256') is not None and reviewed_sources.get(r['path']) == r['sha256'])]
     demo_hash = None
     if bad:
         # Only a modified, existing, explicitly local demo seeder is eligible.
@@ -109,7 +114,6 @@ def inputs(repo):
                 and bad[0]['source_status'] == 'modified_unreviewed',
                 'Seeder review required: ' + ', '.join(r['path'] for r in bad))
         demo_hash = qualify_local_demo(repo, bad[0])
-    candidates = plan(repo)
     hot = sorted((name, item[1]) for name, item in source_manifest(repo).items())
     data = [fingerprint(repo), hot, candidates, free_plan_qualification(repo)]
     if demo_hash is not None:
@@ -223,6 +227,16 @@ class Tests(unittest.TestCase):
     def test_unreviewed(self):
         for status in ('new_unreviewed','modified_since_audit','removed_since_audit'):
             self.audit.return_value={'seeders':[{'path':'new.php','source_status':status}]}; self.assertRaises(ValueError,inputs,self.repo)
+    def test_a7_reviewed_source_is_qualified_by_its_exact_plan_hash(self):
+        path = 'database/seeders/Central/SamexShippingRateSeeder.php'
+        digest = 'a' * 64
+        self.audit.return_value = {'seeders': [{'path': path, 'source_status': 'modified_unreviewed', 'sha256': digest}]}
+        self.plan.return_value = {'selected': [{'name': 'SamexShippingRateSeeder', 'sha256': digest, 'signature': 'x'}]}
+        self.assertRegex(inputs(self.repo), r'^[0-9a-f]{64}$')
+        self.plan.return_value['selected'][0]['sha256'] = 'b' * 64
+        self.assertRaisesRegex(ValueError, 'Seeder review required', inputs, self.repo)
+        self.audit.return_value['seeders'][0]['source_status'] = 'new_unreviewed'
+        self.assertRaisesRegex(ValueError, 'Seeder review required', inputs, self.repo)
     def test_local_demo_automatic_both_reviewed_policies(self):
         import tempfile
         from AydraSeederAudit import POLICY

@@ -3,7 +3,9 @@
 use App\Models\Tenant\Storefront\ContentPage;
 use App\Services\Tenant\Storefront\LandingOrderLayout;
 use App\Services\Tenant\Storefront\LandingPageMarkup;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use PHPUnit\Framework\Assert;
 
 it('stores the validated custom layout and scopes its CSS separately from the landing', function (): void {
     $markup = app(LandingPageMarkup::class);
@@ -73,7 +75,7 @@ it('renders real inputs, quantity, variant choices and prices with optional prom
         'base_price' => '2000.00', 'available_stock' => 3,
         'promotion' => ['discount_percentage' => '50.00', 'discount_amount' => '1000.00', 'label' => 'Promo']];
     $form = [
-        'product_uuid' => (string) \Illuminate\Support\Str::uuid(),
+        'product_uuid' => (string) Str::uuid(),
         'product' => ['variants' => [$v], 'currency' => 'DZD', 'quote_url' => '/products/quote',
             'allows_customization' => true, 'customization_instructions' => 'Indiquer le texte.',
             'options' => [['uuid' => 'color', 'name' => 'Couleur', 'display_type' => 1, 'values' => [['uuid' => 'blue', 'name' => 'Bleu']]]]],
@@ -102,12 +104,14 @@ it('renders real inputs, quantity, variant choices and prices with optional prom
         'data-option-axis', 'data-variant-label', 'data-option-status', 'data-stock-status', 'data-price', 'data-quantity',
         'data-subtotal', 'data-quote-status', 'data-customization', 'data-remove-line', 'data-add-line',
         'data-order-total-row', 'data-order-total', 'data-cart-view', 'data-cart-checkout'] as $attribute) {
-        \PHPUnit\Framework\Assert::assertSame(1, $xpath->query('//*[@'.$attribute.']')->length, $attribute);
+        Assert::assertSame(1, $xpath->query('//*[@'.$attribute.']')->length, $attribute);
     }
     expect($xpath->query('//*[@data-order-lines]/*')->length)->toBe(1)
         ->and($xpath->query('//*[@data-contact-fields]')->length)->toBe(0)
         ->and($xpath->query('//a[@data-cart-view and @href]')->length)->toBe(1)
+        ->and($xpath->query('//*[@data-cart-add and @type="button"]')->length)->toBe(1)
         ->and($xpath->query('//button[@data-cart-checkout and @disabled and @type="button"]')->length)->toBe(1)
+        ->and($xpath->query('//*[@data-order-preparation and @data-cart-url and @data-checkout-url]')->length)->toBe(1)
         ->and($xpath->query('//*[@data-customization and @required]')->length)->toBe(1)
         ->and($xpath->query('//*[@data-old-price or @data-promotion-box or @data-contact="address"]')->length)->toBe(0)
         ->and($xpath->query('//form')->length)->toBe(0)
@@ -124,7 +128,6 @@ it('renders real inputs, quantity, variant choices and prices with optional prom
     $single = view('storefront.components.order-preparation', ['orderForm' => $form, 'landingPage' => true])->render();
     expect($layout->render(LandingOrderLayout::exampleHtml(), $single))->not->toContain('data-customization');
 });
-
 
 it('validates the unified editor and rejects invalid embedded slots', function (): void {
     $markup = app(LandingPageMarkup::class);

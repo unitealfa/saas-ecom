@@ -2,6 +2,8 @@
 
 namespace App\Services\Tenant\Storefront;
 
+use Brick\Math\BigDecimal;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -15,7 +17,7 @@ final class GuestCart
         private readonly GuestCartLifetime $lifetime,
     ) {}
 
-    public function cookieExpiresAt(): \Carbon\CarbonImmutable
+    public function cookieExpiresAt(): CarbonImmutable
     {
         return $this->lifetime->identityDeadline(now(), $this->lifetime->days());
     }
@@ -111,8 +113,8 @@ final class GuestCart
 
     private function activeCart(int $visitorId, bool $lock = false, ?int $days = null): ?object
     {
-        $query = $this->db()->table('carts')->where('visitor_id', $visitorId)->where('status', 1)
-            ->where('expires_at', '>', now())->orderByDesc('id');
+        $db = $this->db();
+        $query = $db->table('carts')->where('visitor_id', $visitorId)->where('status', 1)->orderByDesc('id');
         if ($lock) {
             $query->lockForUpdate();
         }
@@ -122,9 +124,19 @@ final class GuestCart
             return null;
         }
 
+        $now = now();
+        if (CarbonImmutable::parse($cart->expires_at)->lessThanOrEqualTo($now)) {
+            if ($lock) {
+                $db->table('carts')->where('id', $cart->id)->where('status', 1)->where('expires_at', '<=', $now)
+                    ->update(['status' => 3, 'updated_at' => $now]);
+            }
+
+            return null;
+        }
+
         // Reconcile still-active carts created with the former global TTL.
         $expires = $this->lifetime->deadline(
-            \Carbon\CarbonImmutable::parse($cart->last_activity_at),
+            CarbonImmutable::parse($cart->last_activity_at),
             $days ?? $this->lifetime->days(),
         );
         if ($expires->toDateTimeString() !== $cart->expires_at) {
@@ -171,6 +183,7 @@ final class GuestCart
         }
         $days = $this->lifetime->days(true);
         $visitorId = $this->visitorId($token, true);
+
         return $visitorId === null ? null : $this->activeCart($visitorId, true, $days);
     }
 
@@ -217,7 +230,7 @@ final class GuestCart
         $visitorId = $this->visitorId($token);
         $cart = $visitorId === null ? null : $this->activeCart($visitorId);
         $lines = [];
-        $total = \Brick\Math\BigDecimal::zero();
+        $total = BigDecimal::zero();
         if ($cart !== null) {
             $rows = $db->table('cart_items')->where('cart_id', $cart->id)->orderBy('id')->get();
             $images = $this->catalog->cartImages($rows->pluck('product_id')->all());

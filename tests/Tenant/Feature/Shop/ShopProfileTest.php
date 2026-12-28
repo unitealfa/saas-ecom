@@ -240,6 +240,36 @@ test('shop profile update rejects a user without local permission', function ():
     });
 });
 
+test('checkout account requirement is saved per shop and defaults to guest checkout', function (): void {
+    $first = Tenant::factory()->create();
+    $second = Tenant::factory()->create();
+
+    $first->run(function (): void {
+        $actor = profileEditor();
+        $shop = Shop::query()->sole();
+        $service = app(ShopProfileService::class);
+
+        expect($shop->checkout_requires_account)->toBeFalse();
+
+        $payload = profilePayload($shop);
+        $payload['checkout_requires_account'] = true;
+        $service->update($actor, $payload, null, null);
+
+        expect(Shop::query()->sole()->checkout_requires_account)->toBeTrue();
+
+        $shop = Shop::query()->sole();
+        $payload = profilePayload($shop);
+        $payload['checkout_requires_account'] = false;
+        $service->update($actor, $payload, null, null);
+
+        expect(Shop::query()->sole()->checkout_requires_account)->toBeFalse();
+    });
+
+    $second->run(function (): void {
+        expect(Shop::query()->sole()->checkout_requires_account)->toBeFalse();
+    });
+});
+
 test('branding stores only accepted image bytes under tenant-local storage and media relation', function (): void {
     $tenant = Tenant::factory()->create();
     $tenant->run(function () use ($tenant): void {

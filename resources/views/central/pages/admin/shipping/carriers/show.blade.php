@@ -12,6 +12,23 @@
             <div><dt>Version du catalogue</dt><dd>{{ $carrier->reference_version }}</dd></div>
         </dl></section>
         <flux:text>L’activation rend ce transporteur disponible dans le catalogue. Elle ne connecte aucun compte et ne lance aucune livraison. La connexion API sera traitée séparément.</flux:text>
+        <section class="aydra-users-panel space-y-4 p-5 sm:p-6">
+            <div><h2 class="aydra-heading text-lg font-semibold">Tarifs de référence</h2><p class="aydra-muted mt-1 text-sm">Tarifs stockés dans la base centrale ; ils restent indicatifs et ne remplacent pas le montant confirmé avec le client.</p></div>
+            <form method="GET" class="flex flex-wrap items-end gap-3">
+                <label class="grid gap-1 text-sm">Wilaya<select name="province_uuid" class="rounded-lg border border-zinc-300 p-2"><option value="">Toutes les wilayas</option>@foreach($options['provinces'] as $province)<option value="{{ $province['uuid'] }}" @selected($provinceUuid === $province['uuid'])>{{ $province['name_fr'] }}</option>@endforeach</select></label>
+                <flux:button type="submit">Afficher les tarifs</flux:button>
+            </form>
+            @if($missingProvinces !== [])
+                <flux:callout variant="warning">Aucun tarif central actif n'est enregistré pour : {{ implode(', ', array_column($missingProvinces, 'name_fr')) }}. Aucun montant n'est estimé.</flux:callout>
+            @endif
+            @if($missingReturnProvinces !== [])
+                <flux:callout variant="warning">Tarifs de retour absents pour : {{ implode(', ', array_column($missingReturnProvinces, 'name_fr')) }}.</flux:callout>
+            @endif
+            <div class="max-h-[70vh] overflow-auto"><table class="w-full text-left text-sm"><thead class="sticky top-0 bg-white"><tr><th class="p-2">Wilaya</th><th class="p-2">Service</th><th class="p-2">Mode</th><th class="p-2">Tarif</th></tr></thead><tbody>
+                    @forelse($referenceRates as $rate)<tr class="border-t border-zinc-100"><td class="p-2">{{ $rate['province'] }}</td><td class="p-2">{{ ['delivery' => 'Livraison', 'return' => 'Retour', 'pickup' => 'Collecte / stop desk', 'exchange' => 'Échange', 'collection' => 'Recouvrement'][$rate['service']] ?? $rate['service'] }}</td><td class="p-2">{{ $rate['delivery_mode'] === 'home' ? 'À domicile' : 'Stop desk' }}</td><td class="p-2">{{ $rate['amount'] }} {{ $rate['currency'] }}</td></tr>
+                    @empty<tr><td colspan="4" class="p-2 text-zinc-600">Aucun tarif actif renseigné pour cette sélection.</td></tr>@endforelse
+                </tbody></table></div>
+        </section>
         <section class="aydra-users-panel p-5 sm:p-6"><h2 class="aydra-heading mb-4 text-lg font-semibold">Actions</h2><div class="flex flex-wrap gap-3">
             @can('viewAny', \App\Models\Central\Shipping\PickupPoint::class)<flux:button :href="route('central.pickup-points.index', ['carrier_uuid' => $carrier->uuid])">Bureaux de retrait</flux:button>@endcan
             @can('viewAny', \App\Models\Central\Shipping\CarrierGeoMapping::class)

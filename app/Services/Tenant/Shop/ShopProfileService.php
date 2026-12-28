@@ -28,7 +28,7 @@ class ShopProfileService
 {
     private const array EDITABLE = [
         'description', 'about', 'business_type', 'contact_email', 'contact_phone',
-        'contact_whatsapp', 'locale', 'timezone', 'theme_code', 'colors', 'cart_lifetime_days',
+        'contact_whatsapp', 'locale', 'timezone', 'theme_code', 'colors', 'cart_lifetime_days', 'checkout_requires_account',
     ];
 
     public function __construct(private ShopProfileCatalog $catalog, private TenantQuotaService $quotas) {}

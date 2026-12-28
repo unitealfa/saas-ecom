@@ -4,7 +4,7 @@
 
 **Mise à jour technique du 8 octobre 2026 :** MySQL, Spatie Permission 8.3.0 et Activity Log 5.0.0. `created_at`/`updated_at` proviennent de `timestamps()` et `deleted_at` de `softDeletes()` pour les tables archivables ; ces TIMESTAMP sont nullable. Un journal possédant seulement `created_at` conserve ce timestamp obligatoire. Les dates métier restent des DATETIME. Les migrations de création Permission et Activity Log sont publiées par les commandes officielles Spatie ; deux migrations d'extension locales conservent les UUID, durées et informations d'audit décrits ici. Les FK conservent RESTRICT ; les index natifs ne sont pas recréés en doublon. Permissions, cache et activités restent isolés par boutique. Les 62 relations FK simples centrales et 192 locales utilisent `foreignId()` avec leur vraie contrainte SQL vers la PK du parent ; cette colonne conserve un ID existant, sans AUTO_INCREMENT. Les index ordinaires et UNIQUE sont définis dans les migrations de leurs tables. Les FK simples et composites dont les parents sont disponibles sont définies au même endroit ; les références vers un parent créé ensuite, notamment le cycle commande/révision, sont ajoutées dans `add_documented_foreign_keys`, avec mention dans la migration de création. Les contrats REF/POLY restent distincts.
 
-Source : [Schema-BDD-SaaS-Ecommerce-UUID.md](Schema-BDD-SaaS-Ecommerce-UUID.md), version V4.10 du 6 octobre 2026, synchronisée avec les migrations présentes le 8 octobre 2026. Ce document présente **les 59 tables locales et leurs 1005 champs dans un seul diagramme Mermaid**, puis explique chaque table et chaque champ simplement. Chaque boutique possède cette structure dans sa propre BDD ; rôles et comptes restent indépendants. Les migrations correspondantes sont vérifiées sur des bases MySQL de test isolées.
+Source : [Schema-BDD-SaaS-Ecommerce-UUID.md](Schema-BDD-SaaS-Ecommerce-UUID.md), version V4.10 du 6 octobre 2026, synchronisée avec les migrations présentes le 8 octobre 2026. Ce document présente **les 60 tables locales et leurs 1014 champs dans un seul diagramme Mermaid**, puis explique chaque table et chaque champ simplement. Chaque boutique possède cette structure dans sa propre BDD ; rôles et comptes restent indépendants. Les migrations correspondantes sont vérifiées sur des bases MySQL de test isolées.
 
 **Identifiants :** chaque `id` métier est un numéro interne auto-incrémenté (1, 2, 3…), propre à sa table et à sa BDD. `uuid` reste un second champ unique pour les liens publics. Les FK locales utilisent les ID numériques ; les références au central, comme `shop.tenant_uuid` et `users.central_user_uuid`, restent des UUID sans FK SQL entre bases. Les trois pivots Spatie gardent leurs PK composites. Le numéro central utilisé par Tenancy ne devient jamais l’identité d’un utilisateur ou d’un produit local.
 
@@ -16,7 +16,7 @@ Source : [Schema-BDD-SaaS-Ecommerce-UUID.md](Schema-BDD-SaaS-Ecommerce-UUID.md),
 
 **Profil initial `shop` :** `TenantProvisioner` crée automatiquement l'unique profil après les migrations tenant, avec le compte propriétaire local dans une même transaction. Le commerçant peut fournir les quatre réglages via `Tenant::configureShopForProvisioning()` avant la sauvegarde initiale. Sans valeur fournie : `business_type=OTHER`, `theme_code=default`, `colors={"primary":"#2563EB","secondary":"#FFFFFF"}` et `cart_lifetime_days=7`. Ces défauts sont appliqués par l'application ; les protections singleton existantes restent identiques. Les reprises conservent le profil et ses réglages ; le seeder local réutilise cette ligne. Un propriétaire peut posséder plusieurs boutiques, chacune avec son profil dans sa propre BDD. Les codes d'activité sont extensibles et aucun catalogue fermé de thèmes n'est encore implémenté.
 
-## 1. Les 59 tables expliquées très simplement
+## 1. Les 60 tables expliquées très simplement
 
 **Essais locaux :** le seeder explicite `Tenant\LocalDevelopmentSeeder` ajoute un employé, 20 produits et 50 commandes par boutique, avec des exemples fictifs de livraison, retours gratuit/payant, renvoi et facturation. `/_dev/database` est une exception strictement locale à la non-exposition des ID : environnement `local`/`testing`, debug actif et requête depuis la boucle locale. Il montre les liens, les nombres de lignes et des mesures de requêtes ; il n’effectue aucun appel transporteur ni envoi client. Aucune table ou relation du diagramme n’est modifiée ; voir §3.4 du schéma.
 
@@ -80,6 +80,7 @@ Source : [Schema-BDD-SaaS-Ecommerce-UUID.md](Schema-BDD-SaaS-Ecommerce-UUID.md),
 | **`team_invitations`** | Les invitations permettant à un employé de rejoindre cette boutique avec un rôle précis et un lien secret qui expire. |
 | **`contact_verifications`** | Les codes protégés utilisés pour vérifier les contacts des comptes du propriétaire et des employés ; les acheteurs ne reçoivent aucun message. |
 | **`carrier_accounts`** | Les connexions de cette boutique aux services de livraison : compte transporteur, adresse API et secrets protégés. |
+| **`shop_carriers`** | Les transporteurs du catalogue central que cette boutique propose aux clients ; ce choix ne crée ni compte API ni connexion au transporteur. |
 | **`carrier_remittance_batches`** | Les lots de versements annoncés par un compte transporteur, leur justificatif et la part vérifiée pour cette boutique. |
 
 ## 2. Un seul diagramme pour toute la BDD boutique
@@ -534,26 +535,28 @@ order_revisions {
   varchar phone
   varchar secondary_phone "?"
   varchar email "?"
-  text address
+  text address "? ; requise si le client choisit le domicile"
   varchar province_name
   varchar municipality_name
   varchar postal_code "?"
-  u8 delivery_mode
+  u8 delivery_mode "? ; choisi par le client ; NULL seulement si non renseigné"
   json pickup_point_snapshot "?"
   decimal catalog_subtotal
   decimal applied_subtotal
-  decimal customer_shipping_fee
-  decimal shipping_discount
-  u8 shipping_charge_bearer
-  decimal merchant_shipping_amount
-  decimal order_total
+  decimal customer_shipping_fee "? ; aucun montant estimé"
+  decimal shipping_discount "?"
+  u8 shipping_charge_bearer "?"
+  decimal merchant_shipping_amount "?"
+  decimal order_total "? ; calculé après accord de livraison"
   decimal return_cost_recovery_amount
   text return_cost_recovery_reason "?"
-  decimal amount_to_collect
+  decimal amount_to_collect "? ; calculé après accord de livraison"
   text customer_note "?"
   varchar sales_terms_version
   json sales_terms_snapshot
   timestamp created_at
+  uuid carrier_uuid "? ; REF central.shipping_carriers.uuid"
+  json carrier_snapshot "? ; copie figée du transporteur et du tarif de référence"
 }
 
 order_items {
@@ -1330,6 +1333,16 @@ carrier_accounts {
   timestamp updated_at "?"
 }
 
+shop_carriers {
+  u64 id PK "AUTO_INCREMENT ; interne"
+  uuid uuid UK "UUID v4 ; public"
+  uuid carrier_uuid UK "REF central.shipping_carriers.uuid"
+  u64 created_by_id FK "users.id"
+  boolean is_active
+  timestamp created_at "?"
+  timestamp updated_at "?"
+}
+
 carrier_remittance_batches {
   u64 id PK "AUTO_INCREMENT ; interne"
   uuid uuid UK "UUID v4 ; public"
@@ -1428,6 +1441,7 @@ product_variants ||..o{ return_items : "FK variant_id"
 users |o..o{ return_items : "FK inspected_by_id"
 users |o..o{ shipping_providers : "FK user_id"
 carrier_accounts |o..o{ shipping_providers : "FK carrier_account_id"
+users ||..o{ shop_carriers : "FK created_by_id"
 shipping_providers |o..o{ shipping_rates : "FK provider_id"
 carrier_accounts |o..o{ shipping_rates : "FK carrier_account_id"
 users |o..o{ shipping_rates : "FK created_by_id"
@@ -2110,7 +2124,7 @@ La fiche principale de chaque commande, avec son identité et son état commerci
 | `created_at` | la date où cette ligne a été créée dans la base. |
 | `updated_at` | la date de la dernière modification de cette ligne. Exemple : si tu modifies l’élément aujourd’hui, cette date devient celle d’aujourd’hui. |
 
-### 19. `order_revisions` — 39 champs
+### 19. `order_revisions` — 41 champs
 
 Les copies successives du contenu d’une commande à chaque modification. Exemple : la première version contient une taille M ; une nouvelle version contient une taille L, sans effacer l’ancienne.
 
@@ -2141,6 +2155,8 @@ Les copies successives du contenu d’une commande à chaque modification. Exemp
 | `postal_code` | le code postal lorsqu’il est connu. Ce champ peut rester vide quand cette information n’est pas nécessaire ou pas encore connue. |
 | `delivery_mode` | la façon de livrer choisie. Exemple : domicile ou point relais. |
 | `pickup_point_snapshot` | La copie figée du bureau choisi : identifiant, adresse, code et version utilisés ; les changements du catalogue central ne la modifient pas. |
+| `carrier_uuid` | L'identifiant public du transporteur choisi dans le catalogue central ; il n'y a pas de clé étrangère entre les bases. |
+| `carrier_snapshot` | La copie du nom et du tarif de référence vus au moment de la commande ; ce tarif est indicatif et ne fixe pas les frais client. |
 | `catalog_subtotal` | le total calculé avec les prix normaux du catalogue avant les changements manuels appliqués à la commande. |
 | `applied_subtotal` | le total réellement utilisé après les changements de prix ou remises prévus. |
 | `customer_shipping_fee` | Le prix de base de livraison annoncé pour ce nouveau colis ; le commerçant peut le modifier dans une nouvelle version. |
@@ -3099,6 +3115,20 @@ Les lots de versements annoncés par un compte transporteur, leur justificatif e
 | `operation_key` | La clé unique qui empêche d’enregistrer deux fois la même opération lors d’une reprise. |
 | `created_at` | La date de création de cette ligne. |
 | `updated_at` | La date du dernier changement autorisé de cette ligne. |
+
+### 60. `shop_carriers` — 7 champs
+
+Les transporteurs actifs proposés par cette boutique. `carrier_uuid` vise le catalogue central sans clé étrangère interbase ; aucun secret ni compte API n'est stocké dans cette table.
+
+| Champ | Explication très simple |
+|---|---|
+| `id` | Le numéro interne de cette ligne. |
+| `uuid` | L'identifiant public unique de la sélection. |
+| `carrier_uuid` | L'identifiant UUID du transporteur central choisi ; il est unique dans cette boutique. |
+| `created_by_id` | Le compte local qui a enregistré le choix. |
+| `is_active` | Indique si le transporteur est proposé au checkout ; la disponibilité centrale est aussi vérifiée. |
+| `created_at` | La date de création de la sélection. |
+| `updated_at` | La date du dernier changement de sélection. |
 
 ## 5. Décisions et contrôles de cette version
 

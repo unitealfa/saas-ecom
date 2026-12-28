@@ -7,6 +7,7 @@ use App\Models\Central\Countries\Country;
 use App\Models\Central\Geography\GeographicArea;
 use App\Models\Central\Shipping\ShippingCarrier;
 use App\Models\Central\Shipping\ShippingRate;
+use App\Services\Central\Shipping\ShippingRateCatalog;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
@@ -74,5 +75,7 @@ class SamexShippingRateSeeder extends Seeder
                 }
             }
         }, 3);
+
+        app(ShippingRateCatalog::class)->invalidate();
     }
 }

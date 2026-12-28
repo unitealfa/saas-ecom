@@ -5,10 +5,13 @@ namespace App\Http\Controllers\Tenant\Admin\Orders;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\Orders\CancelOrderRequest;
 use App\Http\Requests\Tenant\Orders\ConfirmOrderRequest;
+use App\Http\Requests\Tenant\Orders\DefineOrderDeliveryRequest;
 use App\Models\Tenant\Orders\Order;
 use App\Models\Tenant\Shop\Shop;
+use App\Services\Central\Shipping\PickupPointCatalog;
 use App\Services\Tenant\Orders\OrderCancellation;
 use App\Services\Tenant\Orders\OrderConfirmation;
+use App\Services\Tenant\Shipping\CustomerShippingRates;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -29,7 +32,7 @@ final class OrderController extends Controller
                 'o.data_policy_version', 'o.current_revision_id', 'o.confirmed_revision_id',
                 'r.recipient_first_name', 'r.recipient_last_name', 'r.phone', 'r.secondary_phone', 'r.email',
                 'r.address', 'r.province_name', 'r.municipality_name', 'r.postal_code', 'r.delivery_mode',
-                'r.order_total', 'r.currency',
+                'r.carrier_uuid', 'r.carrier_snapshot', 'r.applied_subtotal', 'r.order_total', 'r.currency',
             ]);
     }
 
@@ -67,7 +70,8 @@ final class OrderController extends Controller
             ->header('Cache-Control', 'private, no-store');
     }
 
-    public function show(Request $request, string $order): Response
+    public function show(Request $request, string $order, PickupPointCatalog $pickupPoints,
+        CustomerShippingRates $shippingRates): Response
     {
         $actor = $request->user('tenant');
         Gate::forUser($actor)->authorize('viewAny', Order::class);
@@ -102,11 +106,27 @@ final class OrderController extends Controller
         $shopName = Shop::sole()->shop_name;
         $canCancel = Gate::forUser($actor)->allows('cancel', Order::class);
         $canConfirm = Gate::forUser($actor)->allows('confirm', Order::class);
+        $carrierOptions = $shippingRates->enabledCarriers();
+        $carrierSnapshot = is_string($snapshot?->carrier_snapshot ?? null)
+            ? json_decode($snapshot->carrier_snapshot, true)
+            : null;
+        $deliverySource = is_array($carrierSnapshot) && ($carrierSnapshot['type'] ?? null) === 'shop_delivery'
+            ? 'shop'
+            : 'carrier';
+        $shopDeliveryRate = $snapshot === null ? null : $shippingRates->shopDeliveryRate(
+            (string) $snapshot->province_uuid, (string) $snapshot->municipality_uuid,
+        );
         $isCurrentRevision = $revision !== null && (int) $revision->id === (int) $record->current_revision_id;
+        $activePickupPoints = $snapshot !== null && $snapshot->order_total === null
+            ? array_values(array_filter($pickupPoints->activeOptions(), fn (array $point): bool => $point['province_uuid'] === $snapshot->province_uuid
+                && ($point['municipality_uuid'] === null || $point['municipality_uuid'] === $snapshot->municipality_uuid)
+                && in_array($point['carrier_uuid'], array_column($carrierOptions, 'uuid'), true)))
+            : [];
 
         return response()->view('tenant.pages.admin.orders.show', compact(
             'record', 'revisions', 'revision', 'snapshot', 'items', 'history', 'shipment', 'shopName',
-            'canCancel', 'canConfirm', 'isCurrentRevision',
+            'canCancel', 'canConfirm', 'isCurrentRevision', 'activePickupPoints',
+            'carrierOptions', 'deliverySource', 'shopDeliveryRate',
         ))->header('Cache-Control', 'private, no-store');
     }
 
@@ -132,5 +152,15 @@ final class OrderController extends Controller
         );
 
         return to_route('tenant.admin.orders.show', $order)->with('status', 'Commande confirmée.');
+    }
+
+    public function defineDelivery(DefineOrderDeliveryRequest $request, string $order, OrderConfirmation $confirmation): Response
+    {
+        $confirmation->defineDelivery(
+            $request->user('tenant'), $order, (int) $request->validated('expected_version'),
+            $request->validated('revision_uuid'), $request->validated(),
+        );
+
+        return to_route('tenant.admin.orders.show', $order)->with('status', 'Livraison enregistrée. Vérifiez le total avec le client avant de confirmer la commande.');
     }
 }

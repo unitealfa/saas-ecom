@@ -144,6 +144,16 @@
                         <p class="mt-1 text-sm leading-5 text-[#45464e] dark:text-neutral-300">Configurez les préférences régionales et la durée de conservation du panier invité.</p>
                     </header>
                     <div class="space-y-5 p-5 sm:p-6">
+                        <div class="rounded-lg border border-zinc-200 p-4 dark:border-zinc-700">
+                            <input type="hidden" name="checkout_requires_account" value="0">
+                            <label class="flex cursor-pointer items-start gap-3">
+                                <input type="checkbox" role="switch" name="checkout_requires_account" value="1" class="mt-1 size-5 accent-indigo-600" @checked((bool) old('checkout_requires_account', $shop->checkout_requires_account))>
+                                <span><span class="block font-semibold">Exiger un compte client pour commander</span>
+                                    <span class="mt-1 block text-sm text-zinc-600 dark:text-zinc-300">Désactivé par défaut. Une commande invitée ne sera pas associée à un compte client.</span>
+                                </span>
+                            </label>
+                            @error('checkout_requires_account')<p role="alert" class="text-sm text-red-700">{{ $message }}</p>@enderror
+                        </div>
                         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                             <label class="block min-w-0 text-sm font-medium">Langue
                                 <input name="locale" required maxlength="10" value="{{ old('locale', $shop->locale) }}" class="mt-2 block w-full min-w-0 rounded-md border border-[#c6c6ce] bg-white px-3 py-2.5 text-sm text-black outline-none transition-colors focus:border-black focus:ring-1 focus:ring-black dark:border-[#303030] dark:bg-black dark:text-white dark:focus:border-white dark:focus:ring-white">

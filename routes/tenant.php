@@ -5,13 +5,14 @@ use App\Http\Controllers\Tenant\Admin\Catalog\CategoryController;
 use App\Http\Controllers\Tenant\Admin\Catalog\TagController;
 use App\Http\Controllers\Tenant\Admin\Dashboard\DashboardController;
 use App\Http\Controllers\Tenant\Admin\Products\ProductController;
-use App\Http\Controllers\Tenant\Admin\Stock\StockController;
-use App\Http\Controllers\Tenant\Admin\Products\ProductPromotionController;
-use App\Http\Controllers\Tenant\Admin\Products\ProductReviewModerationController;
 use App\Http\Controllers\Tenant\Admin\Products\ProductImageController;
 use App\Http\Controllers\Tenant\Admin\Products\ProductOptionController;
+use App\Http\Controllers\Tenant\Admin\Products\ProductPromotionController;
 use App\Http\Controllers\Tenant\Admin\Products\ProductPublicationController;
+use App\Http\Controllers\Tenant\Admin\Products\ProductReviewModerationController;
 use App\Http\Controllers\Tenant\Admin\Products\ProductVariantController;
+use App\Http\Controllers\Tenant\Admin\Shipping\CustomerShippingRateController;
+use App\Http\Controllers\Tenant\Admin\Stock\StockController;
 use App\Http\Controllers\Tenant\Auth\AcceptTeamInvitationController;
 use App\Http\Controllers\Tenant\Auth\LoginController;
 use App\Http\Controllers\Tenant\Auth\OwnerLoginController;
@@ -70,13 +71,14 @@ Route::middleware([
 
     // All administration routes in this file require auth:tenant and fresh Policies.
     require __DIR__.'/tenant/admin/shop-profile.php';
-        require __DIR__.'/tenant/admin/content-pages.php';
+    require __DIR__.'/tenant/admin/content-pages.php';
 
     Route::middleware(['auth:tenant', EnsureActiveTenantAccount::class])->group(function (): void {
-        Route::controller(\App\Http\Controllers\Tenant\Admin\Shipping\CustomerShippingRateController::class)
+        Route::controller(CustomerShippingRateController::class)
             ->prefix('admin/delivery-rates')->name('admin.shipping.rates.')->group(function (): void {
                 Route::get('/', 'index')->name('index');
                 Route::post('/', 'store')->name('store');
+                Route::put('carriers', 'updateCarriers')->name('carriers.update');
             });
         Route::controller(StockController::class)->prefix('admin/stock')->name('admin.stock.')->group(function (): void {
             Route::get('/', 'index')->name('index');
