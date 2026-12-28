@@ -1,17 +1,30 @@
 <?php
 
+use App\Enums\Central\Tenants\StatusEnum as TenantStatus;
 use App\Enums\VerificationStatusEnum;
 use App\Http\Controllers\Storefront\CheckoutPreparationController;
 use App\Http\Middleware\Tenant\EnsureStorefrontCustomer;
 use App\Models\Central\Domains\Domain;
+use App\Models\Central\Features\Feature;
+use App\Models\Central\Geography\GeographicArea;
+use App\Models\Central\Plans\Plan;
+use App\Models\Central\Plans\PlanFeature;
+use App\Models\Central\Shipping\PickupPoint;
+use App\Models\Central\Shipping\ShippingCarrier;
+use App\Models\Central\Shipping\ShippingRate;
 use App\Models\Central\Tenants\Tenant;
 use App\Models\Tenant\Customers\Customer;
 use App\Models\Tenant\Users\User as TenantUser;
 use App\Models\User;
+use App\Services\Central\Subscriptions\DefaultSubscription;
 use App\Services\Tenant\Orders\CartCheckout;
 use App\Services\Tenant\Orders\OrderCancellation;
 use App\Services\Tenant\Orders\OrderConfirmation;
 use App\Services\Tenant\Storefront\GuestCart;
+use App\Services\Tenant\Storefront\LandingPageMarkup;
+use Database\Factories\Central\DomainFactory;
+use Database\Seeders\Central\FreePlanSeeder;
+use Database\Seeders\Central\LandingPageQuotaFeatureSeeder;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -36,10 +49,25 @@ afterEach(function (): void {
 
 test('a cart checkout creates one order and reserves stock without inventing tax', function (): void {
     $geo = shopProfileGeography();
+    $province = GeographicArea::where('uuid', $geo['province_uuid'])->sole();
+    $municipality = GeographicArea::where('uuid', $geo['municipality_uuid'])->sole();
+    $carrier = ShippingCarrier::factory()->create(['is_active' => true]);
+    $pickupPoint = PickupPoint::factory()->create([
+        'carrier_id' => $carrier->id, 'province_id' => $province->id, 'municipality_id' => $municipality->id,
+        'is_carrier_active' => true,
+    ]);
+    (new ShippingRate)->forceFill([
+        'carrier_id' => $carrier->id, 'geographic_area_id' => $province->id,
+        'service' => 'delivery', 'delivery_mode' => 'office', 'amount' => '850.00',
+        'currency' => 'DZD', 'reference_source' => 'test fixture', 'is_active' => true,
+    ])->save();
     $tenant = Tenant::factory()->create(['user_id' => User::factory()->create()->id]);
-    $tenant->run(function () use ($geo): void {
+    $tenant->run(function () use ($geo, $pickupPoint, $carrier): void {
         $db = DB::connection('tenant');
         $now = now();
+        $owner = TenantUser::where('central_user_uuid', tenant()->owner->uuid)->firstOrFail();
+        $db->table('shop_carriers')->insert(['uuid' => (string) Str::uuid(), 'carrier_uuid' => $carrier->uuid,
+            'created_by_id' => $owner->id, 'is_active' => true, 'created_at' => $now, 'updated_at' => $now]);
         $db->table('shop')->where('tenant_uuid', tenant()->uuid)->update(['cart_lifetime_days' => 7]);
         $category = $db->table('categories')->insertGetId(['uuid' => (string) Str::uuid(), 'record_type' => 1,
             'name' => 'Catégorie', 'slug' => 'categorie', 'position' => 0, 'is_active' => true, 'created_at' => $now, 'updated_at' => $now]);
@@ -80,7 +108,8 @@ test('a cart checkout creates one order and reserves stock without inventing tax
         auth('customer')->setUser($customer);
         expect($middleware->handle($gateRequest, fn () => response('ok'))->getStatusCode())->toBe(200);
         $request = Request::create('/commande/preparer', 'POST', ['first_name' => 'Client', 'last_name' => 'Test',
-            'phone' => '0555000000', 'address' => 'Adresse', ...$geo]);
+            'phone' => '0555000000', 'delivery_mode' => 2, 'carrier_uuid' => $carrier->uuid,
+            'pickup_point_uuid' => $pickupPoint->uuid, ...$geo]);
         $request->setLaravelSession($session);
         $middleware->handle($request, fn () => response('ok'));
         $request->setUserResolver(fn ($guard = null) => $guard === 'customer' ? $customer : null);
@@ -91,7 +120,10 @@ test('a cart checkout creates one order and reserves stock without inventing tax
             $response = app()->call([app(CheckoutPreparationController::class), 'review'], ['request' => $request]);
             expect($response->getStatusCode())->toBe(200);
             $review = $session->get('checkout_review');
-            expect($review['total'])->toBe('150.00')->and($review['customer'])->toBe($customer->uuid);
+            expect($review['shipping'])->toBeNull()->and($review['total'])->toBeNull()
+                ->and($review['contact']['delivery_mode'])->toBe(2)
+                ->and($review['contact']['carrier_snapshot']['rate']['amount'])->toBe('850.00')
+                ->and($review['customer'])->toBe($customer->uuid);
         } finally {
             DomainTenantResolver::$currentDomain = $oldDomain;
         }
@@ -121,7 +153,13 @@ test('a cart checkout creates one order and reserves stock without inventing tax
             ->and($db->table('orders')->count())->toBe(1)
             ->and((int) $db->table('product_variants')->where('id', $variant)->value('reserved_stock'))->toBe(1)
             ->and($db->table('sales_terms_acceptances')->count())->toBe(1)
-            ->and($db->table('order_items')->value('tax_snapshot'))->toBe('{}');
+            ->and($db->table('order_items')->value('tax_snapshot'))->toBe('{}')
+            ->and($db->table('order_revisions')->value('delivery_mode'))->toBe(2)
+            ->and($db->table('order_revisions')->value('pickup_point_uuid'))->toBe($pickupPoint->uuid)
+            ->and($db->table('order_revisions')->value('carrier_uuid'))->toBe($carrier->uuid)
+            ->and(json_decode($db->table('order_revisions')->value('carrier_snapshot'), true, flags: JSON_THROW_ON_ERROR)['rate']['amount'])->toBe('850.00')
+            ->and($db->table('order_revisions')->value('pickup_point_snapshot'))->not->toBeNull()
+            ->and($db->table('order_revisions')->value('customer_shipping_fee'))->toBeNull();
         $other = $cart->add(null, $productUuid, $variantUuid, 1, null);
         $review['key'] = (string) Str::uuid();
         $review['lines'] = $cart->read($other)['lines'];
@@ -150,21 +188,46 @@ test('a cart checkout creates one order and reserves stock without inventing tax
         $secondUuid = $checkout->submit($customer, $other, $review, true, true);
         $secondOrder = $db->table('orders')->where('uuid', $secondUuid)->first();
         $revisionUuid = $db->table('order_revisions')->where('id', $secondOrder->current_revision_id)->value('uuid');
+        $db->table('shipping_rates')->insert([
+            'uuid' => (string) Str::uuid(), 'record_type' => 1, 'delivery_mode' => 1, 'service_type' => 1,
+            'province_uuid' => $geo['province_uuid'], 'municipality_uuid' => $geo['municipality_uuid'],
+            'amount' => '420.00', 'is_active' => true, 'created_at' => now(), 'updated_at' => now(),
+        ]);
         $confirmation = app(OrderConfirmation::class);
-        $confirmation->confirm($actor->fresh(), $secondUuid, 1, $revisionUuid);
-        $confirmation->confirm($actor->fresh(), $secondUuid, 1, $revisionUuid);
+        expect(fn () => $confirmation->confirm($actor->fresh(), $secondUuid, 1, $revisionUuid))
+            ->toThrow(ValidationException::class);
+        $confirmation->defineDelivery($actor->fresh(), $secondUuid, 1, $revisionUuid, [
+            'delivery_mode' => 1, 'delivery_source' => 'shop',
+            'address' => 'Adresse confirmée avec le client', 'customer_shipping_fee' => '50.00',
+        ]);
+        $secondOrder = $db->table('orders')->where('uuid', $secondUuid)->first();
+        $revisionUuid = $db->table('order_revisions')->where('id', $secondOrder->current_revision_id)->value('uuid');
+        $shopDeliverySnapshot = json_decode(
+            (string) $db->table('order_revisions')->where('uuid', $revisionUuid)->value('carrier_snapshot'),
+            true, flags: JSON_THROW_ON_ERROR,
+        );
+        $confirmation->confirm($actor->fresh(), $secondUuid, 2, $revisionUuid);
+        $confirmation->confirm($actor->fresh(), $secondUuid, 2, $revisionUuid);
         expect((int) $db->table('orders')->where('uuid', $secondUuid)->value('commercial_status'))->toBe(2)
+            ->and($shopDeliverySnapshot['type'])->toBe('shop_delivery')
+            ->and($shopDeliverySnapshot['rate']['service'])->toBe('delivery')
+            ->and($shopDeliverySnapshot['rate']['amount'])->toBe('420.00')
+            ->and($db->table('order_revisions')->where('uuid', $revisionUuid)->value('carrier_uuid'))->toBeNull()
             ->and((int) $db->table('product_variants')->where('id', $variant)->value('reserved_stock'))->toBe(1)
-            ->and($db->table('stock_movements')->where('variant_id', $variant)->count())->toBe(4);
+            ->and($db->table('stock_movements')->where('variant_id', $variant)->count())->toBe(6)
+            ->and($db->table('order_revisions')->where('order_id', $secondOrder->id)->count())->toBe(2);
     });
 });
 
 test('guest checkout creates an unlinked order and respects the account requirement', function (): void {
     $geo = shopProfileGeography();
     $tenant = Tenant::factory()->create(['user_id' => User::factory()->create()->id]);
-    $tenant->run(function () use ($geo): void {
+    $tenant->run(function () use ($geo, $carrier): void {
         $db = DB::connection('tenant');
         $now = now();
+        $owner = TenantUser::where('central_user_uuid', tenant()->owner->uuid)->firstOrFail();
+        $db->table('shop_carriers')->insert(['uuid' => (string) Str::uuid(), 'carrier_uuid' => $carrier->uuid,
+            'created_by_id' => $owner->id, 'is_active' => true, 'created_at' => $now, 'updated_at' => $now]);
         $db->table('shop')->where('tenant_uuid', tenant()->uuid)->update(['cart_lifetime_days' => 7]);
         $category = $db->table('categories')->insertGetId(['uuid' => (string) Str::uuid(), 'record_type' => 1,
             'name' => 'Catégorie', 'slug' => 'categorie', 'position' => 0, 'is_active' => true, 'created_at' => $now, 'updated_at' => $now]);
@@ -183,9 +246,6 @@ test('guest checkout creates an unlinked order and respects the account requirem
             'physical_after' => 1, 'reserved_before' => 0, 'reserved_after' => 0, 'quarantine_before' => 0, 'quarantine_after' => 0,
             'unit_cost_snapshot' => '50.00', 'loss_amount' => '0.00', 'operation_key' => 'opening',
             'correlation_id' => (string) Str::uuid(), 'created_at' => $now]);
-        $db->table('shipping_rates')->insert(['uuid' => (string) Str::uuid(), 'province_uuid' => $geo['province_uuid'],
-            'record_type' => 1, 'delivery_mode' => 1, 'service_type' => 1, 'amount' => '50.00', 'is_active' => true,
-            'created_at' => $now, 'updated_at' => $now]);
         $db->table('content_pages')->insert(['uuid' => (string) Str::uuid(), 'page_kind' => 1, 'type' => 'sales-terms',
             'slug' => 'conditions-de-vente', 'title' => 'Conditions', 'content' => json_encode(['text' => 'Conditions de test']),
             'indexable' => true, 'is_published' => true, 'published_at' => $now, 'version' => 1, 'created_at' => $now, 'updated_at' => $now]);
@@ -203,7 +263,8 @@ test('guest checkout creates an unlinked order and respects the account requirem
         $db->table('shop')->where('tenant_uuid', tenant()->uuid)->update(['checkout_requires_account' => false]);
         $customer = null;
         $request = Request::create('/commande/preparer', 'POST', ['first_name' => 'Client', 'last_name' => 'Test',
-            'phone' => '0555000000', 'address' => 'Adresse', ...$geo]);
+            'phone' => '0555000000', 'delivery_mode' => 1, 'carrier_uuid' => $carrier->uuid,
+            'address' => 'Adresse client réelle', ...$geo]);
         $request->setLaravelSession($session);
         $middleware->handle($request, fn () => response('ok'));
         $request->setUserResolver(fn ($guard = null) => $guard === 'customer' ? $customer : null);
@@ -214,7 +275,9 @@ test('guest checkout creates an unlinked order and respects the account requirem
             $response = app()->call([app(CheckoutPreparationController::class), 'review'], ['request' => $request]);
             expect($response->getStatusCode())->toBe(200);
             $review = $session->get('checkout_review');
-            expect($review['total'])->toBe('150.00')->and($review['customer'])->toBeNull();
+            expect($review['shipping'])->toBeNull()->and($review['total'])->toBeNull()
+                ->and($review['contact']['delivery_mode'])->toBe(1)
+                ->and($review['customer'])->toBeNull();
         } finally {
             DomainTenantResolver::$currentDomain = $oldDomain;
         }
@@ -244,10 +307,187 @@ test('guest checkout creates an unlinked order and respects the account requirem
             ->and($db->table('orders')->count())->toBe(1)
             ->and((int) $db->table('product_variants')->where('id', $variant)->value('reserved_stock'))->toBe(1)
             ->and($db->table('sales_terms_acceptances')->count())->toBe(1)
-            ->and($db->table('order_items')->value('tax_snapshot'))->toBe('{}');
+            ->and($db->table('order_items')->value('tax_snapshot'))->toBe('{}')
+            ->and($db->table('order_revisions')->value('delivery_mode'))->toBe(1)
+            ->and($db->table('order_revisions')->value('pickup_point_uuid'))->toBeNull()
+            ->and($db->table('order_revisions')->value('pickup_point_snapshot'))->toBeNull()
+            ->and($db->table('order_revisions')->value('address'))->toBe('Adresse client réelle')
+            ->and($db->table('order_revisions')->value('customer_shipping_fee'))->toBeNull()
+            ->and($db->table('order_revisions')->value('order_total'))->toBeNull();
         expect($db->table('orders')->value('customer_id'))->toBeNull()
             ->and($db->table('customers')->count())->toBe(0);
         $db->table('shop')->where('tenant_uuid', tenant()->uuid)->update(['checkout_requires_account' => true]);
         expect(fn () => $checkout->submit(null, $token, $review, true, true))->toThrow(ValidationException::class);
     });
+});
+
+test('real storefront cart POST accepts products and returns a readable guest cookie', function (): void {
+    $geo = shopProfileGeography();
+    $province = GeographicArea::where('uuid', $geo['province_uuid'])->sole();
+    $municipality = GeographicArea::where('uuid', $geo['municipality_uuid'])->sole();
+    $carrier = ShippingCarrier::factory()->create(['is_active' => true]);
+    $pickupPoint = PickupPoint::factory()->create([
+        'carrier_id' => $carrier->id, 'province_id' => $province->id, 'municipality_id' => $municipality->id,
+        'is_carrier_active' => true,
+    ]);
+    $this->seed(LandingPageQuotaFeatureSeeder::class);
+    $this->seed(FreePlanSeeder::class);
+    $plan = Plan::where('is_default', true)->sole();
+    foreach ([
+        Feature::LANDING_PAGES_CODE => 3,
+        Feature::LANDING_PAGES_PER_PRODUCT_CODE => 1,
+        Feature::LANDING_PAGE_URLS_CODE => 2,
+    ] as $code => $limit) {
+        $feature = Feature::where('code', $code)->sole();
+        PlanFeature::updateOrCreate(['plan_id' => $plan->id, 'feature_id' => $feature->id], [
+            'is_active' => true, 'limit' => $limit,
+        ]);
+    }
+    $owner = User::factory()->create();
+    app(DefaultSubscription::class)->ensure($owner);
+    $tenant = Tenant::factory()->create(['user_id' => $owner->id]);
+    $tenant->forceFill(['status' => TenantStatus::ACTIVE])->save();
+    $domain = DomainFactory::new()->create([
+        'tenant_id' => $tenant->id,
+        'domain' => $tenant->slug.'.aydra.localhost',
+        'is_primary' => true,
+        'verification_status' => VerificationStatusEnum::VERIFIED,
+        'verified_at' => now(),
+    ]);
+
+    $products = $tenant->run(function () use ($carrier): array {
+        $db = DB::connection('tenant');
+        $now = now();
+        $owner = TenantUser::where('central_user_uuid', tenant()->owner->uuid)->firstOrFail();
+        $db->table('shop_carriers')->insert(['uuid' => (string) Str::uuid(), 'carrier_uuid' => $carrier->uuid,
+            'created_by_id' => $owner->id, 'is_active' => true, 'created_at' => $now, 'updated_at' => $now]);
+        $category = $db->table('categories')->insertGetId([
+            'uuid' => (string) Str::uuid(), 'record_type' => 1, 'name' => 'Test', 'slug' => 'test',
+            'position' => 0, 'is_active' => true, 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $created = [];
+
+        foreach ([['simple', false], ['custom', true]] as [$suffix, $allowsCustomization]) {
+            $uuid = (string) Str::uuid();
+            $productId = $db->table('products')->insertGetId([
+                'uuid' => $uuid, 'category_id' => $category, 'name' => 'Produit '.$suffix, 'slug' => $suffix,
+                'type' => 1, 'allows_customization' => $allowsCustomization, 'sale_unit' => 'pièce', 'status' => 2,
+                'published_at' => $now, 'is_featured' => false, 'indexable' => true,
+                'created_at' => $now, 'updated_at' => $now,
+            ]);
+            $variantUuid = (string) Str::uuid();
+            $variantId = $db->table('product_variants')->insertGetId([
+                'uuid' => $variantUuid, 'product_id' => $productId, 'label' => 'Standard', 'sku' => strtoupper($suffix),
+                'combination_signature' => hash('sha256', $suffix), 'sale_price' => '100.00', 'unit_cost' => '50.00',
+                'physical_stock' => 2, 'reserved_stock' => 0, 'quarantine_stock' => 0,
+                'low_stock_threshold' => 0, 'is_active' => true, 'position' => 0,
+                'created_at' => $now, 'updated_at' => $now,
+            ]);
+            $db->table('stock_movements')->insert([
+                'uuid' => (string) Str::uuid(), 'variant_id' => $variantId, 'variant_sequence' => 1,
+                'type' => 1, 'physical_delta' => 2, 'reserved_delta' => 0, 'quarantine_delta' => 0,
+                'return_received_delta' => 0, 'return_restocked_delta' => 0, 'return_lost_delta' => 0,
+                'return_missing_delta' => 0, 'physical_before' => 0, 'physical_after' => 2,
+                'reserved_before' => 0, 'reserved_after' => 0, 'quarantine_before' => 0, 'quarantine_after' => 0,
+                'unit_cost_snapshot' => '50.00', 'loss_amount' => '0.00', 'operation_key' => 'opening:'.$suffix,
+                'correlation_id' => (string) Str::uuid(), 'created_at' => $now,
+            ]);
+            $created[$suffix] = ['product' => $uuid, 'variant' => $variantUuid];
+        }
+        $db->table('content_pages')->insert([
+            'uuid' => (string) Str::uuid(), 'product_id' => $db->table('products')->where('slug', 'simple')->value('id'),
+            'page_kind' => 2, 'slug' => 'produit-simple-test', 'title' => 'Page produit test',
+            'content' => json_encode(['template' => 'classic',
+                'html' => '<p>Page de test</p>'.LandingPageMarkup::FORM_SNIPPET, 'css' => '']),
+            'indexable' => true, 'is_published' => true, 'published_at' => $now, 'version' => 1,
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $created['landing_slug'] = 'produit-simple-test';
+        $db->table('content_pages')->insert([
+            'uuid' => (string) Str::uuid(), 'page_kind' => 1, 'type' => 'sales-terms',
+            'slug' => 'conditions-de-vente', 'title' => 'Conditions',
+            'content' => json_encode(['text' => 'Conditions de test']), 'indexable' => true,
+            'is_published' => true, 'published_at' => $now, 'version' => 1, 'created_at' => $now, 'updated_at' => $now,
+        ]);
+
+        return $created;
+    });
+
+    $base = rtrim($domain->publicUrl(), '/');
+    $this->get($base.'/produits/'.$products['simple']['product'])
+        ->assertOk()
+        ->assertSee('Ajouter au panier')
+        ->assertSee('data-cart-add', false)
+        ->assertSee('data-cart-checkout', false);
+    $this->get($base.'/pages/'.$products['landing_slug'])->assertOk()->assertSee('Page de test');
+
+    $simpleResponse = $this->withCredentials()->postJson(
+        $base.'/panier/produits/'.$products['simple']['product'],
+        ['variant_uuid' => $products['simple']['variant'], 'quantity' => 1, 'customization' => null],
+    );
+    $simpleResponse->assertOk()->assertJsonPath('message', 'Produit ajouté au panier.')->assertCookieNotExpired(GuestCart::COOKIE);
+    $cookie = $simpleResponse->getCookie(GuestCart::COOKIE);
+    expect($cookie)->not->toBeNull();
+    $token = $cookie->getValue();
+    $tenant->run(function (): void {
+        expect((bool) DB::connection('tenant')->table('shop')->where('tenant_uuid', tenant()->uuid)->value('checkout_requires_account'))
+            ->toBeFalse();
+    });
+    $this->withCookie(GuestCart::COOKIE, $token)->get($base.'/commande/preparer')
+        ->assertOk()->assertSee('name="delivery_mode"', false)->assertSee($pickupPoint->name);
+    $this->withCredentials()->withCookie(GuestCart::COOKIE, $token)->post($base.'/commande/preparer', [
+        'first_name' => 'Client', 'last_name' => 'Test', 'phone' => '0555000000',
+        'delivery_mode' => 2, 'carrier_uuid' => $carrier->uuid, 'pickup_point_uuid' => $pickupPoint->uuid,
+        'province_uuid' => $geo['province_uuid'], 'municipality_uuid' => $geo['municipality_uuid'],
+    ])->assertOk()->assertSee('Frais de livraison à confirmer par la boutique.')
+        ->assertSee('Le total final dépendra des frais de livraison convenus avec la boutique.')
+        ->assertSee($pickupPoint->name);
+
+    $tenant->run(function (): void {
+        DB::connection('tenant')->table('shop')->where('tenant_uuid', tenant()->uuid)->update(['checkout_requires_account' => true]);
+    });
+
+    $customResponse = $this->withCredentials()->withCookie(GuestCart::COOKIE, $token)->postJson(
+        $base.'/panier/produits/'.$products['custom']['product'],
+        ['variant_uuid' => $products['custom']['variant'], 'quantity' => 1, 'customization' => 'Gravure de test'],
+    );
+    $customResponse->assertOk()->assertJsonPath('message', 'Produit ajouté au panier.');
+    $this->withCookie(GuestCart::COOKIE, $token)->get($base.'/commande/preparer')
+        ->assertRedirect(route('tenant.storefront.customer.login', absolute: false));
+
+    $this->withCredentials()->withCookie(GuestCart::COOKIE, $token)->get($base.'/panier')
+        ->assertOk()->assertSee('Produit simple')->assertSee('Produit custom')->assertSee('Gravure de test');
+
+    $expiredCartId = $tenant->run(function () use ($token): int {
+        $db = DB::connection('tenant');
+        $visitorId = $db->table('visitors')->where('token_hash', hash('sha256', $token))->value('id');
+        $cart = $db->table('carts')->where('visitor_id', $visitorId)->where('status', 1)->sole();
+        $db->table('carts')->where('id', $cart->id)->update([
+            'last_activity_at' => now()->subDays(8), 'expires_at' => now()->subSecond(),
+        ]);
+
+        return (int) $cart->id;
+    });
+    $renewedResponse = $this->withCredentials()->withCookie(GuestCart::COOKIE, $token)->postJson(
+        $base.'/panier/produits/'.$products['simple']['product'],
+        ['variant_uuid' => $products['simple']['variant'], 'quantity' => 1, 'customization' => null],
+    );
+    $renewedResponse->assertOk()->assertCookieNotExpired(GuestCart::COOKIE);
+
+    $cartState = $tenant->run(function () use ($expiredCartId): array {
+        $db = DB::connection('tenant');
+        $active = $db->table('carts')->where('visitor_id', $db->table('carts')->where('id', $expiredCartId)->value('visitor_id'))
+            ->where('status', 1)->sole();
+
+        return [
+            'expired_status' => (int) $db->table('carts')->where('id', $expiredCartId)->value('status'),
+            'active_cart_id' => (int) $active->id,
+            'expired_lines' => $db->table('cart_items')->where('cart_id', $expiredCartId)->count(),
+        ];
+    });
+    expect($cartState['expired_status'])->toBe(3)
+        ->and($cartState['active_cart_id'])->not->toBe($expiredCartId)
+        ->and($cartState['expired_lines'])->toBe(2);
+    $this->withCookie(GuestCart::COOKIE, $token)->get($base.'/panier')
+        ->assertOk()->assertSee('Produit simple')->assertDontSee('Produit custom');
 });

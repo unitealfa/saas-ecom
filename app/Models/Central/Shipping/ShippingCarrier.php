@@ -3,6 +3,7 @@
 namespace App\Models\Central\Shipping;
 
 use App\Concerns\HasPublicUuid;
+use App\Services\Central\Shipping\PickupPointCatalog;
 use App\Services\Central\Shipping\ShippingCarrierCatalog;
 use Carbon\CarbonImmutable;
 use Database\Factories\Central\ShippingCarrierFactory;
@@ -62,7 +63,11 @@ class ShippingCarrier extends Model
 
         // Le catalogue en cache n'est invalidé qu'une fois la transaction validée.
         $invalidate = static function (self $carrier): void {
-            $carrier->getConnection()->afterCommit(fn () => app(ShippingCarrierCatalog::class)->invalidate());
+            $carrier->getConnection()->afterCommit(function (): void {
+                app(ShippingCarrierCatalog::class)->invalidate();
+                app(PickupPointCatalog::class)->invalidate();
+                app(ShippingRateCatalog::class)->invalidate();
+            });
         };
 
         static::saved($invalidate);

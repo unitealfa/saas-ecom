@@ -28,12 +28,29 @@
                 <dl class="space-y-2 text-sm">
                     <div><dt class="text-zinc-600">Destinataire</dt><dd>{{ $review['first_name'] }} {{ $review['last_name'] }}</dd></div>
                     <div><dt class="text-zinc-600">Téléphone</dt><dd>{{ $review['phone'] }}</dd></div>
-                    <div><dt class="text-zinc-600">Adresse</dt><dd>{{ $review['address'] }}</dd></div>
                     <div><dt class="text-zinc-600">Wilaya / commune</dt><dd>
                         {{ collect($options['provinces'])->firstWhere('uuid', $review['province_uuid'])['name_fr'] ?? '' }} /
                         {{ collect($options['municipalities'][$review['province_uuid']] ?? [])->firstWhere('uuid', $review['municipality_uuid'])['name_fr'] ?? '' }}
                     </dd></div>
+                    <div><dt class="text-zinc-600">Livraison</dt><dd>{{ (int) $review['delivery_mode'] === 1 ? 'À domicile' : 'En bureau' }}</dd></div>
+                    <div><dt class="text-zinc-600">Livraison assurée par</dt><dd>{{ $carrierSnapshot['name'] ?? 'Indisponible' }}</dd></div>
+                    @if (! empty($carrierSnapshot['rate']))
+                        <div><dt class="text-zinc-600">Tarif de livraison de référence</dt><dd>{{ $carrierSnapshot['rate']['amount'] }} {{ $carrierSnapshot['rate']['currency'] }} — indicatif, les frais définitifs seront confirmés par la boutique.</dd></div>
+                    @else
+                        <div><dt class="text-zinc-600">Tarif de livraison de référence</dt><dd>Non renseigné pour cette zone.</dd></div>
+                    @endif
+                    @if ((int) $review['delivery_mode'] === 1)
+                        <div><dt class="text-zinc-600">Adresse</dt><dd>{{ $review['address'] }}</dd></div>
+                    @else
+                        @foreach ($pickupPoints as $point)
+                            @if ($point['uuid'] === $review['pickup_point_uuid'])
+                                <div><dt class="text-zinc-600">Bureau</dt><dd>{{ $point['carrier'] }} · {{ $point['name'] }} — {{ $point['address'] }}</dd></div>
+                                @break
+                            @endif
+                        @endforeach
+                    @endif
                 </dl>
+                <p class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">Frais de livraison à confirmer par la boutique. Le total final dépendra des frais convenus avec vous.</p>
                 <form method="POST" action="{{ route('tenant.storefront.checkout.submit', absolute: false) }}" class="space-y-4 border-t border-zinc-200 pt-4">@csrf
                     <input type="hidden" name="review_key" value="{{ session('checkout_review.key') }}">
                     <p class="text-sm">{{ \App\Services\Tenant\Orders\CartCheckout::NOTICE }}</p>
@@ -71,10 +88,10 @@
                                 @endforeach
                             </select>
                         </label>
-                        @foreach (['first_name' => 'Prénom', 'last_name' => 'Nom', 'phone' => 'Téléphone', 'address' => 'Adresse de livraison'] as $field => $label)
+                        @foreach (['first_name' => 'Prénom', 'last_name' => 'Nom', 'phone' => 'Téléphone'] as $field => $label)
                             <label class="grid gap-1 text-sm font-medium">{{ $label }}
                                 <input name="{{ $field }}" value="{{ $input[$field] ?? '' }}" required
-                                    type="{{ $field === 'phone' ? 'tel' : 'text' }}" maxlength="{{ $field === 'address' ? 1000 : ($field === 'phone' ? 255 : 100) }}"
+                                    type="{{ $field === 'phone' ? 'tel' : 'text' }}" maxlength="{{ $field === 'phone' ? 255 : 100 }}"
                                     class="rounded-md border border-zinc-300 bg-white p-2">
                             </label>
                         @endforeach
@@ -85,6 +102,45 @@
                                     <option value="{{ $item['uuid'] }}" @selected(($input['municipality_uuid'] ?? '') === $item['uuid'])>{{ $item['name_fr'] }}</option>
                                 @endforeach
                             </select>
+                        </label>
+                        <label class="grid gap-1 text-sm font-medium">Organisation de la livraison
+                            <select name="delivery_source" required data-delivery-source class="rounded-md border border-zinc-300 bg-white p-3">
+                                <option value="carrier" @selected(($input['delivery_source'] ?? 'carrier') === 'carrier')>Transporteur sélectionné par la boutique</option>
+                                @if ($shopDeliveryAvailable)
+                                    <option value="shop" @selected(($input['delivery_source'] ?? '') === 'shop')>Livraison assurée par la boutique</option>
+                                @endif
+                            </select>
+                            @if ($shopDeliveryAvailable)<span class="text-xs font-normal text-zinc-600">L’option boutique est proposée uniquement pour les zones où un tarif de livraison est configuré.</span>@endif
+                        </label>
+                        <fieldset class="space-y-2 rounded-lg border border-zinc-200 p-3">
+                            <legend class="px-1 text-sm font-semibold">Mode de livraison</legend>
+                            <label class="flex items-center gap-2 text-sm"><input type="radio" name="delivery_mode" value="1" required @checked(($input['delivery_mode'] ?? '') === '1') data-delivery-mode> À domicile</label>
+                            <label class="flex items-center gap-2 text-sm" data-office-delivery-option><input type="radio" name="delivery_mode" value="2" required @checked(($input['delivery_mode'] ?? '') === '2') data-delivery-mode> En bureau de transporteur</label>
+                        </fieldset>
+                        <label class="grid gap-1 text-sm font-medium" data-checkout-carrier-field>Transporteur
+                            <select name="carrier_uuid" data-checkout-carrier class="rounded-md border border-zinc-300 bg-white p-3">
+                                <option value="">Choisir un transporteur</option>
+                                @foreach ($carriers as $carrier)
+                                    <option value="{{ $carrier['uuid'] }}" @selected(($input['carrier_uuid'] ?? '') === $carrier['uuid'])>{{ $carrier['name'] }}</option>
+                                @endforeach
+                            </select>
+                            @if ($carriers === [])<span class="font-normal text-amber-800">Aucun transporteur n’est actuellement proposé par la boutique.</span>@endif
+                        </label>
+                        <label class="grid gap-1 text-sm font-medium" data-home-address>
+                            Adresse de livraison à domicile
+                            <textarea name="address" rows="3" maxlength="1000" class="rounded-md border border-zinc-300 bg-white p-3">{{ $input['address'] ?? '' }}</textarea>
+                        </label>
+                        <label class="grid gap-1 text-sm font-medium" data-pickup-point>
+                            Bureau de livraison
+                            <select name="pickup_point_uuid" class="rounded-md border border-zinc-300 bg-white p-3">
+                                <option value="">Choisir un bureau de la zone sélectionnée</option>
+                                @foreach ($pickupPoints as $point)
+                                    <option value="{{ $point['uuid'] }}" data-carrier="{{ $point['carrier_uuid'] }}" data-province="{{ $point['province_uuid'] }}" data-municipality="{{ $point['municipality_uuid'] ?? '' }}" @selected(($input['pickup_point_uuid'] ?? '') === $point['uuid'])>{{ $point['carrier'] }} · {{ $point['name'] }} — {{ $point['address'] }} ({{ $point['province'] }}{{ $point['municipality'] ? ' / '.$point['municipality'] : '' }})</option>
+                                @endforeach
+                            </select>
+                            @if ($pickupPoints === [])
+                                <span class="text-sm font-normal text-zinc-600">Aucun bureau actif n’est disponible pour le moment.</span>
+                            @endif
                         </label>
                         @if (! $customer)
                             <label class="grid gap-1 text-sm font-medium">E-mail (facultatif)
@@ -104,13 +160,8 @@
                 </div>
             @endforeach
             <p class="font-semibold">Sous-total {{ $basket['total'] }} {{ $profile['currency'] ?? 'DZD' }}</p>
-            @if ($shippingFee !== null)
-                <p>Livraison à domicile {{ $shippingFee }} {{ $profile['currency'] ?? 'DZD' }}</p>
-                <p class="font-semibold">Total {{ $orderTotal }} {{ $profile['currency'] ?? 'DZD' }}</p>
-                <p class="text-xs text-zinc-600">Le prix sera vérifié à nouveau lors de la commande.</p>
-            @else
-                <p class="text-xs text-zinc-600">Les frais de livraison seront affichés après la sélection de la commune.</p>
-            @endif
+            <p class="text-sm text-zinc-700">Frais de livraison à confirmer par la boutique.</p>
+            <p class="text-xs text-zinc-600">Le sous-total des produits est affiché ci-dessus. Le total final dépendra des frais de livraison convenus avec la boutique.</p>
         </aside>
     </div>
 </main>

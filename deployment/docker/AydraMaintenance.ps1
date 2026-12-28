@@ -159,6 +159,42 @@ ROLLBACK;
     Write-Host '[PASS] A6_FREE_PLAN_RECOVERY_FINALIZED'
 }
 
+function New-AydraMaintenanceRunner([string]$Source,[string]$Destination,[object[]]$Selected) {
+    $runner = [IO.File]::ReadAllText($Source)
+    $pattern = '(?s)(\$specs = json_decode\(<<<''A7SPEC''\r?\n)(.*?)(\r?\nA7SPEC, true, 512, JSON_THROW_ON_ERROR\);)'
+    $match = [regex]::Match($runner,$pattern)
+    if (-not $match.Success) { throw 'A7 runner source manifest is unavailable.' }
+    try { $specs = $match.Groups[2].Value | ConvertFrom-Json -ErrorAction Stop }
+    catch { throw 'A7 runner source manifest is invalid.' }
+
+    $seen = @{}
+    foreach ($seed in $Selected) {
+        if ($null -eq $seed) { throw 'A7 selected source manifest is invalid.' }
+        if ($seed.name -cnotmatch '^[A-Za-z0-9_]+Seeder$') { throw 'A7 selected source manifest is invalid.' }
+        if ($seen.ContainsKey($seed.name)) { throw 'A7 selected source manifest is invalid.' }
+        if ($seed.sha256 -cnotmatch '^[0-9a-f]{64}$' -or $null -eq $seed.dependencies) { throw 'A7 selected source manifest is invalid.' }
+        $seen[$seed.name] = $true
+        $entry = $specs.PSObject.Properties[$seed.name]
+        if ($null -eq $entry) { throw 'A7 selected source has no reviewed runner contract.' }
+        if ($entry.Value.path -cne "database/seeders/Central/$($seed.name).php") { throw 'A7 selected source has no reviewed runner contract.' }
+        if ($null -eq $entry.Value.models) { throw 'A7 selected source has no reviewed runner contract.' }
+        if ($seed.dependencies -isnot [pscustomobject]) { throw 'A7 selected source manifest is invalid.' }
+        $dependencies = [ordered]@{}
+        foreach ($dependency in $seed.dependencies.PSObject.Properties) {
+            if ($dependency.Name -cnotmatch '^(app|database)/[A-Za-z0-9_./-]+$' -or $dependency.Name -match '(^|/)\.\.(/|$)' -or $dependency.Value -cnotmatch '^[0-9a-f]{64}$') { throw 'A7 selected dependency is invalid.' }
+            $dependencies[$dependency.Name] = $dependency.Value
+        }
+        if ($dependencies.Count -eq 0) { throw 'A7 selected source has no reviewed dependencies.' }
+        $entry.Value.sha256 = $seed.sha256
+        $entry.Value.dependencies = $dependencies
+    }
+
+    $json = ConvertTo-Json -InputObject $specs -Depth 40 -Compress
+    $generated = $runner.Remove($match.Groups[2].Index,$match.Groups[2].Length).Insert($match.Groups[2].Index,$json)
+    Write-AydraText $Destination $generated -New
+    return (Get-AydraPrivateFile $Destination).Path
+}
+
 function Invoke-AydraMaintenancePhp($Profile,$Plan,[string]$PlanPath,[string]$Repo,[string]$Backup,[string]$Candidate,[string]$Network,[string]$Storage,[string]$Name,[string]$Label,[string]$Target,[string]$RunnerPath,[string]$RunnerHash) {
     if ($Target -cnotin @('clone','dev') -or $Candidate -cnotmatch '^sha256:[0-9a-f]{64}$') { throw 'Invalid A6 execution identity.' }
     $secret = @{}
@@ -368,10 +404,9 @@ function Invoke-AydraMaintenance($Profile,[string]$Root,[string]$Repo,[switch]$R
     $candidate = (Invoke-AydraDocker @('image','inspect',$candidateTag,'--format','{{.Id}}')).Trim()
     if ($candidate -cnotmatch '^sha256:[0-9a-f]{64}$') { throw 'Candidate image identity unavailable.' }
     $runnerSource = Join-Path $Repo 'deployment/docker/AydraMaintenance.php'
-    $runnerHash = (Get-FileHash -LiteralPath $runnerSource).Hash.ToLowerInvariant()
     $runnerPath = "$recordPrefix-runner.php"
-    [IO.File]::Copy($runnerSource,$runnerPath,$false)
-    $runnerPath = (Get-AydraPrivateFile $runnerPath).Path
+    $runnerPath = New-AydraMaintenanceRunner $runnerSource $runnerPath $a7Selected
+    $runnerHash = (Get-FileHash -LiteralPath $runnerPath).Hash.ToLowerInvariant()
     if ((Get-FileHash -LiteralPath $runnerPath).Hash.ToLowerInvariant() -cne $runnerHash) { throw 'Maintenance runner copy mismatch.' }
     Assert-A6Sources
     $restoration = Restore-AydraBackupToNewVolumes -Profile $Profile -BackupDirectory $backup

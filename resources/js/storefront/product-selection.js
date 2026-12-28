@@ -139,7 +139,13 @@ if (root) {
                 } else if (!response.ok) {
                     const body = await response.json().catch(() => ({}));
                     const first = Object.values(body.errors ?? {}).flat()[0];
-                    cartMessage.textContent = first || 'Ajout impossible. Vérifiez le produit et réessayez.';
+                    cartMessage.textContent = first || (response.status === 404
+                        ? 'Ce produit ou cette variante n’est plus disponible.'
+                        : response.status === 429
+                            ? 'Trop de tentatives. Patientez un instant puis réessayez.'
+                            : response.status >= 500
+                                ? 'Le panier n’a pas pu être mis à jour. Vérifiez-le avant de réessayer.'
+                                : 'Ajout impossible. Vérifiez le produit et réessayez.');
                 } else {
                     cartMessage.textContent = 'Produit ajouté au panier.';
                     if (checkout) {

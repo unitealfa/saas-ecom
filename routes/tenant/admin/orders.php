@@ -8,5 +8,6 @@ Route::controller(OrderController::class)->prefix('admin/orders')->name('admin.o
     Route::get('/', 'index')->name('index');
     Route::get('{order}', 'show')->whereUuid('order')->name('show');
     Route::post('{order}/cancel', 'cancel')->whereUuid('order')->name('cancel');
+    Route::post('{order}/delivery', 'defineDelivery')->whereUuid('order')->name('delivery');
     Route::post('{order}/confirm', 'confirm')->whereUuid('order')->name('confirm');
 });

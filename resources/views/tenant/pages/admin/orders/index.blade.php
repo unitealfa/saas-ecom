@@ -47,8 +47,17 @@
                             </th>
                             <td class="px-4 py-3">{{ trim(($order->recipient_first_name ?? '').' '.($order->recipient_last_name ?? '')) ?: 'Non renseigné' }}</td>
                             <td class="px-4 py-3">{{ $order->cancelled_at ? 'Annulée' : Labels::label(Labels::STATUSES, $order->commercial_status) }}</td>
-                            <td class="px-4 py-3">{{ Labels::label(Labels::DELIVERY, $order->delivery_mode) }}<br>{{ $order->municipality_name ?? '—' }}, {{ $order->province_name ?? '—' }}</td>
-                            <td class="whitespace-nowrap px-4 py-3">{{ $order->order_total === null ? '—' : number_format((float) $order->order_total, 2, ',', ' ') }} {{ $order->currency }}</td>
+                            <td class="px-4 py-3">{{ $order->delivery_mode === null ? 'À définir' : Labels::label(Labels::DELIVERY, $order->delivery_mode) }}<br>{{ $order->municipality_name ?? '—' }}, {{ $order->province_name ?? '—' }}</td>
+                            <td class="whitespace-nowrap px-4 py-3">
+                                @if ($order->order_total === null)
+                                    <span class="font-medium">À confirmer</span>
+                                    @if ($order->applied_subtotal !== null)
+                                        <span class="block text-xs text-slate-600 dark:text-slate-300">Sous-total produits : {{ number_format((float) $order->applied_subtotal, 2, ',', ' ') }} {{ $order->currency }}</span>
+                                    @endif
+                                @else
+                                    {{ number_format((float) $order->order_total, 2, ',', ' ') }} {{ $order->currency }}
+                                @endif
+                            </td>
                             <td class="whitespace-nowrap px-4 py-3">{{ $order->created_at ? \Illuminate\Support\Carbon::parse($order->created_at)->format('d/m/Y H:i') : '—' }}</td>
                             <td class="px-4 py-3"><a class="text-blue-700 underline dark:text-blue-300" href="{{ route('tenant.admin.orders.show', $order->uuid, false) }}">Consulter</a></td>
                         </tr>

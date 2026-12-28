@@ -45,6 +45,28 @@ class PickupPointCatalog
         return ReferenceCacheGeneration::stringMap($cached) ?? $read();
     }
 
+    /** @return list<array<string, mixed>> */
+    public function activeOptions(): array
+    {
+        $store = $this->store();
+        $version = $store->get('version', 'initial');
+
+        return $store->remember($version.':active-options', self::TTL, static fn (): array => PickupPoint::with([
+            'carrier', 'province', 'municipality',
+        ])->where('is_carrier_active', true)->whereHas('carrier', fn ($query) => $query->active())
+            ->orderBy('name')->get()->map(fn (PickupPoint $point): array => [
+                'uuid' => $point->uuid,
+                'carrier_uuid' => $point->carrier->uuid,
+                'carrier' => $point->carrier->name,
+                'name' => $point->name,
+                'address' => $point->address,
+                'province' => $point->province->name_fr,
+                'province_uuid' => $point->province->uuid,
+                'municipality' => $point->municipality?->name_fr,
+                'municipality_uuid' => $point->municipality?->uuid,
+            ])->all());
+    }
+
     /** Change la version du cache : toutes les entrées existantes deviennent inaccessibles. */
     public function invalidate(): void
     {

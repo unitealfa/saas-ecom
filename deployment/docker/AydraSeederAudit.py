@@ -190,6 +190,8 @@ DEPENDENCIES = {'Central/ActivityPermissionSeeder.php': ['app/Services/Central/R
  'Central/SamexGeoMappingSeeder.php': ['database/data/shipping/samex-wilayas.json',
                                        'database/seeders/Central/ShippingCarrierSeeder.php'],
  'Central/SamexShippingRateSeeder.php': ['database/data/shipping/samex-wilayas.json',
+                                         'app/Models/Central/Shipping/ShippingCarrier.php',
+                                         'app/Services/Central/Shipping/ShippingRateCatalog.php',
                                          'database/seeders/Central/ShippingCarrierSeeder.php'],
  'Central/SubscriptionPermissionSeeder.php': ['app/Services/Central/Roles/CentralRoleCatalog.php'],
  'Tenant/AuthorizationSeeder.php': ['app/Services/Tenant/Authorization/TenantPermissionCatalog.php'],
