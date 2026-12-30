@@ -25,6 +25,8 @@ class Role extends PackageRole
 {
     use HasPublicUuid, LogsSafeActivity, TenantConnection;
 
+    public const string DEFAULT_COURIER_ROLE_NAME = 'aydra_private_courier';
+
     /** @use HasRoleMetadata<Permission> */
     use HasRoleMetadata;
 

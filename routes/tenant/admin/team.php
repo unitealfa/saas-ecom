@@ -12,6 +12,7 @@ Route::prefix('admin/team')->name('admin.')->group(function (): void {
         Route::post('/', 'store')->name('store');
         Route::post('{invitation}/revoke', 'revoke')->name('revoke');
         Route::post('{invitation}/resend', 'resend')->name('resend');
+        Route::delete('{invitation}', 'destroy')->name('destroy');
     });
     Route::controller(TeamMemberController::class)->prefix('users')->name('users.')->whereUuid('member')->group(function (): void {
         Route::get('/', 'index')->name('index');

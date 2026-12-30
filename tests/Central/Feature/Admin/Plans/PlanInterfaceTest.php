@@ -2,6 +2,7 @@
 
 use App\Models\Central\Features\Feature;
 use App\Models\Central\Plans\Plan;
+use App\Models\Central\Plans\PlanFeature;
 use App\Models\Central\Roles\Role;
 use App\Models\Central\Subscriptions\Subscription;
 use App\Models\User;
@@ -23,6 +24,19 @@ test('plan pages require consultation permission and show versions', function ()
     $this->actingAs($reader, 'central')->get(route('central.plan-pages.index'))->assertOk()->assertSee('Offre Exemple');
     $this->get(route('central.plan-pages.show', $plan))->assertOk()->assertSee('Fonctionnalités et quotas');
     $this->get(route('central.plan-pages.create'))->assertForbidden();
+});
+
+test('plan details show the configured quantity quota including unlimited quotas', function (): void {
+    $plan = Plan::factory()->create();
+    $limited = Feature::factory()->create(['name' => 'Livreurs privés', 'unit' => 'livreurs']);
+    $unlimited = Feature::factory()->create(['name' => 'Transporteurs', 'unit' => 'transporteurs']);
+    PlanFeature::factory()->create(['plan_id' => $plan->id, 'feature_id' => $limited->id, 'limit' => 4]);
+    PlanFeature::factory()->create(['plan_id' => $plan->id, 'feature_id' => $unlimited->id, 'limit' => null]);
+    $actor = planInterfaceActor(['saas.plans.view']);
+
+    $this->actingAs($actor, 'central')->get(route('central.plan-pages.show', $plan))->assertOk()
+        ->assertSee('Quota : 4 livreurs')
+        ->assertSee('Quota : Illimité');
 });
 
 test('the plan details page edits information only in the new version dialog', function (): void {

@@ -805,7 +805,20 @@ function Assert-AydraNoDevWatcher([string]$Root) {
 
 # A6_MAINTENANCE_INCIDENT_V1
 function Assert-AydraNoMaintenanceIncident([string]$Root) {
-    if (Test-Path -LiteralPath (Join-Path $Root 'a6-maintenance-incomplete.json')) { throw 'Interrupted DEV maintenance. Inspect status, private marker and backup; automatic retry/rollback refused.' }
+    if (-not (Test-Path -LiteralPath (Join-Path $Root 'a6-maintenance-incomplete.json'))) { return }
+    if (Test-Path -LiteralPath (Join-Path $Root 'dev-sync-incomplete.json')) { throw 'Interrupted DEV sync and maintenance require separate recovery.' }
+    if (Test-Path -LiteralPath (Join-Path $Root 'a6-prepare-incomplete.json')) { throw 'Interrupted DEV preparation requires separate recovery.' }
+    $python = Get-Command python.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
+    $inspection = @(& $python.Source -B (Join-Path $script:AydraRepo 'deployment/docker/AydraMaintenanceRecovery.py') --root $Root)
+    if ($LASTEXITCODE -ne 0) { throw 'Interrupted DEV maintenance evidence is invalid; marker retained.' }
+    try { $report = (($inspection | Where-Object { $_ -notmatch '^\[PASS\]' }) -join "`n") | ConvertFrom-Json -ErrorAction Stop }
+    catch { throw 'Interrupted DEV maintenance evidence is invalid; marker retained.' }
+    if ($report.state -cne 'completion_recorded_database_recheck_required' -or -not $report.marker_present) {
+        throw 'Interrupted DEV maintenance is not a verified completion; automatic retry/rollback refused.'
+    }
+    . (Join-Path $script:AydraRepo 'deployment/docker/AydraDevPlan.ps1')
+    . (Join-Path $script:AydraRepo 'deployment/docker/AydraMaintenance.ps1')
+    Invoke-AydraFinalizeFreePlanMaintenance -Root $Root -Repo $script:AydraRepo
 }
 function Assert-AydraNoInterruptedSync([string]$Root) {
     Assert-AydraNoMaintenanceIncident $Root

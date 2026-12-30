@@ -1,1276 +1,159 @@
-# AYDRA — Commandes, transporteurs et livreurs privés
+# AYDRA — Refaire la page Détail de commande
 
-Travaille sur mon projet Laravel AYDRA existant.
+Lis intégralement exempeldepage.txt.
 
-Je veux finaliser le parcours des commandes et des livraisons,
-avec une interface professionnelle pour le client, le commerçant
-et le livreur privé.
+Je veux reproduire exactement son design dans la page
+Commandes → Détail d’une commande du commerçant.
 
-Travaille progressivement, lot par lot, en respectant les règles
-ci-dessous.
+Utilise le fichier comme référence visuelle et adapte-le
+aux données et fonctionnalités réelles du projet.
 
-==================================================
-1. AUDIT DU PROJET
-==================================================
+## 1. Design
 
-Avant toute modification
+Reproduire au plus près :
+- Couleurs exactes du fichier.
+- Typographies Mulish, Hanken Grotesk et Source Code Pro.
+- Espacements, bordures, arrondis et tailles.
+- En-tête avec numéro, statut et révision.
+- Organisation en deux colonnes sur ordinateur.
+- Colonne principale pour les articles et actions.
+- Colonne droite pour client, livraison, totaux et décision.
+- Boutons, icônes, badges et formulaires intégrés.
+- Mode clair et sombre.
+- Affichage responsive sur mobile.
 
-- Vérifie la branche Git active et git status.
-- Lis les instructions du projet.
-- Analyse les commandes, le panier et le checkout.
-- Analyse les pages produits et Landing Pages.
-- Analyse les tarifs et entreprises de livraison.
-- Analyse les intégrations Samex, DHD, Yalidine et celles
-  réellement présentes.
-- Analyse les colis, expéditions, révisions et historiques.
-- Analyse les modèles de stock et de réservation.
-- Analyse les permissions, policies et middlewares.
-- Analyse les jobs, queues, synchronisations et suivis existants.
-- Analyse les abonnements et quotas des boutiques.
-- Analyse les référentiels des wilayas et communes.
+Conserver la navigation existante AYDRA.
+Ne pas importer la sidebar vide de la maquette.
 
-Réutilise les fonctionnalités existantes.
+## 2. Données réelles
 
-Ne crée pas de doublons.
-Ne suppose pas qu'une API ou une table existe sans la vérifier.
-
-Ne fais aucun commit, push ou merge.
-Je les ferai manuellement.
-
-==================================================
-2. LOT 1 — COMMANDE DU CLIENT
-==================================================
-
-Corriger le parcours depuis
-
-- Page produit.
-- Landing Page.
-- Panier.
-- Formulaire de vérification de commande.
-
-Le client renseigne
-
-- Nom.
-- Prénom.
-- Téléphone.
-- E-mail facultatif.
-- Wilaya.
-- Commune.
+Afficher les données de la commande ouverte :
+- Numéro, date, statut, type et canal.
+- Versions courante et confirmée si disponibles.
+- Nom, téléphone et e-mail du client.
+- Wilaya, commune, adresse si applicable.
 - Mode de livraison.
-
-Deux modes possibles
-
-1. À domicile.
-2. En bureau de livraison.
-
-SI DOMICILE
-
-Afficher le champ Adresse de livraison.
-L'adresse est obligatoire.
-
-SI BUREAU
-
-Masquer le champ Adresse de livraison.
-Ne pas demander de choisir un transporteur.
-Ne pas demander de sélectionner un bureau précis.
-
-Le commerçant choisira ensuite le bureau avec le client.
-
-IMPORTANT
-
-Le client peut commander même si aucun transporteur
-n'a encore de tarif ou de bureau disponible dans sa commune.
-
-Supprimer les blocages du formulaire client comme
-
-- « La livraison à domicile est indisponible pour cette commune. »
-- « Aucun bureau actif n’est disponible pour le moment. »
-- « Choisir un bureau de la zone sélectionnée ».
-
-La wilaya et la commune doivent être cohérentes selon
-le référentiel géographique AYDRA.
-
-Afficher
-
-« Les détails et frais de livraison seront confirmés par la boutique. »
-
-Afficher le sous-total des produits.
-
-Ne pas présenter des frais inconnus comme gratuits.
-Ne pas inventer de tarif ou d'adresse.
-
-Conserver
-
-- Le compte client facultatif par défaut.
-- Le paramètre « Exiger un compte client pour commander ».
-- La validation serveur de ce paramètre.
-- L'acceptation des conditions de vente.
-- La validation du téléphone.
-- La vérification des produits et du stock.
-- L'isolation entre boutiques.
-
-Enregistrer la commande avec une livraison à définir.
-
-Créer une nouvelle migration si nécessaire.
-Ne pas modifier les anciennes migrations déjà exécutées.
-
-==================================================
-3. LOT 2 — PAGE COMMANDES DU COMMERÇANT
-==================================================
-
-Dans
-
-Espace commerçant → Commandes
-
-Afficher les commandes avec
-
-- Numéro.
-- Client.
-- Téléphone.
-- Date.
-- Montant des produits.
-- Frais de livraison si connus.
-- Total.
-- Mode de livraison.
-- Solution de livraison.
-- État.
-- Actions disponibles.
-
-Dans le détail d'une nouvelle commande, proposer
-
-- Valider la commande.
-- Annuler la commande.
-- Modifier la commande.
-
-Le commerçant peut appeler le client avant de valider.
-
-Ne pas ajouter de formulaire obligatoire de compte rendu
-d'appel ou de preuve d'accord.
-
-VALIDER
-
-Le commerçant clique sur Valider.
-Vérifier les informations nécessaires à la livraison.
-Enregistrer l'action et son auteur dans l'historique.
-
-Pour les livreurs privés, ne pas imposer un état supplémentaire
-« Confirmée », « En préparation » ou « Prête à expédier ».
-
-La validation est une action métier permettant de poursuivre
-le parcours de livraison.
-
-ANNULER
-
-Demander un motif obligatoire.
-Enregistrer le commerçant, la date et le motif.
-Libérer le stock si nécessaire selon les mécanismes existants.
-
-Définir les états dans lesquels l'annulation est autorisée.
-
-Une commande déjà livrée ne doit pas être annulée librement.
-Une commande en livraison doit suivre les règles de retour
-ou d'interruption appropriées.
-
-==================================================
-4. LOT 3 — MODIFIER UNE COMMANDE
-==================================================
-
-Le commerçant ouvre une commande et clique sur Modifier.
-
-Il peut modifier, selon l'état de la commande
-
-- Wilaya.
-- Commune.
-- Adresse si livraison à domicile.
-- Mode domicile ou bureau.
-- Entreprise de livraison.
-- Livreur privé.
-- Produit.
-- Couleur.
-- Taille.
-- Modèle.
-- Variante.
-- Quantité.
-- Prix négocié du produit.
-- Frais de livraison privée.
-
-Exemple
-
-Le client commande un sweat noir taille M.
-Après appel, il demande un sweat bleu taille L.
-
-Le commerçant modifie la variante dans la commande.
-
-Le système vérifie la disponibilité de la nouvelle variante.
-
-Adapter les réservations de stock de manière transactionnelle.
-
-Ne jamais réserver deux fois le même stock.
-
-INFORMATIONS CLIENT NON MODIFIABLES
-
-- Nom.
-- Prénom.
-- Numéro de téléphone.
-
-Bloquer également leur modification côté serveur.
-
-Ne pas modifier le catalogue produit lorsqu'on modifie
-une commande.
-
-Conserver l'ancienne version de la commande.
-
-Enregistrer
-
-- Anciennes valeurs.
-- Nouvelles valeurs.
-- Auteur.
-- Date.
-- Motif de modification si nécessaire.
-
-Réutiliser les révisions existantes.
-
-Ajouter une protection contre les modifications concurrentes.
-
-Une commande livrée doit rester protégée contre les
-modifications ordinaires.
-
-==================================================
-5. LOT 4 — DEUX SOLUTIONS DE LIVRAISON
-==================================================
-
-Une commande utilise une seule solution de livraison.
-
-SOLUTION A — ENTREPRISE EXTERNE
-
-Exemples
-
-- Samex.
-- DHD.
-- Yalidine.
-- Autres entreprises configurées.
-
-Le commerçant choisit une entreprise.
-
-Il choisit domicile ou bureau selon l'accord du client.
-
-Pour une livraison en bureau, sélectionner un bureau
-réellement disponible chez cette entreprise si son API
-ou son référentiel le permet.
-
-Le tarif provient de la grille applicable du transporteur.
-
-Le commerçant ne peut pas modifier librement les frais
-d'une entreprise externe dans la commande.
-
-Si le tarif ou le bureau est indisponible
-
-- Afficher une erreur claire côté commerçant.
-- Permettre de choisir une autre entreprise.
-- Permettre de modifier la solution avant expédition.
-- Ne pas inventer de tarif ou de bureau.
-
-SOLUTION B — LIVREUR PRIVÉ
-
-La boutique utilise ses propres livreurs.
-
-Le commerçant choisit un livreur actif de sa boutique.
-
-Il peut définir les frais de livraison privée.
-
-Aucun tarif externe n'est obligatoire pour ce parcours.
-
-EXCLUSIVITÉ
-
-Un colis ne peut avoir qu'une seule affectation active.
-
-Il ne peut pas être simultanément affecté à deux livreurs.
-
-Il ne peut pas avoir simultanément une entreprise externe
-et un livreur privé comme responsables actifs.
-
-Un livreur privé peut avoir plusieurs colis.
-
-Lors d'une réaffectation, terminer l'ancienne affectation
-avant d'activer la nouvelle.
-
-Vérifier ces règles côté serveur et en base lorsque possible.
-
-==================================================
-6. LOT 5 — GESTION DES LIVREURS PRIVÉS
-==================================================
-
-Créer ou compléter
-
-Livraison → Mes livreurs
-
-Le commerçant peut
-
-- Créer un livreur.
-- Consulter sa fiche.
-- Rechercher un livreur.
-- Modifier son nom.
-- Modifier son téléphone.
-- Modifier son e-mail.
-- Réinitialiser son mot de passe.
-- Activer son accès.
-- Désactiver son accès.
-- Retirer son accès.
-- Consulter ses colis.
-- Consulter son historique.
-- Lui attribuer des colis.
-- Lui retirer des colis.
-- Réattribuer ses colis.
-
-Informations du livreur
-
-- Nom.
-- Téléphone.
-- E-mail.
-- Mot de passe ou invitation sécurisée.
-
-Lorsqu'un commerçant modifie le téléphone du livreur,
-la nouvelle valeur doit apparaître automatiquement dans
-les écrans concernés de la plateforme.
-
-Utiliser une source de données cohérente.
-
-Conserver les informations historiques nécessaires aux audits.
-
-MOTS DE PASSE
-
-- Hachage sécurisé.
-- Ne jamais afficher le mot de passe existant.
-- Réinitialisation sécurisée.
-- Respecter le mécanisme d'authentification du projet.
-
-Un livreur désactivé ne peut plus accéder à son espace.
-
-Ne pas supprimer l'historique des colis.
-
-Si le livreur possède encore des colis actifs,
-permettre leur retrait ou leur réaffectation de façon contrôlée.
-
-Ne pas supprimer physiquement des données référencées
-par les historiques de livraison.
-
-==================================================
-7. LOT 6 — ESPACE LIVREUR
-==================================================
-
-Créer un espace dédié au livreur privé.
-
-Fonctionnalités
-
-- Connexion.
-- Déconnexion.
-- Liste des colis attribués.
-- Détail d'un colis.
-- Historique de ses livraisons.
-- Mise à jour de l'état de livraison.
-
-Le livreur voit uniquement les colis qui lui sont attribués.
-
-Dans le détail afficher
-
-- Numéro de commande.
-- Référence du colis.
-- Nom et prénom du client.
-- Téléphone du client.
-- Wilaya.
-- Commune.
-- Adresse de livraison si domicile.
-- Bureau si applicable.
-- Produits.
-- Variantes.
-- Couleurs.
-- Quantités.
-- Instructions.
-- Prix des produits.
-- Frais de livraison.
-- Total de la commande.
-- Montant à encaisser.
-- État du colis.
-
-Afficher clairement le prix de la commande et le prix
-de la livraison pour que le livreur connaisse le total.
-
-IMPORTANT
-
-Je ne demande pas de module financier de gestion
-des livreurs.
-
-Ne pas ajouter
-
-- Solde financier par livreur.
-- Versements à la boutique.
-- Comptabilité des encaissements.
-- Gestion de dettes du livreur.
-- Rapprochement financier.
-
-Le livreur indique simplement si la livraison a réussi
-ou non.
-
-Le commerçant dispose déjà du prix de la commande
-et des frais de livraison pour son contrôle.
-
-Interface adaptée au téléphone.
-
-Le livreur ne peut pas modifier
-
-- Les coordonnées du client.
-- Les produits.
-- Les prix.
-- Les frais.
-- Les affectations.
-- Les colis d'un autre livreur.
-
-==================================================
-8. LOT 7 — BOUTONS DU LIVREUR
-==================================================
-
-Sur le colis attribué, afficher les actions utiles
-selon son état.
-
-Boutons principaux
-
-- Livrée.
-- Non livrée.
-
-SI LIVRÉE
-
-Le livreur clique sur Livrée.
-
-Le colis passe à Livré.
-
-La commande est actualisée automatiquement selon
-les colis qui lui sont associés.
-
-SI NON LIVRÉE
-
-Le livreur clique sur Non livrée.
-
-Afficher un champ obligatoire pour la cause.
-
-Exemples de causes
-
-- Client absent.
-- Client injoignable.
-- Adresse incorrecte.
-- Client refuse le colis.
-- Client demande un autre jour.
-- Autre cause.
-
-Si Autre cause est choisi, demander une explication.
-
-Enregistrer
-
-- Cause.
-- Date.
-- Livreur.
-- Colis concerné.
-
-Permettre également les transitions nécessaires
-pour accepter une attribution ou démarrer une livraison,
-selon le fonctionnement retenu dans le projet.
-
-Ne pas transformer cela en un long processus de validation.
-
-Seul le livreur actuellement affecté peut déclarer
-normalement le résultat de sa livraison.
-
-==================================================
-9. LOT 8 — ÉTATS DES COMMANDES ET COLIS
-==================================================
-
-Distinguer les états de commande et les états de colis.
-
-PARCOURS PRIVÉ NORMAL
-
-Nouvelle commande
-→ Colis attribué
-→ Livreur accepte
-→ En cours de livraison
-→ Livré
-
-Ne pas imposer au parcours privé les états
-
-- Confirmée.
-- En préparation.
-- Prête à expédier.
-
-Le commerçant peut cliquer sur Valider pour autoriser
-la suite de la commande sans créer un état intermédiaire
-« Confirmée » obligatoire.
-
-ÉTATS DU COLIS
-
-Selon les modèles existants
-
-- Attribué.
-- Accepté.
-- En cours de livraison.
-- Livré.
-- Non livré / Échec.
-- En retour.
-- Retourné.
-
-Un refus d'attribution doit avoir un motif et permettre
-au commerçant de réattribuer le colis.
-
-ÉTATS DE LA COMMANDE
-
-Présenter les états nécessaires au commerçant
-
-- Nouvelle.
-- En cours de livraison.
-- Livrée.
-- Échec de livraison.
-- En retour.
-- Retournée.
-- Annulée.
-
-Les détails d'attribution et d'acceptation restent visibles
-dans la partie colis.
-
-Synchroniser automatiquement les états selon les événements.
-
-Ne pas modifier l'état du produit dans le catalogue
-lorsqu'un colis est livré.
-
-Si une commande contient plusieurs colis,
-ne la déclarer entièrement livrée que lorsque tous
-les colis concernés sont effectivement livrés.
-
-==================================================
-10. LOT 9 — ÉCHECS, RETOURS ET NOUVELLES TENTATIVES
-==================================================
-
-Après un échec de livraison, le commerçant peut
-consulter la cause.
-
-Il peut appeler le client.
-
-CAS A — LE CLIENT VEUT TOUJOURS LA COMMANDE
-
-Le commerçant peut demander une nouvelle tentative.
-
-Il peut conserver le livreur ou réattribuer le colis.
-
-Conserver l'historique des tentatives.
-
-CAS B — LE CLIENT VEUT MODIFIER LE PRODUIT
-
-Le commerçant peut modifier, selon les règles applicables
-
-- Produit.
-- Couleur.
-- Taille.
-- Modèle.
-- Variante.
-- Quantité.
-- Prix négocié.
-
-Vérifier le stock.
-Actualiser les réservations.
-Créer une nouvelle révision si nécessaire.
-
-Ne pas modifier librement un colis déjà remis
-au transporteur ou encore physiquement chez le livreur.
-
-Gérer d'abord son retour ou son retrait selon la situation.
-
-CAS C — LE CLIENT NE VEUT PLUS LA COMMANDE
-
-Le commerçant peut annuler avec un motif.
-
-Gérer le retour physique du colis si nécessaire.
-
-Ne pas remettre automatiquement en stock un produit
-qui n'est pas réellement revenu et contrôlé.
-
-CAS D — RETOUR DU COLIS
-
-Permettre le suivi
-
-Échec
-→ En retour
-→ Retourné
-
-Puis permettre une nouvelle expédition si le client
-souhaite encore commander et que les conditions sont réunies.
-
-Ne jamais produire deux expéditions actives pour le même
-colis sans opération explicite prévue par le modèle.
-
-==================================================
-11. LOT 10 — RÉATTRIBUTION ET CORRECTION EXCEPTIONNELLE
-==================================================
-
-Le commerçant peut retirer un colis d'un livreur
-et l'attribuer à un autre.
-
-Un colis possède un seul responsable actif.
-
-Lors d'une réattribution
-
-- Enregistrer l'ancien livreur.
-- Enregistrer le nouveau livreur.
-- Enregistrer la date.
-- Enregistrer l'auteur.
-- Vérifier l'état du colis.
-- Retirer immédiatement l'accès opérationnel
-  de l'ancien livreur au colis.
-- Donner l'accès au nouveau livreur.
-
-CORRECTION EXCEPTIONNELLE
-
-Exemple
-
-Le téléphone du livreur est en panne.
-Il informe le commerçant que le colis a été livré.
-
-Le commerçant peut corriger exceptionnellement l'état
-si sa permission l'autorise.
-
-Exiger un motif.
-
-Enregistrer distinctement
-
-- État précédent.
-- Nouvel état.
-- Commerçant ayant corrigé.
-- Livreur affecté.
-- Date.
-- Motif.
-- Origine « Correction commerçant ».
-
-Ne pas enregistrer cette action comme si le livreur
-avait lui-même cliqué sur Livrée.
-
-La correction doit respecter les transitions autorisées
-et les règles de stock.
-
-La correction ne doit pas permettre une double livraison
-ou une double opération de stock.
-
-==================================================
-12. LOT 11 — PRIX ET TOTAUX
-==================================================
-
-PRIX PRODUITS
-
-Le commerçant peut négocier le prix d'un produit
-dans une commande.
-
-Exemple
-
-Prix catalogue : 3 000 DA.
-Prix négocié : 2 800 DA.
-
-Le prix catalogue reste inchangé.
-
-Conserver le prix d'origine et le prix négocié
-dans l'historique de commande.
-
-LIVRAISON EXTERNE
-
-Exemple
-
-Produit : 2 800 DA.
-Tarif entreprise : 500 DA.
-Total : 3 300 DA.
-
-Les frais viennent du tarif applicable.
-
-Pas de modification manuelle libre du tarif externe.
-
-LIVRAISON PRIVÉE
-
-Exemple
-
-Produit : 2 800 DA.
-Livraison privée : 400 DA.
-Total : 3 200 DA.
-
-Le commerçant peut modifier les frais privés.
-
-Tous les calculs sont effectués côté serveur.
-
-Utiliser les types décimaux et outils monétaires
-déjà présents dans le projet.
-
-Recalculer après chaque modification
-
-- Sous-total.
-- Remises applicables.
-- Frais de livraison.
-- Total.
-- Montant à encaisser.
-
-Les frais inconnus doivent être affichés « À confirmer ».
-
-Ne pas afficher 0 DA si le montant n'est pas encore connu.
-
-Avant le départ en livraison, vérifier que le total
-à encaisser est défini et cohérent.
-
-==================================================
-13. LOT 12 — ENTREPRISES EXTERNES ET API
-==================================================
-
-Réutiliser les intégrations existantes.
-
-Vérifier pour chaque entreprise
-
-- Création de colis.
-- Annulation si disponible.
-- Suivi.
-- États retournés.
-- Tarifs.
-- Wilayas.
-- Communes.
-- Bureaux.
-- Gestion des erreurs.
-
-Ne pas inventer les endpoints ou les capacités des API.
-
-Si une intégration n'existe pas, l'indiquer clairement.
-
-ÉTATS EXTERNES
-
-Créer une correspondance entre les états reçus
-du transporteur et les états internes AYDRA.
-
-Conserver aussi le statut brut du transporteur.
-
-Ne pas appliquer aveuglément une mise à jour ancienne
-qui ferait revenir une commande livrée à un état précédent.
-
-SYNCHRONISATION
-
-Réutiliser les jobs et mécanismes existants.
-
-Gérer
-
-- API indisponible.
-- Timeout.
-- Erreur temporaire.
-- Limite de requêtes.
-- Nouvelle tentative.
-- Échec définitif.
-- Journal des erreurs.
-
-Éviter les doubles envois.
-
-Si l'API a reçu le colis mais que la réponse s'est perdue,
-vérifier son existence avant de créer un nouveau colis.
-
-Utiliser une référence stable et l'idempotence
-lorsque l'API le permet.
-
-Ne jamais envoyer un colis réel pendant les tests automatisés.
-
-==================================================
-14. LOT 13 — WILAYAS ET COMMUNES ALGÉRIENNES
-==================================================
-
-Le référentiel doit tenir compte des 69 wilayas
-prévues par la loi algérienne n° 26-06 du 4 avril 2026.
-
-Vérifier également le décret n° 26-206 du 25 mai 2026
-et les textes officiels applicables.
-
-Ne pas supposer que tous les transporteurs utilisent
-les mêmes codes géographiques.
-
-Certains systèmes peuvent encore utiliser
-l'ancien découpage dans leurs API.
-
-Pour chaque transporteur réellement intégré
-
-- Vérifier sa documentation actuelle.
-- Vérifier les codes acceptés.
-- Vérifier les identifiants des communes.
-- Vérifier les bureaux.
-- Vérifier les zones desservies.
-- Vérifier la date des informations.
-- Distinguer les données vérifiées des données inconnues.
-
-Prévoir une table de correspondance entre
-
-- Wilaya AYDRA.
-- Code officiel.
-- Identifiant du transporteur.
-- Commune AYDRA.
-- Identifiant de commune du transporteur.
-
-Ne pas envoyer automatiquement les codes 59 à 69
-à une API sans vérifier qu'elle les accepte.
-
-Ne pas convertir une wilaya vers son ancienne wilaya mère
-sans vérifier la correspondance exacte de la commune.
-
-Préserver les anciennes commandes et leurs adresses.
-
-Rendre les correspondances configurables si nécessaire.
-
-Si une correspondance manque
-
-- Le client peut toujours créer sa commande.
-- Le commerçant voit le problème au moment de choisir
-  ou d'envoyer le colis externe.
-- Aucun identifiant ne doit être inventé.
-
-Dans le rapport final, fournir un tableau par transporteur
-
-Transporteur | Référentiel vérifié | Codes acceptés |
-Communes | Bureaux | Date | Limitations
-
-Ne pas déclarer un transporteur compatible
-sans preuve suffisante.
-
-==================================================
-15. LOT 14 — ABONNEMENTS ET ACCÈS
-==================================================
-
-Analyser les quotas existants des membres de boutique.
-
-Vérifier comment les comptes livreurs privés
-s'intègrent dans l'abonnement.
-
-Ne pas supposer qu'ils consomment automatiquement
-le quota des membres administrateurs.
-
-Réutiliser les règles existantes si elles couvrent
-explicitement les livreurs.
-
-Si aucune règle n'existe, signaler la décision métier
-nécessaire avant d'introduire une nouvelle limitation.
-
-Vérifier le comportement lorsque
-
-- Une boutique est désactivée.
-- Un abonnement expire.
-- Un livreur est désactivé.
-- Des colis sont encore en cours.
-
-Préserver les commandes et historiques.
-
-Permettre une reprise contrôlée des colis selon
-les règles d'accès du projet.
-
-Aucune fuite de données entre boutiques.
-
-==================================================
-16. LOT 15 — CONNEXION LENTE ET DOUBLES CLICS
-==================================================
-
-Protéger les opérations contre
-
-- Double clic.
-- Rafraîchissement.
-- Coupure réseau.
-- Réponse HTTP perdue.
-- Nouvelle soumission.
-- Jobs exécutés plusieurs fois.
-- Requêtes concurrentes.
-
-Opérations concernées
-
-- Création de commande.
-- Validation.
-- Annulation.
-- Modification.
-- Attribution.
-- Réattribution.
-- Création d'expédition.
-- Déclaration livrée.
-- Déclaration non livrée.
-- Nouvelle tentative.
-- Retour.
-
-Une même opération répétée ne doit produire
-qu'un seul effet métier.
-
-Utiliser les clés d'idempotence existantes
-ou les compléter selon les besoins.
-
-Utiliser transactions et verrous appropriés.
-
-Désactiver temporairement les boutons pendant
-la requête et afficher le résultat.
-
-La protection doit exister côté serveur.
-
-==================================================
-17. LOT 16 — FAUSSES COMMANDES
-==================================================
-
-Analyser les protections existantes du checkout.
-
-Prévoir selon les conventions du projet
-
-- Limitation raisonnable des requêtes.
-- Validation des numéros.
-- Détection des soumissions identiques.
-- Signalement des commandes suspectes.
-- Historique des signalements.
-- Isolation par boutique.
-
-Ne pas bloquer automatiquement un client uniquement
-parce qu'il partage un téléphone avec une autre personne
-ou parce qu'il a déjà commandé.
-
-Un signalement doit rester visible pour le commerçant
-avec une explication compréhensible.
-
-Ne pas créer de liste noire globale entre boutiques.
-
-Éviter de journaliser inutilement des données personnelles.
-
-==================================================
-18. LOT 17 — INTERFACE ET UX
-==================================================
-
-COMMERÇANT
-
-Créer une interface professionnelle et cohérente
-avec le design actuel d'AYDRA.
-
-Page Commandes
-
-- Recherche.
-- Filtres par état.
-- Filtres par mode de livraison.
-- Filtres par livreur ou entreprise.
-- Pagination.
-- Actions adaptées à l'état.
-
-Détail commande
-
-- Informations client.
-- Destination.
-- Produits.
-- Prix.
-- Livraison.
-- Affectation.
-- Total.
-- Historique.
-
-Actions
-
-- Valider.
-- Modifier.
-- Annuler.
-- Attribuer.
-- Réattribuer.
-- Nouvelle tentative.
-- Consulter le retour.
-
-Afficher uniquement les actions autorisées.
-
-LIVREUR
-
-Interface mobile simple
-
-- Mes colis.
-- Détail du colis.
-- Téléphone client.
-- Adresse.
-- Produits.
-- Total.
-- Livrée.
-- Non livrée.
-- Cause si non livrée.
-
-CLIENT
-
-Formulaire clair
-
-- Coordonnées.
-- Wilaya.
-- Commune.
-- Domicile ou bureau.
-- Adresse uniquement pour domicile.
-- Sous-total produits.
-- Frais à confirmer.
-- Bouton de commande.
-
-Ajouter
-
-- Messages de succès.
-- Erreurs compréhensibles.
-- États vides.
-- Chargement.
-- Protection double clic.
-- Navigation mobile.
-- Accessibilité clavier.
-
-==================================================
-19. SÉCURITÉ ET HISTORIQUE
-==================================================
-
-Vérifier
-
-- Authentification.
-- Policies.
-- Permissions.
-- CSRF.
-- Validation serveur.
-- Isolation tenant.
-- Contrôle des affectations.
-- Transactions.
-- Historique.
-- Idempotence.
-
-Une requête modifiée depuis le navigateur
-ne doit pas permettre de
-
-- Changer le nom du client.
-- Changer son téléphone.
-- Modifier un tarif externe.
-- Affecter un livreur d'une autre boutique.
-- Accéder au colis d'un autre livreur.
-- Déclarer livré un colis non attribué.
-- Modifier un colis déjà livré sans autorisation.
-- Créer une double réservation.
-- Libérer deux fois le stock.
-- Envoyer deux fois le même colis.
-
-Chaque opération sensible doit conserver
-son auteur, sa date et son origine.
-
-==================================================
-20. TESTS À EXÉCUTER
-==================================================
-
-Ajouter des tests automatisés adaptés au projet.
-
-CHECKOUT
-
-- Client invité.
-- Client connecté.
-- Compte obligatoire.
-- Compte facultatif.
-- Domicile avec adresse.
-- Domicile sans adresse refusé.
-- Bureau sans adresse.
-- Bureau sans transporteur.
-- Commune sans tarif.
-- Wilaya et commune incohérentes.
-- Page produit.
-- Landing Page.
-- Panier.
-
-COMMANDES
-
-- Validation.
-- Annulation avec motif.
-- Annulation interdite selon l'état.
-- Modification du produit.
-- Modification de la variante.
-- Modification de couleur ou taille.
-- Modification du prix.
-- Nom client non modifiable.
-- Téléphone client non modifiable.
-- Historique des révisions.
-- Conflit de modification concurrente.
-
-LIVREURS
-
-- Création.
-- Modification.
-- Modification téléphone.
-- Réinitialisation mot de passe.
-- Activation.
-- Désactivation.
-- Accès désactivé refusé.
-- Isolation boutique.
-- Plusieurs colis pour un livreur.
-- Un seul livreur actif par colis.
-- Réattribution.
-- Ancien livreur sans accès après réattribution.
-
-LIVRAISON
-
-- Livrée.
-- Non livrée avec cause.
-- Non livrée sans cause refusée.
-- Nouvelle tentative.
-- Retour.
-- Annulation après retour selon les règles.
+- Entreprise externe ou livreur privé.
+- Produits, SKU, variantes, options, personnalisation.
+- Quantités, prix unitaires et totaux.
+- Stock réellement disponible selon les services existants.
+- Sous-total, frais, remises et montant à encaisser.
+- État du colis, suivi et historique.
+
+Ne reprendre aucune donnée fictive de la maquette.
+Ne rien inventer si une information est absente.
+
+## 3. Actions fonctionnelles
+
+Relier les boutons aux routes et services existants :
+- Changer la variante.
+- Remplacer le produit.
+- Modifier la quantité.
+- Modifier le prix négocié.
+- Modifier la livraison.
+- Valider ou annuler avec motif.
+- Attribuer ou réattribuer un livreur.
+- Consulter les retours et demander une nouvelle tentative.
 - Correction exceptionnelle avec motif.
-- Transition interdite refusée.
-- Synchronisation commande et colis.
 
-PRIX
+Afficher les actions selon les permissions et l’état réel.
 
-- Tarif externe.
-- Modification externe interdite.
-- Frais privés modifiables.
-- Prix produit négocié.
-- Total recalculé.
-- Frais inconnus non considérés gratuits.
+Préserver les transactions, réservations de stock,
+révisions, contrôles d’accès et protections CSRF.
 
-API
+Les anciennes révisions restent en lecture seule.
+Le nom et le téléphone du client restent non modifiables.
 
-- Panne transporteur.
-- Timeout.
-- Réessai.
-- Réponse perdue.
-- Absence de double envoi.
-- Mise à jour de suivi répétée.
-- Code géographique inconnu.
 
-STOCK
+## 3 bis. Vérifier tous les champs et comportements
 
-- Réservation unique.
-- Modification de variante.
-- Annulation.
-- Retour.
-- Nouvelle tentative.
-- Absence de double mouvement.
+Pour chaque formulaire, vérifier les entrées, les sorties,
+les validations serveur et les messages de résultat.
 
-CONNEXION LENTE
+### Articles
+- Variante : afficher les variantes disponibles.
+- Remplacement : sélectionner le produit et sa variante.
+- Quantité : afficher la quantité actuelle et le stock disponible.
+- Prix : afficher le prix catalogue et le prix enregistré.
+- Prix négocié : permettre la saisie du montant et du motif.
+- Afficher les options et personnalisations si présentes.
+- Après modification, actualiser les totaux et les réservations.
 
-- Double clic.
-- Double POST.
-- Requête concurrente.
-- Relance après timeout.
+### Livraison
+- Choisir entreprise externe OU livreur privé.
+- Afficher uniquement les champs correspondant au choix.
+- Pour un livreur privé, permettre de définir les frais.
+- Pour une entreprise externe, appliquer le tarif autorisé.
+- Afficher le bureau uniquement si nécessaire.
+- Afficher l'adresse pour une livraison à domicile.
+- Afficher « À confirmer » si les frais sont inconnus.
+- Recalculer le total côté serveur.
 
-==================================================
-21. MÉTHODE DE TRAVAIL
-==================================================
+### Décision
+- Afficher « Valider la commande » lorsque les conditions
+  et permissions existantes le permettent.
+- Afficher « Annuler la commande » avec motif obligatoire.
+- Afficher clairement pourquoi une action est indisponible.
 
-Travaille progressivement dans cet ordre
+### Expédition
+- Afficher le livreur ou transporteur affecté.
+- Afficher les actions d'attribution et de réattribution.
+- Afficher l'état, les causes d'échec et les retours.
+- Proposer une nouvelle tentative si autorisée.
+- Permettre la correction exceptionnelle avec motif si autorisée.
 
-1. Audit du code réel.
-2. Formulaire client.
-3. Modification des commandes.
-4. Solutions de livraison exclusives.
-5. Gestion des livreurs.
-6. Espace livreur.
-7. États et boutons de livraison.
-8. Retours et nouvelles tentatives.
-9. Réattribution et corrections.
-10. Prix.
-11. Intégrations externes.
-12. Géographie.
-13. Sécurité et quotas.
-14. Interface.
-15. Validation complète.
+### Historique et versions
+- Afficher les modifications, dates, auteurs et motifs disponibles.
+- Séparer la version courante des anciennes versions.
+- Garder les anciennes versions en lecture seule.
 
-À chaque lot
+### Présentation des formulaires
+- Reproduire les panneaux ouvrables de la maquette.
+- Afficher un formulaire lorsque l'utilisateur clique sur son bouton.
+- Permettre de fermer le formulaire sans modification.
+- Afficher les erreurs près des champs concernés.
+- Afficher un message de succès après enregistrement.
+- Conserver les valeurs saisies en cas d'erreur.
+- Empêcher les doubles soumissions.
 
-- Implémente les fonctionnalités concernées.
-- Ajoute les tests.
-- Exécute les tests dans TEST isolé.
-- Corrige les erreurs.
-- Vérifie les régressions.
-- Donne un bilan court.
+### Vérification finale
+Comparer chaque champ de la maquette avec les champs
+et actions réellement disponibles dans AYDRA.
 
-Ne lance pas de migrations sur DEV ou STABLE.
+Signaler les champs sans source de données ou sans route.
+Ne pas fabriquer de données pour remplir la page.
+Ne pas supprimer une fonctionnalité existante pour simplifier
+la reproduction du design.
 
-Ne supprime aucun volume Docker.
-Ne modifie pas les secrets.
-Ne modifie pas les anciennes migrations déjà appliquées.
+## 4. Intégration technique
 
-Utilise les scripts AYDRA existants pour les environnements.
+Inspecte les vues Blade, contrôleurs et services existants.
+Réutilise les composants et routes disponibles.
 
-Si une dépendance impose de changer l'ordre des lots,
-explique brièvement pourquoi.
+Remplace les formulaires de démonstration par de vrais
+formulaires Laravel. Retire les onsubmit="return false".
 
-==================================================
-22. VALIDATION FINALE
-==================================================
+Intègre les styles au build frontend du projet.
+Évite le CDN Tailwind en production.
+Utilise les ressources locales disponibles pour les polices.
 
-Exécuter selon les outils disponibles
+## 5. Vérifications
 
-- Tests Laravel ciblés.
-- Tests de non-régression pertinents.
-- Syntaxe PHP.
-- Formatage ciblé.
-- Build frontend.
-- git diff --check.
-- git status.
+Teste dans TEST isolé :
+- Affichage avec données réelles de test.
+- Actions autorisées et refusées.
+- Modifications et recalculs des totaux.
+- Révisions historiques.
+- Livraison privée.
+- Affichage mobile et mode sombre.
 
-Si possible, tester dans un navigateur
+Exécute le build frontend et git diff --check.
 
-CLIENT
+Si possible, compare visuellement la page au fichier HTML
+dans un navigateur et corrige les écarts.
 
-Produit → Panier → Commande domicile.
-Landing Page → Commande bureau.
+Ne touche pas à DEV/STABLE.
+Aucun commit, push ou merge.
 
-COMMERÇANT
-
-Commande → Modifier → Valider.
-Commande → Attribuer à un livreur.
-Commande → Réattribuer.
-Commande → Annuler avec motif.
-
-LIVREUR
-
-Connexion → Mes colis → Livrée.
-
-Puis
-
-Non livrée → Cause → Nouvelle tentative.
-
-Puis
-
-Non livrée → Retour.
-
-Vérifier également une entreprise externe
-avec les API simulées ou environnements de test autorisés.
-
-Si les tests navigateur ne peuvent pas être exécutés,
-le préciser clairement.
-
-Ne jamais annoncer un test réussi sans l'avoir exécuté.
-
-==================================================
-23. RAPPORT FINAL
-==================================================
-
-Donner
-
-1. Fonctionnalités réalisées.
-2. Fichiers créés.
-3. Fichiers modifiés.
-4. Migrations ajoutées.
-5. Permissions ajoutées.
-6. Routes ajoutées.
-7. Résultats réels des tests.
-8. Fonctionnalités restantes.
-9. Limitations des API.
-10. Tableau des correspondances géographiques.
-11. Étapes exactes de test manuel.
-12. Message de commit proposé.
-
-Je ferai moi-même le commit, le push et le merge.
-
-Ne les exécute pas.
-
-IMPORTANT
-
-Respecte toutes les règles ci-dessus.
-
-Ne crée pas de gestion financière des livreurs.
-
-Le livreur indique principalement Livrée ou Non livrée
-avec une cause obligatoire en cas d'échec.
-
-Le commerçant garde la gestion des commandes,
-des prix et des affectations.
-
-Une commande peut être modifiée avant livraison
-selon les règles d'état.
-
-Un colis possède un seul responsable actif.
-
-Un livreur peut avoir plusieurs colis.
-
-Commence par le lot 1 et avance progressivement.
-Économise les tokens dans les rapports sans supprimer
-les résultats importants.
+Donne un rapport court avec les fichiers modifiés,
+les résultats réels des tests et les écarts visuels restants.

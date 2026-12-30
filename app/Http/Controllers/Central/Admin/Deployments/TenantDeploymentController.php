@@ -55,8 +55,11 @@ class TenantDeploymentController extends Controller
             'deployments' => $this->deployments->search($actor, $filters),
             'migrationSchedule' => Schema::hasTable('tenant_migration_schedules') && Schema::hasColumn('tenant_migration_schedules', 'start_date')
                 ? DB::table('tenant_migration_schedules')->where('id', 1)->first() : null,
+            'migrationAutoApplyAvailable' => Schema::hasTable('tenant_migration_schedules')
+                && Schema::hasColumn('tenant_migration_schedules', 'auto_apply'),
             'canScheduleMigration' => $canMigrate,
             'availableMigrations' => $available,
+            'latestMigrationVersion' => $available === null ? null : $this->versions->latest(),
             'migrationListState' => $available === null ? null : $this->deployments->migrationListState($available),
         ];
     }
@@ -122,12 +125,14 @@ class TenantDeploymentController extends Controller
         abort_unless(Schema::hasTable('tenant_migration_schedules') && Schema::hasColumn('tenant_migration_schedules', 'start_date'), 503);
         $data = $request->validate([
             'enabled' => ['required', 'boolean'],
+            'auto_apply' => ['sometimes', 'boolean'],
             'start_date' => ['nullable', 'date_format:Y-m-d'],
             'run_time' => ['required_if:enabled,1', 'nullable', 'date_format:H:i'],
             'timezone' => ['required_if:enabled,1', 'nullable', 'timezone'],
             'version' => ['required', 'integer', 'min:1'],
         ]);
-        DB::transaction(function () use ($actor, $data): void {
+        $autoApplyAvailable = Schema::hasColumn('tenant_migration_schedules', 'auto_apply');
+        DB::transaction(function () use ($actor, $data, $autoApplyAvailable): void {
             $schedule = DB::table('tenant_migration_schedules')->where('id', 1)->lockForUpdate()->first();
             $currentActor = User::whereKey($actor->id)->first();
             abort_unless($schedule !== null && $currentActor instanceof User
@@ -135,13 +140,23 @@ class TenantDeploymentController extends Controller
             if ((int) $schedule->version !== (int) $data['version']) {
                 throw ValidationException::withMessages(['version' => 'La programmation a changé. Rechargez la page.']);
             }
-            DB::table('tenant_migration_schedules')->where('id', 1)->update([
+            $updates = [
                 'enabled' => (bool) $data['enabled'], 'start_date' => $data['start_date'] ?? null, 'run_time' => $data['run_time'] ?? null,
                 'timezone' => $data['timezone'] ?? null, 'updated_by_id' => $actor->id,
                 'version' => $schedule->version + 1, 'last_run_on' => null, 'updated_at' => now(),
-            ]);
+            ];
+            if ($autoApplyAvailable && array_key_exists('auto_apply', $data)) {
+                $updates['auto_apply'] = (bool) $data['auto_apply'];
+            }
+            DB::table('tenant_migration_schedules')->where('id', 1)->update($updates);
             activity()->causedBy($actor)->event('tenant_migration_schedule_updated')
-                ->withProperties(['enabled' => (bool) $data['enabled'], 'date' => $data['start_date'] ?? null, 'time' => $data['run_time'] ?? null, 'timezone' => $data['timezone'] ?? null])
+                ->withProperties([
+                    'enabled' => (bool) $data['enabled'],
+                    'auto_apply' => $autoApplyAvailable ? (bool) ($data['auto_apply'] ?? $schedule->auto_apply ?? false) : false,
+                    'date' => $data['start_date'] ?? null,
+                    'time' => $data['run_time'] ?? null,
+                    'timezone' => $data['timezone'] ?? null,
+                ])
                 ->log('Programmation des migrations modifiée.');
         }, 3);
 

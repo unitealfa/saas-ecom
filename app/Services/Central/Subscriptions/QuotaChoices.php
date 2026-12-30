@@ -17,7 +17,7 @@ use LogicException;
  */
 final class QuotaChoices
 {
-    private const STAGES = ['shops', 'roles', 'members', 'products', 'confirm'];
+    private const STAGES = ['shops', 'roles', 'members', 'products', 'carriers', 'private_couriers', 'confirm'];
 
     public function __construct(private readonly QuotaResources $resources) {}
 
@@ -39,7 +39,7 @@ final class QuotaChoices
         app(TenantStatusService::class)->prepareQuotaShops($owner);
 
         $shops = [];
-        foreach (array_slice(self::STAGES, 0, 4) as $stage) {
+        foreach (array_slice(self::STAGES, 0, -1) as $stage) {
             foreach ($this->resources->groups($owner, $targetPlanId, $stage, $shops, true) as $group) {
                 $enabled = array_keys(array_filter($group['items'], fn ($item) => $item['enabled']));
                 if ($group['limit'] !== null && count($enabled) > $group['limit']) {
@@ -93,7 +93,7 @@ final class QuotaChoices
                 return;
             }
             $shops = [];
-            foreach (array_slice(self::STAGES, 0, 4) as $stage) {
+            foreach (array_slice(self::STAGES, 0, -1) as $stage) {
                 foreach ($this->resources->groups($owner, $current->plan_id, $stage, $shops) as $group) {
                     $enabled = array_filter($group['items'], fn ($item) => $item['enabled']);
                     if ($group['limit'] !== 0 && count($enabled) < count($group['items'])) {
@@ -156,7 +156,7 @@ final class QuotaChoices
             abort_unless($pending->stage === 'confirm', 409);
             $saved = json_decode($pending->selections, true, flags: JSON_THROW_ON_ERROR);
             $all = [];
-            foreach (array_slice(self::STAGES, 0, 4) as $stage) {
+            foreach (array_slice(self::STAGES, 0, -1) as $stage) {
                 $groups = $this->groups($owner, $pending, $saved, $stage, true);
                 if ($saved[$stage]['snapshot'] !== $this->snapshot($groups)) {
                     throw ValidationException::withMessages(['choices' => 'Les quotas ou les éléments ont changé. Recommencez la sélection.']);
@@ -171,7 +171,7 @@ final class QuotaChoices
                 }
                 app(TenantProfileProjection::class)->assertPrepared($shop, $owner);
             }
-            foreach (array_slice(self::STAGES, 0, 4) as $stage) {
+            foreach (array_slice(self::STAGES, 0, -1) as $stage) {
                 $this->resources->apply($owner, $stage, $all[$stage], $saved[$stage]['keep']);
             }
             $this->resources->clamp($owner, $pending->target_plan_id, $saved['shops']['keep']['owner'] ?? []);

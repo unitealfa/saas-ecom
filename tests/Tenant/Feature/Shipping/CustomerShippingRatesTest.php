@@ -1,8 +1,17 @@
 <?php
 
+use App\Models\Central\Features\Feature;
+use App\Models\Central\Plans\Plan;
+use App\Models\Central\Plans\PlanFeature;
+use App\Models\Central\Shipping\ShippingCarrier;
+use App\Models\Central\Subscriptions\Subscription;
 use App\Models\Central\Tenants\Tenant;
+use App\Models\Tenant\Shipping\ShippingProvider;
+use App\Models\Tenant\Users\User as TenantUser;
 use App\Models\User;
+use App\Services\Tenant\Authorization\TenantQuotaService;
 use App\Services\Tenant\Shipping\CustomerShippingRates;
+use Database\Seeders\Central\TenantShippingQuotaFeatureSeeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -68,5 +77,40 @@ test('shop delivery checkout uses only a configured customer delivery rate', fun
         expect($rates->shopDeliveryAvailable($geo['province_uuid']))->toBeFalse()
             ->and(fn () => $rates->checkoutSelection('shop', null, $geo['province_uuid'], $geo['municipality_uuid'], 1))
             ->toThrow(ValidationException::class);
+    });
+});
+
+test('plan quotas independently limit selected carriers and private couriers per shop', function (): void {
+    $this->seed(TenantShippingQuotaFeatureSeeder::class);
+    $owner = User::factory()->create();
+    $plan = Plan::factory()->create();
+    foreach ([Feature::SHIPPING_CARRIERS_CODE, Feature::SHIPPING_PRIVATE_COURIERS_CODE] as $code) {
+        PlanFeature::factory()->create([
+            'plan_id' => $plan->id, 'feature_id' => Feature::where('code', $code)->sole()->id,
+            'is_active' => true, 'limit' => 1,
+        ]);
+    }
+    Subscription::factory()->create([
+        'user_id' => $owner->id, 'plan_id' => $plan->id,
+        'period_starts_at' => now()->subDay(), 'period_ends_at' => now()->addMonth(),
+    ]);
+    $tenant = Tenant::factory()->create(['user_id' => $owner->id]);
+    $carriers = ShippingCarrier::factory()->count(2)->create(['is_active' => true]);
+
+    $tenant->run(function () use ($carriers): void {
+        $actor = TenantUser::factory()->create();
+        $actor->forceFill(['status' => 1, 'membership_status' => 1, 'joined_at' => now(), 'email_verified_at' => now()])->save();
+        $actor->givePermissionTo('shop.delivery.rates.update');
+        expect(fn () => app(CustomerShippingRates::class)->saveCarrierSelection(
+            $actor, $carriers->pluck('uuid')->all(),
+        ))->toThrow(ValidationException::class, 'Limite de l’offre atteinte : 1 transporteur(s) maximum.');
+        expect(DB::connection('tenant')->table('shop_carriers')->where('is_active', true)->count())->toBe(0);
+
+        $courierUser = TenantUser::factory()->create();
+        ShippingProvider::create([
+            'user_id' => $courierUser->id, 'type' => 2, 'name' => 'Livreur existant', 'is_active' => true,
+        ]);
+        expect(fn () => app(TenantQuotaService::class)->assertCanAddPrivateCourier())
+            ->toThrow(ValidationException::class, 'Limite de l’offre atteinte : 1 livreur(s) privé(s) maximum.');
     });
 });

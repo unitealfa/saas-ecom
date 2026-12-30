@@ -24,7 +24,7 @@ SPECS = {'ActivityPermissionSeeder': {'dependencies': {'app/Models/Central/Permi
  'CartLifetimeFeatureSeeder': {'dependencies': {'app/Enums/Central/Features/PeriodEnum.php': '4f6fff8dc3b0c7f09dccaecddb88f86bec8031bc0f63d08b693147b070571cf3',
                                                 'app/Enums/Central/Features/QuotaScopeEnum.php': '46b0f6480515fbea173c6662f1b6df7800b3a9da7d20a13ee42ebd55c9f71e47',
                                                 'app/Enums/Central/Features/ValueTypeEnum.php': 'ba6f32a6760b8fb3739f57a130ab38bc9727272c94451d0c253f8f0870fb1cf9',
-                                                'app/Models/Central/Features/Feature.php': 'de3002638c5588a06dd0107cf2f83d1cdbcedacbf75958b79497fe33e9d77418'},
+                                                'app/Models/Central/Features/Feature.php': 'ff1322f92da0efb9d9f5bd6f79ae97e43d1fe6928d7cea48a9caf973da5e083d'},
                                'path': 'database/seeders/Central/CartLifetimeFeatureSeeder.php',
                                'sha256': '0711110f9c7356813148c6abb8043e0a2c7f94d48646e2cb486d6eb3c2791b54'},
  'CountrySeeder': {'dependencies': {'app/Models/Central/Countries/Country.php': '5cd36450d2d8b2a4d8b87e4133590726f73720e3f17b4bd0eb4f5e37e5cdf67a'},
@@ -53,7 +53,7 @@ SPECS = {'ActivityPermissionSeeder': {'dependencies': {'app/Models/Central/Permi
  'DomainQuotaFeatureSeeder': {'dependencies': {'app/Enums/Central/Features/PeriodEnum.php': '4f6fff8dc3b0c7f09dccaecddb88f86bec8031bc0f63d08b693147b070571cf3',
                                                'app/Enums/Central/Features/QuotaScopeEnum.php': '46b0f6480515fbea173c6662f1b6df7800b3a9da7d20a13ee42ebd55c9f71e47',
                                                'app/Enums/Central/Features/ValueTypeEnum.php': 'ba6f32a6760b8fb3739f57a130ab38bc9727272c94451d0c253f8f0870fb1cf9',
-                                               'app/Models/Central/Features/Feature.php': 'de3002638c5588a06dd0107cf2f83d1cdbcedacbf75958b79497fe33e9d77418'},
+                                               'app/Models/Central/Features/Feature.php': 'ff1322f92da0efb9d9f5bd6f79ae97e43d1fe6928d7cea48a9caf973da5e083d'},
                               'path': 'database/seeders/Central/DomainQuotaFeatureSeeder.php',
                               'sha256': 'd3c1a121afac5065e805a0c91685703221b9455811a4fbd7c96001cbf20b04f9'},
  'FeaturePermissionSeeder': {'dependencies': {'app/Models/Central/Permissions/Permission.php': '94d0c10c2e2b4594110285042893d8c83e2cb4de25ec197647b0aea2d8f99b10',
@@ -91,7 +91,7 @@ SPECS = {'ActivityPermissionSeeder': {'dependencies': {'app/Models/Central/Permi
  'ProductQuotaFeatureSeeder': {'dependencies': {'app/Enums/Central/Features/PeriodEnum.php': '4f6fff8dc3b0c7f09dccaecddb88f86bec8031bc0f63d08b693147b070571cf3',
                                                 'app/Enums/Central/Features/QuotaScopeEnum.php': '46b0f6480515fbea173c6662f1b6df7800b3a9da7d20a13ee42ebd55c9f71e47',
                                                 'app/Enums/Central/Features/ValueTypeEnum.php': 'ba6f32a6760b8fb3739f57a130ab38bc9727272c94451d0c253f8f0870fb1cf9',
-                                                'app/Models/Central/Features/Feature.php': 'de3002638c5588a06dd0107cf2f83d1cdbcedacbf75958b79497fe33e9d77418'},
+                                                'app/Models/Central/Features/Feature.php': 'ff1322f92da0efb9d9f5bd6f79ae97e43d1fe6928d7cea48a9caf973da5e083d'},
                                'path': 'database/seeders/Central/ProductQuotaFeatureSeeder.php',
                                'sha256': '9f5a502259704a4109ed0b41c0c1438d27cb8663ebe06577a7d83e661403eccc'},
  'QuotaPermissionSeeder': {'dependencies': {'app/Models/Central/Permissions/Permission.php': '94d0c10c2e2b4594110285042893d8c83e2cb4de25ec197647b0aea2d8f99b10',
@@ -101,7 +101,7 @@ SPECS = {'ActivityPermissionSeeder': {'dependencies': {'app/Models/Central/Permi
  'SamexShippingRateSeeder': {'dependencies': {'app/Enums/Central/Geography/GeoZoneTypeEnum.php': '1f4e2f4542de381bc509cf7857c5325d592fa424b4526eda7638771df51bbb45',
                                               'app/Models/Central/Countries/Country.php': '5cd36450d2d8b2a4d8b87e4133590726f73720e3f17b4bd0eb4f5e37e5cdf67a',
                                               'app/Models/Central/Geography/GeographicArea.php': '1f32e9a6f14120418397a3299807d957acf22683c514c66e624ed9cc5d57c50f',
-                                              'app/Models/Central/Shipping/ShippingCarrier.php': '9e5fccbc03d3058d6d021006586cb1484a0288cc9bfa1986f570ce30148db2f7',
+                                              'app/Models/Central/Shipping/ShippingCarrier.php': 'e8ea55ac7373cb1d9d4bdf7d4e406265833a2424c5c0cf4975a240f0f2b28b98',
                                               'app/Models/Central/Shipping/ShippingRate.php': '64ba9e96ad2e5bb7568076c86887ae34a17ae172c8bd2e902edf930e120cf90e',
                                               'app/Services/Central/Shipping/ShippingRateCatalog.php': '208baac2320076a67ec31a23e3ae502edccd5b7f33ec947310401ccc8b28a129',
                                               'database/data/shipping/samex-wilayas.json': '99364d8365e56cfd284e4d1398fa927e687ec3a50ecc882cf8bd7e0fdb153333',
@@ -115,11 +115,20 @@ SPECS = {'ActivityPermissionSeeder': {'dependencies': {'app/Models/Central/Permi
  'TenantTeamQuotaFeatureSeeder': {'dependencies': {'app/Enums/Central/Features/PeriodEnum.php': '4f6fff8dc3b0c7f09dccaecddb88f86bec8031bc0f63d08b693147b070571cf3',
                                                    'app/Enums/Central/Features/QuotaScopeEnum.php': '46b0f6480515fbea173c6662f1b6df7800b3a9da7d20a13ee42ebd55c9f71e47',
                                                    'app/Enums/Central/Features/ValueTypeEnum.php': 'ba6f32a6760b8fb3739f57a130ab38bc9727272c94451d0c253f8f0870fb1cf9',
-                                                   'app/Models/Central/Features/Feature.php': 'de3002638c5588a06dd0107cf2f83d1cdbcedacbf75958b79497fe33e9d77418'},
+                                                   'app/Models/Central/Features/Feature.php': 'ff1322f92da0efb9d9f5bd6f79ae97e43d1fe6928d7cea48a9caf973da5e083d'},
                                   'path': 'database/seeders/Central/TenantTeamQuotaFeatureSeeder.php',
                                   'sha256': '20dbc35dab4a3b96a5b0f082fe74b895f69f14d5dd46787cb8575dbf0fd6f639'}}
 
-SPECS['LandingPageQuotaFeatureSeeder'] = {'dependencies': {'app/Enums/Central/Features/PeriodEnum.php': '4f6fff8dc3b0c7f09dccaecddb88f86bec8031bc0f63d08b693147b070571cf3', 'app/Enums/Central/Features/QuotaScopeEnum.php': '46b0f6480515fbea173c6662f1b6df7800b3a9da7d20a13ee42ebd55c9f71e47', 'app/Enums/Central/Features/ValueTypeEnum.php': 'ba6f32a6760b8fb3739f57a130ab38bc9727272c94451d0c253f8f0870fb1cf9', 'app/Models/Central/Features/Feature.php': 'de3002638c5588a06dd0107cf2f83d1cdbcedacbf75958b79497fe33e9d77418'}, 'path': 'database/seeders/Central/LandingPageQuotaFeatureSeeder.php', 'sha256': '94e9c7930eabec58e8611f88dc6ca97dfa26ae706200ca72ab5bce53fdf1e91c'}
+SPECS['TenantShippingQuotaFeatureSeeder'] = {'dependencies': {
+    'app/Enums/Central/Features/PeriodEnum.php': '4f6fff8dc3b0c7f09dccaecddb88f86bec8031bc0f63d08b693147b070571cf3',
+    'app/Enums/Central/Features/QuotaScopeEnum.php': '46b0f6480515fbea173c6662f1b6df7800b3a9da7d20a13ee42ebd55c9f71e47',
+    'app/Enums/Central/Features/ValueTypeEnum.php': 'ba6f32a6760b8fb3739f57a130ab38bc9727272c94451d0c253f8f0870fb1cf9',
+    'app/Models/Central/Features/Feature.php': 'ff1322f92da0efb9d9f5bd6f79ae97e43d1fe6928d7cea48a9caf973da5e083d',
+}, 'path': 'database/seeders/Central/TenantShippingQuotaFeatureSeeder.php',
+    'sha256': '7968e8177edd2092491e20a5cc45fe09afe90566c6af7f78ff9b9852da802c7c',
+    'models': [['App\\Models\\Central\\Features\\Feature', ['code']]]}
+
+SPECS['LandingPageQuotaFeatureSeeder'] = {'dependencies': {'app/Enums/Central/Features/PeriodEnum.php': '4f6fff8dc3b0c7f09dccaecddb88f86bec8031bc0f63d08b693147b070571cf3', 'app/Enums/Central/Features/QuotaScopeEnum.php': '46b0f6480515fbea173c6662f1b6df7800b3a9da7d20a13ee42ebd55c9f71e47', 'app/Enums/Central/Features/ValueTypeEnum.php': 'ba6f32a6760b8fb3739f57a130ab38bc9727272c94451d0c253f8f0870fb1cf9', 'app/Models/Central/Features/Feature.php': 'ff1322f92da0efb9d9f5bd6f79ae97e43d1fe6928d7cea48a9caf973da5e083d'}, 'path': 'database/seeders/Central/LandingPageQuotaFeatureSeeder.php', 'sha256': '94e9c7930eabec58e8611f88dc6ca97dfa26ae706200ca72ab5bce53fdf1e91c'}
 
 def digest(x):
     return hashlib.sha256(x).hexdigest()
@@ -130,7 +139,7 @@ def canonical(x):
 FREE_PLAN_SOURCES = {
     'database/seeders/Central/FreePlanSeeder.php': '57b8ae93ca6c2090cc67ff18b4bafb917608fdaba41c5611b5875fc0c9ca5009',
     'app/Services/Central/Plans/FreePlanCatalog.php': '62f0fef6b81f8f28810dd386bfa30efd29df16c18b9651aae6eb7263aa8e8ec9',
-    'app/Models/Central/Features/Feature.php': 'de3002638c5588a06dd0107cf2f83d1cdbcedacbf75958b79497fe33e9d77418',
+    'app/Models/Central/Features/Feature.php': 'ff1322f92da0efb9d9f5bd6f79ae97e43d1fe6928d7cea48a9caf973da5e083d',
     'app/Models/Central/Plans/Plan.php': 'c69a15de2f444ec4be7e9891f86cefed6e549da60b59b430a5ffd9c6731565f5',
     'app/Models/Central/Plans/PlanFeature.php': '375930da43e5625edafe40918ee4f56ad7668fd1800713986ee1be0adfa1429a',
     'app/Services/Central/Plans/PublicPlanCatalog.php': 'c3016c574aad7ee0d7cfb60c74078def0822993e1d6432ba13f36cf7643b98f0',
@@ -161,9 +170,12 @@ def plan(repo):
             if approved is None or h!=approved:
                 blocked.append(name+': changed reviewed dependency '+rel)
         entry={'name':name,'sha256':spec['sha256'],'dependencies':deps}
+        if 'models' in spec:
+            entry['models']=spec['models']
         entry['signature']=digest(canonical(entry)); selected.append(entry)
     if blocked: raise ValueError('; '.join(blocked))
-    return {'version':1,'selected':selected,'unqualified':sorted(set(current)-{'Central/'+n+'.php' for n in SPECS})}
+    return {'version':1,'reviewed_count':len(SPECS),'selected':selected,
+            'unqualified':sorted(set(current)-{'Central/'+n+'.php' for n in SPECS})}
 
 # Observed executions only. A clone receipt alone never counts.
 def require(ok, reason):
@@ -333,7 +345,8 @@ def validate_receipt(folder, completed_path, server):
         for a,w in zip(record['seed_additive'],selected):
             require(all(a[k]==w[k] for k in ('name','sha256','signature')) and a['existing_rows_preserved'] is True and a['repeated'] is repeat,'Invalid seeder evidence')
             require(re.fullmatch('[A-Za-z0-9_]+Seeder',w['name']) and re.fullmatch('[0-9a-f]{64}',w['sha256']) and isinstance(w['dependencies'],dict) and all(re.fullmatch('[0-9a-f]{64}',h) for h in w['dependencies'].values()),'Invalid seed signature inputs')
-            require(digest(canonical({k:w[k] for k in ('name','sha256','dependencies')}))==w['signature'],'Invalid seed signature')
+            signature_fields = ('name','sha256','dependencies') + (('models',) if 'models' in w else ())
+            require(digest(canonical({k:w[k] for k in signature_fields}))==w['signature'],'Invalid seed signature')
             require(isinstance(a['tables'],dict) and a['tables'],'Missing table results')
             for t,v in a['tables'].items():
                 require(re.fullmatch(r'aydra\.[A-Za-z0-9_]+',t) and all(type(v[k]) is int and v[k]>=0 for k in ('before','after','added')) and v['after']==v['before']+v['added'],'Invalid table results')

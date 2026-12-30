@@ -25,7 +25,11 @@ final class RolePolicy
 
     public function update(User $actor, Role $role): bool
     {
-        return TenantAccess::allows($actor, 'shop.roles.update') && ! $role->is_system && ! $role->is_protected && ! $role->is_super_admin;
+        $isCourierProfile = $role->name === Role::DEFAULT_COURIER_ROLE_NAME
+            && $role->is_system && $role->is_protected && ! $role->is_super_admin;
+
+        return TenantAccess::allows($actor, 'shop.roles.update')
+            && ($isCourierProfile || (! $role->is_system && ! $role->is_protected && ! $role->is_super_admin));
     }
 
     public function delete(User $actor, Role $role): bool

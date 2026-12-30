@@ -20,26 +20,30 @@
             <h2 class="aydra-heading text-lg font-semibold">Fonctionnalités et quotas</h2>
             <ul class="mt-4 divide-y divide-zinc-200 dark:divide-zinc-700">
                 @forelse ($plan->features as $item)
-                    <li class="flex flex-wrap items-center justify-between gap-3 py-3"><div><p class="aydra-heading text-sm font-medium">{{ $item->feature->name }}</p><p class="aydra-muted mt-1 text-xs">{{ $item->feature->code }}</p></div><div class="flex flex-wrap items-center gap-2"><flux:badge size="sm" :color="$item->is_active ? 'green' : 'zinc'">{{ $item->is_active ? 'Incluse' : 'Désactivée' }}</flux:badge>@if ($item->limit !== null)<span class="aydra-muted text-sm">Limite {{ $item->limit }} {{ $item->feature->unit }}</span>@endif</div></li>
+                    <li class="flex flex-wrap items-center justify-between gap-3 py-3"><div><p class="aydra-heading text-sm font-medium">{{ $item->feature->name }}</p><p class="aydra-muted mt-1 text-xs">{{ $item->feature->code }}</p></div><div class="flex flex-wrap items-center gap-2"><flux:badge size="sm" :color="$item->is_active ? 'green' : 'zinc'">{{ $item->is_active ? 'Incluse' : 'Désactivée' }}</flux:badge>@if ($item->feature->value_type === \App\Enums\Central\Features\ValueTypeEnum::QUANTITY)<span class="aydra-muted text-sm">Quota : {{ $item->limit ?? 'Illimité' }}@if ($item->limit !== null) {{ $item->feature->unit }}@endif</span>@endif</div></li>
                 @empty
                     <li class="aydra-muted py-3 text-sm">Aucune fonctionnalité configurée.</li>
                 @endforelse
             </ul>
         </section>
-        {{-- L'offre gratuite reste protégée : seul ce formulaire versionne ses quotas équipe. --}}
+        {{-- L'offre gratuite reste protégée : seul ce formulaire versionne ses quotas d'équipe et de livraison. --}}
         @if ($plan->is_active && $plan->version === $latestVersion)
             @can('configureTeamQuotas', $plan)
                 @php($rolesLimit = $plan->features->first(fn ($item) => $item->feature->code === \App\Models\Central\Features\Feature::TEAM_CUSTOM_ROLES_CODE)?->limit)
                 @php($membersLimit = $plan->features->first(fn ($item) => $item->feature->code === \App\Models\Central\Features\Feature::TEAM_MEMBERS_CODE)?->limit)
+                @php($carriersLimit = $plan->features->first(fn ($item) => $item->feature->code === \App\Models\Central\Features\Feature::SHIPPING_CARRIERS_CODE)?->limit)
+                @php($privateCouriersLimit = $plan->features->first(fn ($item) => $item->feature->code === \App\Models\Central\Features\Feature::SHIPPING_PRIVATE_COURIERS_CODE)?->limit)
                 <details class="aydra-users-panel aydra-animated-details p-5 sm:p-6">
-                    <summary class="aydra-heading cursor-pointer text-lg font-semibold">Configurer les quotas d'équipe de l'offre gratuite</summary>
-                    <flux:text>Cette action prépare une nouvelle version gratuite inactive. L'activation est séparée ; les abonnements existants et le quota de boutiques sont conservés. Aucun nombre n'est prérempli si le quota n'existe pas.</flux:text>
+                    <summary class="aydra-heading cursor-pointer text-lg font-semibold">Configurer les quotas de l'offre gratuite</summary>
+                    <flux:text>Cette action prépare une nouvelle version gratuite inactive. L'activation est séparée ; les abonnements existants et le quota de boutiques sont conservés. Laisser un quota de livraison vide signifie sans limite.</flux:text>
                     <form method="POST" action="{{ route('central.plan-pages.free-team-quotas.update', $plan) }}" class="mt-4 flex max-w-xl flex-col gap-4">
                         @csrf
                         <input type="hidden" name="expected_state" value="{{ $state }}">
                         <input type="hidden" name="expected_latest_version" value="{{ $latestVersion }}">
                         <flux:input type="number" name="max_roles" min="0" max="2147483647" step="1" required label="Nombre maximal de rôles personnalisés par boutique" :value="old('max_roles', $rolesLimit)" />
                         <flux:input type="number" name="max_members" min="0" max="2147483647" step="1" required label="Nombre maximal de membres par boutique" :value="old('max_members', $membersLimit)" />
+                        <flux:input type="number" name="max_carriers" min="0" max="2147483647" step="1" label="Nombre maximal de transporteurs d’entreprise par boutique" :value="old('max_carriers', $carriersLimit)" />
+                        <flux:input type="number" name="max_private_couriers" min="0" max="2147483647" step="1" label="Nombre maximal de livreurs privés par boutique" :value="old('max_private_couriers', $privateCouriersLimit)" />
                         <flux:button type="submit" variant="primary" class="max-w-full self-start whitespace-normal">Préparer la version gratuite avec ces quotas</flux:button>
                     </form>
                 </details>
@@ -50,7 +54,7 @@
                 <form method="POST" action="{{ route('central.plan-pages.free-team-quotas.activate', $plan) }}" class="aydra-users-panel flex flex-wrap items-center gap-4 p-5 sm:p-6">
                     @csrf @method('PATCH')
                     <input type="hidden" name="expected_state" value="{{ $state }}">
-                    <flux:text>Cette activation distincte commercialise la dernière version gratuite des quotas équipe.</flux:text>
+                    <flux:text>Cette activation distincte commercialise la dernière version gratuite des quotas d'équipe et de livraison.</flux:text>
                     <flux:button type="submit" variant="primary">Activer cette version gratuite</flux:button>
                 </form>
             @endcan

@@ -33,7 +33,7 @@ final class OrderConfirmation
             abort_if($order === null, 404);
             $revision = $db->table('order_revisions')->where('uuid', $revisionUuid)
                 ->where('order_id', $order->id)->lockForUpdate()->first();
-            if ($revision === null || $revision->order_total !== null || $order->cancelled_at !== null
+            if ($revision === null || $order->cancelled_at !== null
                 || (int) $order->commercial_status !== 1 || $order->confirmed_revision_id !== null
                 || (int) $order->current_revision_id !== (int) $revision->id
                 || (int) $order->lock_version !== $expectedVersion) {
@@ -52,14 +52,30 @@ final class OrderConfirmation
             if ($deliverySource === 'shop' && $mode !== 1) {
                 throw ValidationException::withMessages(['delivery_mode' => 'La livraison par la boutique est disponible à domicile uniquement.']);
             }
-            $carrierSnapshot = $deliverySource === 'shop' && is_array($previousCarrierSnapshot)
-                && ($previousCarrierSnapshot['type'] ?? null) === 'shop_delivery'
-                ? $previousCarrierSnapshot
-                : $this->shippingRates->checkoutSelection(
-                    $deliverySource,
-                    isset($data['carrier_uuid']) ? (string) $data['carrier_uuid'] : null,
-                    (string) $revision->province_uuid, (string) $revision->municipality_uuid, $mode,
-                );
+            if ($deliverySource === 'private_courier') {
+                $courier = $db->table('shipping_providers as p')->join('users as u', 'u.id', '=', 'p.user_id')
+                    ->where('p.uuid', $data['private_courier_uuid'] ?? '')
+                    ->whereIn('p.type', [2, 3])->where('p.is_active', true)->whereNull('p.quota_disabled_at')->whereNull('p.deleted_at')
+                    ->where('u.status', 1)->where('u.membership_status', 1)->whereNotNull('u.joined_at')
+                    ->whereNotNull('u.email_verified_at')->whereNull('u.deleted_at')->whereNull('u.quota_disabled_at')
+                    ->first(['p.uuid', 'p.name', 'p.user_id']);
+                if ($courier === null) {
+                    throw ValidationException::withMessages(['private_courier_uuid' => 'Choisissez un livreur actif de cette boutique.']);
+                }
+                $carrierSnapshot = [
+                    'type' => 'private_courier', 'uuid' => (string) $courier->uuid,
+                    'name' => (string) $courier->name, 'rate' => null,
+                ];
+            } else {
+                $carrierSnapshot = $deliverySource === 'shop' && is_array($previousCarrierSnapshot)
+                    && ($previousCarrierSnapshot['type'] ?? null) === 'shop_delivery'
+                    ? $previousCarrierSnapshot
+                    : $this->shippingRates->checkoutSelection(
+                        $deliverySource,
+                        isset($data['carrier_uuid']) ? (string) $data['carrier_uuid'] : null,
+                        (string) $revision->province_uuid, (string) $revision->municipality_uuid, $mode,
+                    );
+            }
             $address = $mode === 1 ? trim((string) ($data['address'] ?? '')) : null;
             $point = null;
             $pointSnapshot = null;
@@ -84,7 +100,21 @@ final class OrderConfirmation
                 ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
             }
 
-            $fee = BigDecimal::of((string) $data['customer_shipping_fee'])->toScale(2);
+            if ($deliverySource === 'carrier') {
+                $rate = $carrierSnapshot['rate'] ?? null;
+                if (! is_array($rate) || ! is_string($rate['amount'] ?? null)) {
+                    throw ValidationException::withMessages(['carrier_uuid' => 'Aucun tarif vérifié n’est disponible pour cette zone et ce mode. Choisissez une autre entreprise.']);
+                }
+                $fee = BigDecimal::of($rate['amount'])->toScale(2);
+            } elseif ($deliverySource === 'shop') {
+                $rate = $this->shippingRates->shopDeliveryRate((string) $revision->province_uuid, (string) $revision->municipality_uuid);
+                if ($rate === null) {
+                    throw ValidationException::withMessages(['delivery_source' => 'Aucun tarif actif de la boutique ne couvre cette zone.']);
+                }
+                $fee = BigDecimal::of($rate['amount'])->toScale(2);
+            } else {
+                $fee = BigDecimal::of((string) $data['customer_shipping_fee'])->toScale(2);
+            }
             $total = BigDecimal::of((string) $revision->applied_subtotal)->plus($fee)
                 ->plus((string) $revision->return_cost_recovery_amount)->toScale(2);
             if ($total->isGreaterThan('999999999999.99')) {

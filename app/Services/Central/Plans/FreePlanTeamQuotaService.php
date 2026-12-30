@@ -14,8 +14,8 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Exception volontaire et étroite à la protection du plan gratuit : seuls les deux
- * quotas d'équipe sont éditables, via une NOUVELLE version sans toucher aux souscriptions.
+ * Exception volontaire et étroite à la protection du plan gratuit : les quotas d'équipe et de livraison
+ * sont éditables via une NOUVELLE version sans toucher aux souscriptions.
  */
 final class FreePlanTeamQuotaService
 {
@@ -31,6 +31,8 @@ final class FreePlanTeamQuotaService
             'expected_latest_version' => ['required', 'integer', 'min:1', 'max:2147483647'],
             'max_roles' => ['required', 'integer', 'min:0', 'max:2147483647'],
             'max_members' => ['required', 'integer', 'min:0', 'max:2147483647'],
+            'max_carriers' => ['nullable', 'integer', 'min:0', 'max:2147483647'],
+            'max_private_couriers' => ['nullable', 'integer', 'min:0', 'max:2147483647'],
         ];
     }
 
@@ -66,11 +68,14 @@ final class FreePlanTeamQuotaService
 
                 $features = Feature::whereIn('code', [
                     Feature::TEAM_CUSTOM_ROLES_CODE, Feature::TEAM_MEMBERS_CODE,
+                    Feature::SHIPPING_CARRIERS_CODE, Feature::SHIPPING_PRIVATE_COURIERS_CODE,
                 ])->orderBy('id')->lockForUpdate()->get()->keyBy('code');
                 $wanted = [];
                 foreach ([
                     Feature::TEAM_CUSTOM_ROLES_CODE => (int) $values['max_roles'],
                     Feature::TEAM_MEMBERS_CODE => (int) $values['max_members'],
+                    Feature::SHIPPING_CARRIERS_CODE => $values['max_carriers'] === null ? null : (int) $values['max_carriers'],
+                    Feature::SHIPPING_PRIVATE_COURIERS_CODE => $values['max_private_couriers'] === null ? null : (int) $values['max_private_couriers'],
                 ] as $code => $limit) {
                     $feature = $features->get($code);
                     if ($feature === null || ! $feature->is_active
@@ -130,6 +135,8 @@ final class FreePlanTeamQuotaService
                         'source_version' => $source->version,
                         'roles_limit' => $values['max_roles'],
                         'members_limit' => $values['max_members'],
+                        'carriers_limit' => $values['max_carriers'],
+                        'private_couriers_limit' => $values['max_private_couriers'],
                     ])->log('Brouillon de version gratuite créé avec quotas équipe ; souscriptions conservées.');
 
                 return $next;
@@ -162,9 +169,11 @@ final class FreePlanTeamQuotaService
                 $proposed = $draftRows->keyBy('feature_id');
                 $team = Feature::whereIn('code', [
                     Feature::TEAM_CUSTOM_ROLES_CODE, Feature::TEAM_MEMBERS_CODE,
+                    Feature::SHIPPING_CARRIERS_CODE, Feature::SHIPPING_PRIVATE_COURIERS_CODE,
                 ])->orderBy('id')->lockForUpdate()->get()->keyBy('code');
                 $teamIds = [];
-                foreach ([Feature::TEAM_CUSTOM_ROLES_CODE, Feature::TEAM_MEMBERS_CODE] as $code) {
+                foreach ([Feature::TEAM_CUSTOM_ROLES_CODE, Feature::TEAM_MEMBERS_CODE,
+                    Feature::SHIPPING_CARRIERS_CODE, Feature::SHIPPING_PRIVATE_COURIERS_CODE] as $code) {
                     $feature = $team->get($code);
                     if ($feature === null || ! $feature->is_active
                         || $feature->value_type !== ValueTypeEnum::QUANTITY
@@ -174,8 +183,8 @@ final class FreePlanTeamQuotaService
                     }
                     $teamIds[] = $feature->id;
                     $grant = $proposed->get($feature->id);
-                    if ($grant === null || ! $grant->is_active || $grant->limit === null || $grant->limit < 0) {
-                        $this->fail('features', 'Les deux limites d’équipe doivent être définies avant activation.');
+                    if ($grant === null || ! $grant->is_active || ($grant->limit !== null && $grant->limit < 0)) {
+                        $this->fail('features', 'Les limites des quotas doivent être définies avant activation.');
                     }
                 }
                 foreach ($original as $featureId => $row) {
@@ -201,7 +210,7 @@ final class FreePlanTeamQuotaService
                 activity()->causedBy($actor)->performedOn($draft)
                     ->event('free_plan_team_quotas_activated')
                     ->withProperties(['replaces_uuid' => $current->uuid])
-                    ->log('Version gratuite des quotas équipe activée, version antérieure conservée.');
+                    ->log('Version gratuite des quotas équipe et livraison activée, version antérieure conservée.');
 
                 return $draft;
             });

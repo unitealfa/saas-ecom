@@ -192,6 +192,21 @@ test('a cart checkout creates one order and reserves stock without inventing tax
                 ->where('action', 'cancelled')->where('actor_id', $actor->id)->where('note', 'Client indisponible')->count())->toBe(1);
         $secondUuid = $checkout->submit($customer, $other, $review, true, true);
         $secondOrder = $db->table('orders')->where('uuid', $secondUuid)->first();
+        $duplicateSignal = $db->table('order_history')->where('order_id', $secondOrder->id)
+            ->where('action', 'possible_duplicate')->first();
+        expect($duplicateSignal)->not->toBeNull()
+            ->and(json_decode((string) $duplicateSignal->changes, true, flags: JSON_THROW_ON_ERROR))
+            ->toHaveKey('related_order_uuid', $uuid)
+            ->and((string) $duplicateSignal->changes)->not->toContain('+213555000000');
+        $duplicateOrderRequest = Request::create('/admin/orders/'.$secondUuid, 'GET');
+        $duplicateOrderRequest->setUserResolver(fn ($guard = null) => $guard === 'tenant' ? $actor->fresh() : null);
+        $duplicateOrderResponse = app(OrderController::class)->show(
+            $duplicateOrderRequest, $secondUuid, app(PickupPointCatalog::class), app(CustomerShippingRates::class),
+        );
+        expect($duplicateOrderResponse->getContent())->toContain('Cette alerte ne bloque pas la commande.');
+        $duplicateIndexResponse = app(OrderController::class)->index($ordersRequest);
+        $duplicateOrderRow = $duplicateIndexResponse->getOriginalContent()->getData()['orders']->getCollection()->firstWhere('uuid', $secondUuid);
+        expect((bool) $duplicateOrderRow->has_possible_duplicate)->toBeTrue();
         $revisionUuid = $db->table('order_revisions')->where('id', $secondOrder->current_revision_id)->value('uuid');
         $db->table('shipping_rates')->insert([
             'uuid' => (string) Str::uuid(), 'record_type' => 1, 'delivery_mode' => 1, 'service_type' => 1,
@@ -233,6 +248,7 @@ test('a cart checkout creates one order and reserves stock without inventing tax
             ->toThrow(ValidationException::class)
             ->and($db->table('orders')->where('uuid', $secondUuid)->value('cancelled_at'))->toBeNull()
             ->and((int) $db->table('product_variants')->where('id', $variant)->value('reserved_stock'))->toBe(1);
+
     });
 });
 

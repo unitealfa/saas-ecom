@@ -50,10 +50,13 @@ use App\Models\Tenant\Audit\Activity as TenantActivity;
 use App\Models\Tenant\Catalog\Category;
 use App\Models\Tenant\Catalog\Tag;
 use App\Models\Tenant\Media\Media as TenantMedia;
+use App\Models\Tenant\Orders\Order;
 use App\Models\Tenant\Permissions\Permission as TenantPermission;
 use App\Models\Tenant\Products\Product;
 use App\Models\Tenant\Products\ProductVariant;
 use App\Models\Tenant\Roles\Role as TenantRole;
+use App\Models\Tenant\Shipping\CustomerShippingRate;
+use App\Models\Tenant\Shipping\ShippingProvider;
 use App\Models\Tenant\Shop\Shop;
 use App\Models\Tenant\Shop\ShopAddress;
 use App\Models\Tenant\Shop\ShopSocialLink;
@@ -86,12 +89,16 @@ use App\Policies\Central\TenantPolicy;
 use App\Policies\Central\TenantSchemaDeploymentPolicy;
 use App\Policies\Central\UserPolicy;
 use App\Policies\Tenant\CategoryPolicy;
+use App\Policies\Tenant\CustomerShippingRatePolicy;
+use App\Policies\Tenant\OrderPolicy;
 use App\Policies\Tenant\PermissionPolicy as TenantPermissionPolicy;
 use App\Policies\Tenant\ProductPolicy;
 use App\Policies\Tenant\RolePolicy as TenantRolePolicy;
+use App\Policies\Tenant\ShippingProviderPolicy;
 use App\Policies\Tenant\ShopAddressPolicy;
 use App\Policies\Tenant\ShopPolicy;
 use App\Policies\Tenant\ShopSocialLinkPolicy;
+use App\Policies\Tenant\StockPolicy;
 use App\Policies\Tenant\TagPolicy;
 use App\Policies\Tenant\TeamInvitationPolicy as TenantTeamInvitationPolicy;
 use App\Policies\Tenant\UserPolicy as TenantUserPolicy;
@@ -124,9 +131,10 @@ class AppServiceProvider extends ServiceProvider
     /** @var array<class-string, class-string> Modèle => policy. */
     private const array POLICIES = [
         Product::class => ProductPolicy::class,
-        \App\Models\Tenant\Products\ProductVariant::class => \App\Policies\Tenant\StockPolicy::class,
-        \App\Models\Tenant\Shipping\CustomerShippingRate::class => \App\Policies\Tenant\CustomerShippingRatePolicy::class,
-        \App\Models\Tenant\Orders\Order::class => \App\Policies\Tenant\OrderPolicy::class,
+        ProductVariant::class => StockPolicy::class,
+        CustomerShippingRate::class => CustomerShippingRatePolicy::class,
+        ShippingProvider::class => ShippingProviderPolicy::class,
+        Order::class => OrderPolicy::class,
         Category::class => CategoryPolicy::class,
         Tag::class => TagPolicy::class,
         DatabaseNotification::class => NotificationPolicy::class,

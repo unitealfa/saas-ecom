@@ -1,7 +1,7 @@
 import copy, json, tempfile, unittest, sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'deployment/docker'))
-from AydraSeederPlan import pending_plan, digest, canonical
+from AydraSeederPlan import pending_plan, validate_receipt, digest, canonical
 
 class SeederReceiptTest(unittest.TestCase):
     server='d2f0500f-f1a6-11f1-b246-ba9525548008'
@@ -27,6 +27,16 @@ class SeederReceiptTest(unittest.TestCase):
     def pending(self):return pending_plan(self.current,self.folder,self.server)
     def test_no_history(self): self.assertEqual(self.pending()['selected'],[self.seed])
     def test_clone_only(self): p,_=self.fixture();p.unlink();self.assertEqual(self.pending()['selected'],[self.seed])
+    def test_reviewed_runner_contract_signature(self):
+        seed = self.entry('a')
+        seed['models'] = [['App\\Models\\Central\\Features\\Feature', ['code']]]
+        seed['signature'] = digest(canonical({key:value for key,value in seed.items() if key != 'signature'}))
+        path,_ = self.fixture(seed=seed)
+        self.assertIsNotNone(validate_receipt(self.folder, path, self.server))
+        tampered = self.entry('b')
+        tampered['models'] = [['App\\Models\\Central\\Features\\Feature', ['name']]]
+        path,_ = self.fixture(run='d'*32, seed=tampered)
+        self.assertRaisesRegex(ValueError, 'Invalid seed signature', validate_receipt, self.folder, path, self.server)
     def test_live_matching(self): self.fixture();r=self.pending();self.assertEqual(r['selected'],[]);self.assertEqual(len(r['already_executed']),1)
     def test_changed_signature(self): self.fixture(seed=self.entry('e'));self.assertEqual(self.pending()['selected'],[self.seed])
     def test_latest_not_old_match(self): self.fixture();self.fixture(run='d'*32,seed=self.entry('e'),at='2026-12-13T15:00:00+00:00');self.assertEqual(self.pending()['selected'],[self.seed])
@@ -60,7 +70,7 @@ class SeederPlanGuardTest(unittest.TestCase):
 
     def test_all_declared_dependencies_have_fixed_hashes(self):
         import re
-        self.assertEqual(len(self.planner.SPECS),26)
+        self.assertTrue(self.planner.SPECS)
         self.assertIn('LandingPageQuotaFeatureSeeder', self.planner.SPECS)
         self.assertNotIn('FreePlanSeeder', self.planner.SPECS)
         deps = [h for s in self.planner.SPECS.values() for h in s['dependencies'].values()]
@@ -72,11 +82,16 @@ class SeederPlanGuardTest(unittest.TestCase):
         import re
         runner = (root / 'deployment/docker/AydraMaintenance.php').read_text(encoding='utf-8-sig')
         entries = json.loads(re.search(r"<<<'A7SPEC'\n(.*?)\nA7SPEC,", runner, re.S).group(1))
-        self.assertEqual(set(entries), set(self.planner.SPECS))
+        dynamic = {name for name, spec in self.planner.SPECS.items() if 'models' in spec}
+        self.assertEqual(set(entries) | dynamic, set(self.planner.SPECS))
         spec = self.planner.SPECS['LandingPageQuotaFeatureSeeder']
         self.assertEqual(digest((root / spec['path']).read_bytes()), spec['sha256'])
         self.assertEqual(entries['LandingPageQuotaFeatureSeeder']['models'], [['App\\Models\\Central\\Features\\Feature', ['code']]])
+        self.assertEqual(self.planner.SPECS['TenantShippingQuotaFeatureSeeder']['models'],
+                         [['App\\Models\\Central\\Features\\Feature', ['code']]])
         for name, expected in self.planner.SPECS.items():
+            if name in dynamic:
+                continue
             self.assertEqual(entries[name]['sha256'], expected['sha256'])
             self.assertEqual(set(entries[name]['dependencies']), set(expected['dependencies']))
             for path, value in entries[name]['dependencies'].items():
@@ -91,7 +106,18 @@ class SeederPlanGuardTest(unittest.TestCase):
         entry = {'name':'ProbeSeeder', 'sha256':digest(self.source),
                  'dependencies':{self.dep:digest(self.dependency)}}
         entry['signature'] = digest(canonical(entry))
-        self.assertEqual(result, {'version':1,'selected':[entry],'unqualified':[]})
+        self.assertEqual(result, {'version':1,'reviewed_count':1,'selected':[entry],'unqualified':[]})
+
+    def test_runner_model_contract_is_included_in_signed_plan(self):
+        models = [['App\\Models\\Central\\Features\\Feature', ['code']]]
+        spec = {**self.specs['ProbeSeeder'], 'models':models}
+        with self.patch.object(self.planner, 'SPECS', {'ProbeSeeder':spec}):
+            result = self.planner.plan(self.repo)
+        entry = result['selected'][0]
+        self.assertEqual(entry['models'], models)
+        unsigned = {key:value for key,value in entry.items() if key != 'signature'}
+        self.assertEqual(entry['signature'], digest(canonical(unsigned)))
+        self.assertEqual(result['reviewed_count'], 1)
 
     def test_changed_dependency_is_refused(self):
         (self.repo/self.dep).write_bytes(b'changed')

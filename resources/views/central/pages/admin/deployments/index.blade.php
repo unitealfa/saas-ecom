@@ -27,6 +27,16 @@
                                 <option value="{{ $timezone }}" @selected(old('timezone', $migrationSchedule->timezone ?? config('app.timezone')) === $timezone)>{{ $timezone }}</option>
                             @endforeach
                         </flux:select>
+                        @if ($migrationAutoApplyAvailable)
+                            <div class="w-full">
+                                <input type="hidden" name="auto_apply" value="0">
+                                <flux:checkbox name="auto_apply" value="1" :checked="(bool) ($migrationSchedule->auto_apply ?? false)"
+                                    label="Mettre automatiquement en file les migrations en attente" />
+                                <p class="aydra-muted mt-1 text-sm">Le scheduler vérifie chaque minute les boutiques provisionnées en retard et met leur migration à jour en file, sans relancer les échecs ni les opérations déjà en cours.</p>
+                            </div>
+                        @else
+                            <p class="aydra-muted w-full text-sm">Appliquez la migration centrale de programmation pour activer le lancement automatique des migrations en attente.</p>
+                        @endif
                         <flux:button type="submit" variant="primary">Enregistrer</flux:button>
                     </form>
                 @endif

@@ -1,13 +1,25 @@
 #Requires -Version 5.1
 # A9 startup runs under the existing launcher's operation lock. No nested launcher.
+function Get-AydraStartupRefusal([object[]]$Output) {
+    foreach ($item in $Output) {
+        $line = [string]$item
+        if ($line -cmatch '^A9 refused: [A-Za-z0-9 _.,:/\\()\-]{1,240}$') { return $line }
+    }
+    return $null
+}
 function Get-AydraStartupInputs([string]$Repo,[string]$Root,[string]$Server) {
     $python = Get-Command python.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
     $argsList = @('-B',(Join-Path $Repo 'deployment/docker/AydraStartup.py'),'--repo',$Repo)
     if ($Root) { $argsList += @('--root',$Root) }
     if ($Server) { $argsList += @('--server',$Server) }
     if ($Root -and $script:AydraSyncRecoveryHash) { $argsList += @('--sync-recovery-sha',$script:AydraSyncRecoveryHash) }
-    $result = @(& $python.Source @argsList)
-    if ($LASTEXITCODE -ne 0 -or $result.Count -ne 1 -or $result[0] -cnotmatch '^[0-9a-f]{64}$') { throw 'A9 startup checks refused. Review sources or recover-maintenance.' }
+    $result = @(& $python.Source @argsList 2>&1)
+    $exitCode = $LASTEXITCODE
+    if ($exitCode -ne 0 -or $result.Count -ne 1 -or $result[0] -cnotmatch '^[0-9a-f]{64}$') {
+        $refusal = Get-AydraStartupRefusal $result
+        if ($refusal) { throw $refusal }
+        throw 'A9 startup checks refused; diagnostic unavailable. Review sources or recover-maintenance.'
+    }
     return $result[0]
 }
 function Assert-AydraStartupInputs([string]$Repo,[string]$Expected) {

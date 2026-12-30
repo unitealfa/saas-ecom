@@ -49,11 +49,11 @@ final class CustomerShippingRateController extends Controller
 
                 continue;
             }
-            foreach (collect($rows)->groupBy(fn (array $rate): string => $rate['service'].'|'.$rate['delivery_mode']) as $key => $rates) {
+            foreach (collect($rows)->groupBy(fn (array $rate): string => $rate['service'].'|'.$rate['delivery_mode']) as $key => $groupedRates) {
                 [$service, $deliveryMode] = explode('|', $key, 2);
                 $carrierRateGroups[] = [
                     'carrier' => $carrier['name'], 'service' => $service, 'delivery_mode' => $deliveryMode,
-                    'rates' => $rates->all(),
+                    'rates' => $groupedRates->all(),
                 ];
             }
         }

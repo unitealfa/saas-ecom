@@ -100,6 +100,9 @@ def inputs(repo):
     reviewed_sources = {
         'database/seeders/Central/FreePlanSeeder.php': '57b8ae93ca6c2090cc67ff18b4bafb917608fdaba41c5611b5875fc0c9ca5009',
         'database/seeders/Central/LandingPageQuotaFeatureSeeder.php': '94e9c7930eabec58e8611f88dc6ca97dfa26ae706200ca72ab5bce53fdf1e91c',
+        # Exact reviewed orchestration changes for the shipping quota seeder.
+        'database/seeders/Central/DockerInitialSeeder.php': '175a6e240fcd30fe22fe6d6a7deb5206fa10cb5663335e30dc2ea995facfd4c2',
+        'database/seeders/DatabaseSeeder.php': '7fd4e0cf1edd436bcc95b5a015236371f116e22415de8bafddc76e2b4e168e90',
         **a7_sources,
     }
     bad = [r for r in report['seeders']
@@ -170,13 +173,17 @@ def check_incident(root, recovery_sha=None):
 
 def ready(repo, root, server, recovery_sha=None):
     check_incident(root, recovery_sha)
-    value = inputs(repo)
-    selection = pending_plan(plan(repo), root / 'dev', server)
-    require(not selection['selected'], 'Seeders still pending; startup refused')
-    scan_free_plan_receipts(root / 'dev', server, free_plan_qualification(repo))
-    require(inputs(repo) == value, 'Sources changed during startup verification')
-    check_incident(root, recovery_sha)
-    return value
+    for attempt in range(2):
+        check_incident(root, recovery_sha)
+        value = inputs(repo)
+        selection = pending_plan(plan(repo), root / 'dev', server)
+        require(not selection['selected'], 'Seeders still pending; startup refused')
+        scan_free_plan_receipts(root / 'dev', server, free_plan_qualification(repo))
+        if inputs(repo) == value:
+            check_incident(root, recovery_sha)
+            return value
+
+    raise ValueError('Sources changed during startup verification')
 
 
 def verify_demo_inputs(repo, root):
@@ -344,8 +351,12 @@ class Tests(unittest.TestCase):
         self.pending.return_value={'selected':[{'name':'A'}]}; self.assertRaises(ValueError,ready,self.repo,self.root,'server')
     def test_free_plan_incident_refuses_startup(self):
         self.free_history.side_effect=ValueError('incomplete free plan'); self.assertRaises(ValueError,ready,self.repo,self.root,'server')
+    def test_ready_retries_one_transient_source_change(self):
+        self.hot.side_effect=[{}, {'app/A.php':((1,2,3),'z')}, {'app/A.php':((1,2,3),'z')}, {'app/A.php':((1,2,3),'z')}]
+        self.assertRegex(ready(self.repo,self.root,'server'), r'^[0-9a-f]{64}$')
     def test_drift(self):
-        self.hot.side_effect=[{}, {'app/A.php':((1,2,3),'z')}]; self.assertRaises(ValueError,ready,self.repo,self.root,'server')
+        self.hot.side_effect=[{}, {'app/A.php':((1,2,3),'z')}, {'app/A.php':((1,2,3),'z')}, {'app/A.php':((1,2,3),'y')}]
+        self.assertRaisesRegex(ValueError, 'Sources changed during startup verification', ready,self.repo,self.root,'server')
     def test_marker(self):
         import tempfile
         with tempfile.TemporaryDirectory() as d:

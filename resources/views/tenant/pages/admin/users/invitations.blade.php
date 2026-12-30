@@ -7,7 +7,8 @@
             <form method="POST" action="{{ route('tenant.admin.team.invitations.store', absolute: false) }}" class="rounded border p-4 space-y-3">
                 @csrf
                 <label class="block">E-mail <input required type="email" name="email" class="rounded border p-2 text-zinc-900"></label>
-                <label class="block">Profil initial <select required name="role" class="rounded border p-2 text-zinc-900"><option value="">Choisir</option>@foreach($roles as $role)<option value="{{ $role->uuid }}">{{ $role->label }}</option>@endforeach</select></label>
+                @php($selectedRole = old('role'))
+                <label class="block">Profil initial <select required name="role" class="rounded border p-2 text-zinc-900"><option value="">Choisir</option>@foreach($roles as $role)<option value="{{ $role->uuid }}" @selected((string) $selectedRole === (string) $role->uuid)>{{ $role->label }}</option>@endforeach</select></label>
                 <button class="rounded border p-2">Envoyer une invitation</button>
             </form>
         @endcan
@@ -23,6 +24,11 @@
                 @can('resend', $invite)
                     <form method="POST" action="{{ route('tenant.admin.team.invitations.resend', $invite, false) }}" class="inline">
                         @csrf <input type="hidden" name="expected_state" value="{{ $service->state($invite) }}"><button class="rounded border p-2">Renvoyer</button>
+                    </form>
+                @endcan
+                @can('delete', $invite)
+                    <form method="POST" action="{{ route('tenant.admin.team.invitations.destroy', $invite, false) }}" class="inline" onsubmit="return confirm('Supprimer définitivement cette invitation révoquée ?')">
+                        @csrf @method('DELETE') <input type="hidden" name="expected_state" value="{{ $service->state($invite) }}"><button class="rounded border p-2 text-red-700">Supprimer</button>
                     </form>
                 @endcan
             </div>

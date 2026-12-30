@@ -71,7 +71,7 @@ try {
         @'
 AYDRA (local Docker Desktop Linux)
   .\aydra.ps1 install dev [-HistoricalDirectory <actual historical secret folder>]
-  .\aydra.ps1 dev [-NoWatch] [-Manual] [-NoDemo]  # A9 automatic reviewed additive maintenance + DEV demo
+  .\aydra.ps1 dev [-NoWatch] [-Manual] [-NoDemo]  # A9 guarded central migrations, reviewed seeders + DEV demo
   .\aydra.ps1 install stable [-StablePort 18083]
   .\aydra.ps1 stable [-StablePort 18083]
   # STABLE checks for updates automatically.

@@ -11,6 +11,11 @@ require __DIR__.'/../../vendor/autoload.php';
 $app = require __DIR__.'/../../bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
 [$script, $central, $tenantId, $actorId, $orderUuid, $revisionUuid, $itemUuid, $variantUuid, $hold] = $argv;
+$mode = $argv[9] ?? 'variant';
+$quantity = (int) ($argv[10] ?? 1);
+if (! in_array($mode, ['variant', 'product', 'quantity'], true)) {
+    throw new LogicException('Unsupported isolated order change mode.');
+}
 if (! app()->environment('testing') || ! preg_match('/^aydra_test_[a-f0-9]{12}_central_[a-f0-9]+$/D', $central)) {
     throw new LogicException('Worker accepts isolated test databases only.');
 }
@@ -25,8 +30,15 @@ $actor = User::findOrFail((int) $actorId);
 echo "started\n";
 flush();
 try {
-    DB::connection('tenant')->transaction(function () use ($actor, $orderUuid, $revisionUuid, $itemUuid, $variantUuid, $hold): void {
-        app(OrderVariantChange::class)->change($actor, $orderUuid, 1, $revisionUuid, $itemUuid, $variantUuid);
+    DB::connection('tenant')->transaction(function () use ($actor, $orderUuid, $revisionUuid, $itemUuid, $variantUuid, $hold, $mode, $quantity): void {
+        $changes = app(OrderVariantChange::class);
+        if ($mode === 'product') {
+            $changes->replaceProduct($actor, $orderUuid, 1, $revisionUuid, $itemUuid, $variantUuid);
+        } elseif ($mode === 'quantity') {
+            $changes->changeQuantity($actor, $orderUuid, 1, $revisionUuid, $itemUuid, $quantity);
+        } else {
+            $changes->change($actor, $orderUuid, 1, $revisionUuid, $itemUuid, $variantUuid);
+        }
         echo "changed\n";
         flush();
         if ($hold === '1') {

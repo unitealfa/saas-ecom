@@ -12,6 +12,7 @@ use App\Models\Central\Plans\PlanFeature;
 use App\Models\Central\Subscriptions\Subscription;
 use App\Models\Central\Tenants\Tenant;
 use App\Models\Tenant\Roles\Role;
+use App\Models\Tenant\Shipping\ShippingProvider;
 use App\Models\Tenant\Users\TeamInvitation;
 use App\Models\Tenant\Users\User;
 use Illuminate\Validation\ValidationException;
@@ -33,6 +34,9 @@ final class TenantQuotaService
         // Legacy subscriptions retain their original one-page-per-product rule.
         // An explicit inactive grant is different from an absent legacy grant.
         $feature = Feature::withTrashed()->where('code', $featureCode)->first();
+        if ($feature === null && in_array($featureCode, [Feature::SHIPPING_CARRIERS_CODE, Feature::SHIPPING_PRIVATE_COURIERS_CODE], true)) {
+            return null;
+        }
         if ($perProduct && $feature === null) {
             return 1;
         }
@@ -41,7 +45,10 @@ final class TenantQuotaService
         }
         // Ces quotas commerciaux comptent une occupation par base boutique,
         // et jamais des permissions Spatie individuelles.
-        if (in_array($featureCode, [Feature::TEAM_CUSTOM_ROLES_CODE, Feature::TEAM_MEMBERS_CODE, Feature::CART_LIFETIME_CODE, Feature::PRODUCTS_CODE, Feature::LANDING_PAGES_CODE, Feature::LANDING_PAGE_URLS_CODE, Feature::LANDING_PAGES_PER_PRODUCT_CODE], true)
+        if (in_array($featureCode, [Feature::TEAM_CUSTOM_ROLES_CODE, Feature::TEAM_MEMBERS_CODE,
+            Feature::SHIPPING_CARRIERS_CODE, Feature::SHIPPING_PRIVATE_COURIERS_CODE,
+            Feature::CART_LIFETIME_CODE, Feature::PRODUCTS_CODE, Feature::LANDING_PAGES_CODE,
+            Feature::LANDING_PAGE_URLS_CODE, Feature::LANDING_PAGES_PER_PRODUCT_CODE], true)
             && ($feature->value_type !== ValueTypeEnum::QUANTITY
                 || $feature->quota_scope !== QuotaScopeEnum::TENANT
                 || $feature->period !== PeriodEnum::LIFETIME)) {
@@ -58,11 +65,36 @@ final class TenantQuotaService
                 return 0;
             }
         }
+        if ($entitlement === null && in_array($featureCode, [Feature::SHIPPING_CARRIERS_CODE, Feature::SHIPPING_PRIVATE_COURIERS_CODE], true)) {
+            return null;
+        }
         if ($entitlement === null || ! $entitlement->is_active) {
             throw ValidationException::withMessages(['quota' => 'Fonctionnalité non comprise dans l’offre.']);
         }
 
         return $entitlement->limit === null ? null : (int) $entitlement->limit;
+    }
+
+    /** Call only while holding the local shop.singleton=1 lock. */
+    public function assertCanSelectCarriers(int $selected): void
+    {
+        $limit = $this->limit(Feature::SHIPPING_CARRIERS_CODE);
+        if ($limit !== null && $selected > $limit) {
+            throw ValidationException::withMessages(['carriers' => "Limite de l’offre atteinte : {$limit} transporteur(s) maximum."]);
+        }
+    }
+
+    /** Call only while holding the local shop.singleton=1 lock. */
+    public function assertCanAddPrivateCourier(?ShippingProvider $existing = null): void
+    {
+        if ($existing !== null && ! $existing->trashed() && $existing->quota_disabled_at === null) {
+            return;
+        }
+        $limit = $this->limit(Feature::SHIPPING_PRIVATE_COURIERS_CODE);
+        $used = ShippingProvider::query()->whereIn('type', [2, 3])->whereNull('quota_disabled_at')->count();
+        if ($limit !== null && $used >= $limit) {
+            throw ValidationException::withMessages(['quota' => "Limite de l’offre atteinte : {$limit} livreur(s) privé(s) maximum."]);
+        }
     }
 
     /** Call only while holding the local shop.singleton=1 lock. */

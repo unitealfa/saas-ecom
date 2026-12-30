@@ -19,11 +19,12 @@ class DefineOrderDeliveryRequest extends FormRequest
             'expected_version' => ['required', 'integer', 'min:0'],
             'revision_uuid' => ['required', 'uuid'],
             'delivery_mode' => ['required', 'integer', 'in:1,2'],
-            'delivery_source' => ['nullable', 'in:carrier,shop'],
+            'delivery_source' => ['nullable', 'in:carrier,shop,private_courier'],
             'carrier_uuid' => ['nullable', 'required_if:delivery_source,carrier', 'uuid'],
+            'private_courier_uuid' => ['nullable', 'required_if:delivery_source,private_courier', 'uuid'],
             'address' => ['required_if:delivery_mode,1', 'nullable', 'string', 'max:1000'],
             'pickup_point_uuid' => ['required_if:delivery_mode,2', 'nullable', 'uuid'],
-            'customer_shipping_fee' => ['required', 'numeric', 'min:0', 'max:999999.99', 'decimal:0,2'],
+            'customer_shipping_fee' => ['nullable', 'required_if:delivery_source,private_courier', 'numeric', 'min:0', 'max:999999.99', 'decimal:0,2'],
         ];
     }
 }

@@ -10,9 +10,12 @@ use App\Services\Central\Plans\FreePlanCatalog;
 use App\Services\Central\Plans\FreePlanTeamQuotaService;
 use Database\Seeders\Central\AuthorizationSeeder;
 use Database\Seeders\Central\FreePlanSeeder;
+use Database\Seeders\Central\TenantShippingQuotaFeatureSeeder;
 use Database\Seeders\Central\TenantTeamQuotaFeatureSeeder;
 
 test('complete free plan replaces the commercial offer without changing historical subscriptions', function (): void {
+    $this->seed(TenantTeamQuotaFeatureSeeder::class);
+    $this->seed(TenantShippingQuotaFeatureSeeder::class);
     $old = Plan::factory()->create(['code' => 'free', 'name' => 'Gratuit', 'is_default' => true]);
     $paid = Plan::factory()->create(['monthly_price' => '100.00', 'annual_price' => '1000.00']);
     Feature::factory()->create(['is_active' => true]);
@@ -52,9 +55,10 @@ test('complete free plan replaces the commercial offer without changing historic
 // Aucune exécution automatique. Ce projet utilise MySQL temporaire isolé pour les tests.
 
 test('free offer team quotas create an active version while preserving historical subscriptions and shop quota', function (): void {
+    $this->seed(TenantTeamQuotaFeatureSeeder::class);
+    $this->seed(TenantShippingQuotaFeatureSeeder::class);
     $this->seed(FreePlanSeeder::class);
     $this->seed(AuthorizationSeeder::class);
-    $this->seed(TenantTeamQuotaFeatureSeeder::class);
     $actor = User::factory()->create();
     $actor->assignRole(Role::findByName('root', 'central'));
 
@@ -80,6 +84,8 @@ test('free offer team quotas create an active version while preserving historica
         'expected_latest_version' => $current->version,
         'max_roles' => 4,
         'max_members' => 10,
+        'max_carriers' => 2,
+        'max_private_couriers' => 3,
     ]);
 
     expect($draft->version)->toBe($current->version + 1)
@@ -97,6 +103,8 @@ test('free offer team quotas create an active version while preserving historica
     $features = $activated->features()->with('feature')->get()->keyBy(fn (PlanFeature $row) => $row->feature->code);
     expect($features->get(Feature::SHOPS_CODE)->limit)->toBe(2)
         ->and($features->get(Feature::TEAM_CUSTOM_ROLES_CODE)->limit)->toBe(4)
-        ->and($features->get(Feature::TEAM_MEMBERS_CODE)->limit)->toBe(10);
+        ->and($features->get(Feature::TEAM_MEMBERS_CODE)->limit)->toBe(10)
+        ->and($features->get(Feature::SHIPPING_CARRIERS_CODE)->limit)->toBe(2)
+        ->and($features->get(Feature::SHIPPING_PRIVATE_COURIERS_CODE)->limit)->toBe(3);
     expect($current->fresh()->is_active)->toBeFalse();
 });

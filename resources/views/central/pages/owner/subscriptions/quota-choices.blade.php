@@ -21,7 +21,11 @@
                 </form>
             @else
                 @php
-                    $headings = ['shops' => 'Boutiques à conserver', 'roles' => 'Rôles à conserver', 'members' => 'Membres à conserver', 'products' => 'Produits à conserver'];
+                    $headings = [
+                        'shops' => 'Boutiques à conserver', 'roles' => 'Rôles à conserver',
+                        'members' => 'Membres à conserver', 'products' => 'Produits à conserver',
+                        'carriers' => 'Transporteurs à conserver', 'private_couriers' => 'Livreurs privés à conserver',
+                    ];
                     $restoreInput = is_scalar(old('version')) && (string) old('version') === (string) $version;
                     $oldChoices = is_string(old('encoded_choices')) ? json_decode(old('encoded_choices'), true) : old('choices', []);
                 @endphp

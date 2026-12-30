@@ -33,7 +33,7 @@ URL DEV : http://aydra-dev.localhost:8080. Attendre `AYDRA SYNC ACTIF` avant les
 
 ## 3. Migrations, seeders et sauvegardes
 
-A9 consulte SQL avant le démarrage normal. En l'absence de maintenance, la session démarre. Si une migration centrale est en attente, le parcours prévoit une sauvegarde portable, une répétition sur clone et une confirmation explicite avant application DEV. Les seeders additifs qualifiés en attente sont traités séparément des migrations centrales. Lire les rapports avant de répondre aux confirmations. Annuler si le plan est inattendu.
+A9 consulte SQL avant le démarrage normal. Lorsqu'une migration centrale ou un seeder A7 qualifié est en attente, `.\aydra.ps1 dev` lance automatiquement le parcours A6 : sauvegarde portable vérifiée, répétition sur clone, comparaison des sources et résultats, puis application DEV seulement si toutes les preuves concordent. Aucun prompt REHEARSE/APPLY-DEV n'est demandé dans ce démarrage normal. Un refus ou une incohérence laisse DEV arrêté avec ses preuves de récupération. Les commandes `maintain` lancées séparément conservent leurs confirmations explicites. Les migrations tenant restent gérées par les déploiements Laravel et leur réglage dédié ; elles ne sont pas exécutées par la boucle A6 centrale.
 
 | Commande | Effet |
 |---|---|
