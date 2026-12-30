@@ -46,6 +46,10 @@ class Feature extends Model
 
     public const string TEAM_MEMBERS_CODE = 'team.members';
 
+    public const string SHIPPING_CARRIERS_CODE = 'shipping.carriers';
+
+    public const string SHIPPING_PRIVATE_COURIERS_CODE = 'shipping.private_couriers';
+
     public const string CART_LIFETIME_CODE = 'shop.cart_lifetime_days';
 
     public const string DOMAINS_CODE = 'shop.additional_domains';
@@ -93,7 +97,8 @@ class Feature extends Model
     public function isSystem(): bool
     {
         return in_array($this->code, [
-            self::SHOPS_CODE, self::PRODUCTS_CODE, self::TEAM_CUSTOM_ROLES_CODE, self::TEAM_MEMBERS_CODE, self::CART_LIFETIME_CODE, self::DOMAINS_CODE,
+            self::SHOPS_CODE, self::PRODUCTS_CODE, self::TEAM_CUSTOM_ROLES_CODE, self::TEAM_MEMBERS_CODE,
+            self::SHIPPING_CARRIERS_CODE, self::SHIPPING_PRIVATE_COURIERS_CODE, self::CART_LIFETIME_CODE, self::DOMAINS_CODE,
             self::LANDING_PAGES_CODE, self::LANDING_PAGE_URLS_CODE, self::LANDING_PAGES_PER_PRODUCT_CODE,
         ], true);
     }

@@ -22,4 +22,20 @@ final class OrderLabels
     {
         return $value === null ? 'Non renseigné' : ($labels[(int) $value] ?? 'Code inconnu ('.$value.')');
     }
+
+    public static function orderStatus(mixed $commercialStatus, mixed $shipmentStatus, bool $cancelled): string
+    {
+        if ($cancelled) {
+            return 'Annulée';
+        }
+
+        return match ((int) $shipmentStatus) {
+            1, 2, 3, 4, 5 => 'En cours de livraison',
+            6 => 'Livrée',
+            7 => 'En retour',
+            8 => 'Retournée',
+            9, 11 => 'Échec de livraison',
+            default => self::label(self::STATUSES, $commercialStatus),
+        };
+    }
 }

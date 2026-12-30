@@ -92,15 +92,35 @@ test('a new invitee completes the account form and enters the shop with the invi
         'is_primary' => true, 'verification_status' => VerificationStatusEnum::VERIFIED, 'verified_at' => now()]);
     $base = rtrim($domain->publicUrl(), '/');
 
-    $invitation = $shop->run(function () use ($owner, $shop): TeamInvitation {
+    [$actor, $invitation] = $shop->run(function () use ($owner, $shop): array {
         $actor = app(OwnerLoginService::class)->accept($owner->uuid, $shop->uuid, hash('sha256', $owner->email));
         $role = Role::createWithPermissions('profile-reader', ['shop.profile.view' => 30]);
 
-        return app(TeamInvitationService::class)->send($actor, 'member@example.test', $role);
+        return [$actor, app(TeamInvitationService::class)->send($actor, 'member@example.test', $role)];
     });
+    $replacement = $shop->run(function () use ($actor, $invitation): TeamInvitation {
+        $service = app(TeamInvitationService::class);
+
+        return $service->resend($actor, $invitation, $service->state($invitation));
+    });
+    $shop->run(function () use ($actor, $invitation, $replacement): void {
+        expect($invitation->refresh()->revoked_at)->not->toBeNull()
+            ->and($replacement->refresh()->revoked_at)->toBeNull();
+        $service = app(TeamInvitationService::class);
+        $service->deleteRevoked($actor, $invitation, $service->state($invitation));
+        expect(TeamInvitation::whereKey($invitation->id)->exists())->toBeFalse()
+            ->and(TeamInvitation::where('email', $replacement->email)->whereNull('accepted_at')
+                ->whereNull('revoked_at')->count())->toBe(1);
+    });
+    $invitation = $replacement;
     $url = '';
-    Notification::assertSentOnDemand(TeamInvitationNotification::class, function ($notification, $channels, $recipient) use (&$url): bool {
-        $url = $notification->toMail($recipient)->actionUrl;
+    Notification::assertSentOnDemand(TeamInvitationNotification::class, function ($notification, $channels, $recipient) use (&$url, $replacement): bool {
+        $candidate = $notification->toMail($recipient)->actionUrl;
+        if (! str_contains($candidate, '/invitations/'.$replacement->uuid.'?')) {
+            return false;
+        }
+
+        $url = $candidate;
 
         return true;
     });

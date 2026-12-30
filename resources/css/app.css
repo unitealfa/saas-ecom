@@ -99,6 +99,77 @@ html.dark .aydra-required-mark { color: #fda29b; }
 
 .aydra-required-mark { color: #b42318; font-weight: 700; }
 
+/* Détail commande : reprend la palette de la maquette dans le shell AYDRA. */
+.aydra-order-page {
+    --order-bg: #f2fbfd;
+    --order-surface: #fff;
+    --order-surface-low: #e7eff1;
+    --order-surface-high: #e1eaec;
+    --order-text: #151d1f;
+    --order-muted: #45464e;
+    --order-outline: #c6c6ce;
+    --order-primary: #000;
+    --order-danger: #ba1a1a;
+    color: var(--order-text);
+    font-family: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif;
+}
+
+.dark .aydra-order-page {
+    --order-bg: #0c1516;
+    --order-surface: #151d1f;
+    --order-surface-low: #192123;
+    --order-surface-high: #232b2d;
+    --order-text: #dbe4e6;
+    --order-muted: #c6c6ce;
+    --order-outline: #45464e;
+    --order-primary: #bac6ec;
+    --order-danger: #ffb4ab;
+}
+
+.aydra-order-page .aydra-order-card {
+    border: 1px solid var(--order-outline);
+    border-radius: 14px;
+    background: var(--order-surface);
+    padding: 24px;
+}
+
+.aydra-order-page .aydra-order-dashboard {
+    display: grid;
+    gap: 16px;
+    grid-template-areas: 'items' 'client' 'delivery' 'totals' 'decision' 'shipment' 'history';
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.aydra-order-page .aydra-order-overview { display: contents; }
+.aydra-order-page .aydra-order-items { grid-area: items; }
+.aydra-order-page .aydra-order-client { grid-area: client; }
+.aydra-order-page .aydra-order-delivery-summary { grid-area: delivery; }
+.aydra-order-page .aydra-order-totals { grid-area: totals; }
+.aydra-order-page .aydra-order-decision { grid-area: decision; align-self: start; }
+.aydra-order-page .aydra-order-shipment { grid-area: shipment; }
+.aydra-order-page .aydra-order-history { grid-area: history; }
+.aydra-order-page .aydra-order-summary dt { color: var(--order-muted); }
+.aydra-order-page .aydra-order-summary dd { text-align: right; }
+.aydra-order-page .aydra-order-disclosure { border: 1px solid var(--order-outline); border-radius: 10px; background: var(--order-surface); }
+.aydra-order-page .aydra-order-disclosure > summary { cursor: pointer; list-style: none; padding: 10px 12px; font-size: 13px; font-weight: 600; }
+.aydra-order-page .aydra-order-disclosure > summary::-webkit-details-marker { display: none; }
+.aydra-order-page .aydra-order-disclosure[open] > summary { border-bottom: 1px solid var(--order-outline); }
+.aydra-order-page .aydra-order-disclosure > form { padding: 12px; }
+.aydra-order-page .aydra-order-number, .aydra-order-page .aydra-order-money { font-family: ui-monospace, 'Cascadia Code', 'Source Code Pro', monospace; font-variant-numeric: tabular-nums; }
+.aydra-order-page .aydra-order-heading { font-family: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif; }
+
+@media (min-width: 1024px) {
+    .aydra-order-page .aydra-order-dashboard {
+        grid-template-areas: 'items client' 'items delivery' 'items totals' 'items decision' 'shipment decision' 'history history';
+        grid-template-columns: minmax(0, 1.45fr) minmax(320px, .85fr);
+        align-items: start;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .aydra-order-page *, .aydra-order-page *::before, .aydra-order-page *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; }
+}
+
 /* La page de connexion reprend la palette centrale sans modifier les autres parcours d'authentification. */
 .aydra-login {
     --color-accent: #3459da;

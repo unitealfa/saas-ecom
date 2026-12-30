@@ -40,6 +40,12 @@ final class RoleManager
                 if ($current !== null && ! hash_equals($this->state($current), $data['expected_state'] ?? '')) {
                     throw ValidationException::withMessages(['expected_state' => 'Profil modifié. Rechargez la page.']);
                 }
+                $isCourierProfile = $current !== null
+                    && $current->name === Role::DEFAULT_COURIER_ROLE_NAME
+                    && $current->is_system && $current->is_protected && ! $current->is_super_admin;
+                if ($isCourierProfile && $data['name'] !== $current->name) {
+                    throw ValidationException::withMessages(['name' => 'Le code du profil système Livreur ne peut pas être modifié.']);
+                }
                 $ids = [];
                 foreach ($data['permissions'] as $uuid => $days) {
                     $permission = Permission::where('uuid', $uuid)->firstOrFail();
@@ -61,7 +67,8 @@ final class RoleManager
                     ->when($current !== null, fn ($query) => $query->where('id', '<>', $current->id))->exists()) {
                     throw ValidationException::withMessages(['name' => 'Nom ou composition déjà utilisé dans cette boutique.']);
                 }
-                if (in_array($data['name'], ['root', 'super-admin', 'system', 'owner'], true)) {
+                if (in_array($data['name'], ['root', 'super-admin', 'system', 'owner', Role::DEFAULT_COURIER_ROLE_NAME], true)
+                    && ! $isCourierProfile) {
                     throw ValidationException::withMessages(['name' => 'Nom de profil réservé.']);
                 }
                 $current ??= new Role;
@@ -96,14 +103,17 @@ final class RoleManager
             if (! hash_equals($this->state($role), $expected)) {
                 throw ValidationException::withMessages(['expected_state' => 'Profil modifié. Rechargez.']);
             }
-            if (DB::connection('tenant')->table('model_has_roles')->where('role_id', $role->id)->exists()
-                || DB::connection('tenant')->table('team_invitations')->where('initial_role_id', $role->id)->exists()) {
-                throw ValidationException::withMessages(['role' => 'Profil toujours utilisé ou référencé par une invitation.']);
+            if (DB::connection('tenant')->table('team_invitations')->where('initial_role_id', $role->id)->exists()) {
+                throw ValidationException::withMessages(['role' => 'Ce profil est encore référencé par une invitation. Révoquez puis supprimez les invitations concernées avant de supprimer le profil.']);
             }
+            $assignments = DB::connection('tenant')->table('model_has_roles')->where('role_id', $role->id);
+            $membersDisassociated = $assignments->count();
+            $assignments->delete();
             $role->permissionComposition()->detach();
             $role->delete();
             activity()->causedBy($actor)->event('tenant_role_deleted')
-                ->withProperties(['role_uuid' => $role->uuid])->log('Profil local supprimé');
+                ->withProperties(['role_uuid' => $role->uuid, 'members_disassociated' => $membersDisassociated])
+                ->log('Profil local supprimé');
             DB::connection('tenant')->afterCommit(fn () => app(PermissionRegistrar::class)->forgetCachedPermissions());
         }, 3);
     }

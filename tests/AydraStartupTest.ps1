@@ -2,6 +2,13 @@
 param([Parameter(Mandatory=$true)][string]$Module)
 $ErrorActionPreference='Stop'
 . $Module
+$maintenancePath = Join-Path (Split-Path -Parent $Module) 'AydraMaintenance.ps1'
+$maintenanceSource = [IO.File]::ReadAllText($maintenancePath)
+if ($maintenanceSource -notmatch '\$startup -and \[bool\]\$StartupState\.automatic -and \(\$pending\.Count -gt 0 -or') { throw 'Automatic DEV startup must rehearse pending central migrations.' }
+if ($maintenanceSource -match 'New central migrations require explicit review') { throw 'Automatic DEV startup still requires migration review input.' }
+if ($maintenanceSource -notmatch "Type REHEARSE" -or $maintenanceSource -notmatch "Type APPLY-DEV") { throw 'Explicit maintenance commands must retain their confirmations.' }
+if ((Get-AydraStartupRefusal @('A9 refused: Seeder review required: SamexShippingRateSeeder.php')) -cne 'A9 refused: Seeder review required: SamexShippingRateSeeder.php') { throw 'A9 refusal detail was not preserved' }
+if (Get-AydraStartupRefusal @('A9 refused: password=private-value')) { throw 'A9 refusal exposed an unsafe diagnostic' }
 $script:scenario=@()
 $script:calls=0
 $script:root=Join-Path ([IO.Path]::GetTempPath()) ('aydra-a9-test-'+[guid]::NewGuid().ToString('N'))

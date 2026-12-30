@@ -43,6 +43,7 @@ class DockerInitialSeeder extends Seeder
             SamexGeoMappingSeeder::class,
             SamexShippingRateSeeder::class,
             TenantTeamQuotaFeatureSeeder::class,
+            TenantShippingQuotaFeatureSeeder::class,
             DomainQuotaFeatureSeeder::class,
             CartLifetimeFeatureSeeder::class,
             ProductQuotaFeatureSeeder::class,

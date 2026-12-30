@@ -43,10 +43,7 @@ final class TeamInvitationService
             $actor = User::whereKey($actor->id)->lockForUpdate()->firstOrFail();
             $role = Role::whereKey($role->id)->lockForUpdate()->firstOrFail();
             Gate::forUser($actor)->authorize('create', TeamInvitation::class);
-            Gate::forUser($actor)->authorize('assign', $role);
-            foreach ($role->permissionComposition()->get() as $permission) {
-                abort_unless($actor->can($permission->name), 403);
-            }
+            $this->assertCanAssignRole($actor, $role);
             $existing = User::withTrashed()->where('email', $email)->first();
             if (mb_strtolower($actor->email) === $email
                 || ($existing !== null && (! TenantAccess::editableEmployee($existing) || ! TenantAccess::active($existing)))) {
@@ -94,6 +91,23 @@ final class TeamInvitationService
         }, 3);
     }
 
+    public function deleteRevoked(User $actor, TeamInvitation $invite, string $expected): void
+    {
+        DB::connection('tenant')->transaction(function () use ($actor, $invite, $expected): void {
+            Shop::where('singleton', 1)->lockForUpdate()->firstOrFail();
+            $actor = User::whereKey($actor->id)->lockForUpdate()->firstOrFail();
+            $invite = TeamInvitation::whereKey($invite->id)->lockForUpdate()->firstOrFail();
+            Gate::forUser($actor)->authorize('delete', $invite);
+            if (! hash_equals($this->state($invite), $expected)) {
+                throw ValidationException::withMessages(['expected_state' => 'Invitation modifiée. Rechargez.']);
+            }
+
+            activity()->causedBy($actor)->performedOn($invite)->event('team_invitation_deleted')
+                ->log('Invitation révoquée supprimée');
+            $invite->delete();
+        }, 3);
+    }
+
     public function resend(User $actor, TeamInvitation $invite, string $expected): TeamInvitation
     {
         abort_unless(config('mail.default') !== 'log', 503, 'Configurer un transport e-mail non journalisé.');
@@ -108,11 +122,15 @@ final class TeamInvitationService
                 throw ValidationException::withMessages(['expected_state' => 'Invitation modifiée. Rechargez.']);
             }
             $role = Role::whereKey($current->initial_role_id)->lockForUpdate()->firstOrFail();
-            Gate::forUser($actor)->authorize('assign', $role);
-            foreach ($role->permissionComposition()->get() as $permission) {
-                abort_unless($actor->can($permission->name), 403);
-            }
+            $this->assertCanAssignRole($actor, $role);
             $this->quotas->assertCanReserveSeat($current->email);
+            TeamInvitation::where('email', $current->email)->where('id', '<>', $current->id)
+                ->whereNull('accepted_at')->whereNull('revoked_at')->where('expires_at', '>', now())
+                ->lockForUpdate()->get()->each(function (TeamInvitation $duplicate) use ($actor): void {
+                    $duplicate->forceFill(['revoked_at' => now()])->save();
+                    activity()->causedBy($actor)->performedOn($duplicate)->event('team_invitation_revoked')
+                        ->log('Invitation en attente remplacée');
+                });
             $current->forceFill(['revoked_at' => now()])->save();
             $replacement = new TeamInvitation;
             $replacement->forceFill([
@@ -157,10 +175,7 @@ final class TeamInvitationService
             abort_unless((int) $role->permission_version === (int) $invite->role_permission_version, 409);
             $inviter = User::whereKey($invite->invited_by_id)->lockForUpdate()->firstOrFail();
             Gate::forUser($inviter)->authorize('create', TeamInvitation::class);
-            Gate::forUser($inviter)->authorize('assign', $role);
-            foreach ($role->permissionComposition()->get() as $permission) {
-                abort_unless($inviter->can($permission->name), 403);
-            }
+            $this->assertCanAssignRole($inviter, $role);
             $this->quotas->assertCanReserveSeat($invite->email, accepting: true);
             $member = User::withTrashed()->where('email', $invite->email)->lockForUpdate()->first();
             $sessionUser = Auth::guard('tenant')->user();
@@ -195,5 +210,23 @@ final class TeamInvitationService
         ), tenant: true);
 
         return $member;
+    }
+
+    private function assertCanAssignRole(User $actor, Role $role): void
+    {
+        Gate::forUser($actor)->authorize('assign', $role);
+        $permissions = $role->permissionComposition()->get();
+        $courierWorkspaceRole = $role->name === Role::DEFAULT_COURIER_ROLE_NAME
+            && $role->is_system && $role->is_protected && $permissions->count() === 1
+            && $permissions->first()->name === 'shop.courier.workspace'
+            && (int) $permissions->first()->pivot->duration_days === 9999;
+
+        foreach ($permissions as $permission) {
+            if ($courierWorkspaceRole && $permission->name === 'shop.courier.workspace') {
+                continue;
+            }
+
+            abort_unless($actor->can($permission->name), 403);
+        }
     }
 }

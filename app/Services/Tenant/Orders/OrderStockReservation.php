@@ -2,9 +2,9 @@
 
 namespace App\Services\Tenant\Orders;
 
+use App\Enums\Tenant\Products\PublicationStatusEnum;
 use App\Models\Tenant\Products\Product;
 use App\Models\Tenant\Products\ProductVariant;
-use App\Enums\Tenant\Products\PublicationStatusEnum;
 use App\Services\Tenant\Stock\StockManager;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -16,17 +16,17 @@ final class OrderStockReservation
 {
     public function __construct(private readonly StockManager $stock) {}
 
-    public function reserve(int $orderId, int $revisionId): void
+    public function reserve(int $orderId, int $revisionId, ?int $actorId = null): void
     {
-        $this->change($orderId, $revisionId, true);
+        $this->change($orderId, $revisionId, true, $actorId);
     }
 
-    public function release(int $orderId, int $revisionId): void
+    public function release(int $orderId, int $revisionId, ?int $actorId = null): void
     {
-        $this->change($orderId, $revisionId, false);
+        $this->change($orderId, $revisionId, false, $actorId);
     }
 
-    private function change(int $orderId, int $revisionId, bool $reserve): void
+    private function change(int $orderId, int $revisionId, bool $reserve, ?int $actorId): void
     {
         abort_unless(tenancy()->initialized, 403);
         $db = DB::connection('tenant');
@@ -90,6 +90,7 @@ final class OrderStockReservation
             $now = now();
             $db->table('stock_movements')->insert([
                 'uuid' => (string) Str::uuid(), 'variant_id' => $variant->id, 'order_item_id' => $item->id,
+                'actor_id' => $actorId,
                 'variant_sequence' => (int) $db->table('stock_movements')->where('variant_id', $variant->id)
                     ->orderByDesc('variant_sequence')->lockForUpdate()->value('variant_sequence') + 1,
                 'type' => $reserve ? 3 : 4, 'physical_delta' => 0, 'reserved_delta' => $reserve ? $quantity : -$quantity,

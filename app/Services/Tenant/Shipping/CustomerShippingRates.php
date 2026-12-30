@@ -11,6 +11,7 @@ use App\Models\Tenant\Users\User;
 use App\Services\Central\Geography\GeographyCatalog;
 use App\Services\Central\Shipping\ShippingCarrierCatalog;
 use App\Services\Central\Shipping\ShippingRateCatalog;
+use App\Services\Tenant\Authorization\TenantQuotaService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
@@ -19,7 +20,8 @@ use Illuminate\Validation\ValidationException;
 final class CustomerShippingRates
 {
     public function __construct(private readonly GeographyCatalog $geography,
-        private readonly ShippingCarrierCatalog $carriers, private readonly ShippingRateCatalog $rates) {}
+        private readonly ShippingCarrierCatalog $carriers, private readonly ShippingRateCatalog $rates,
+        private readonly TenantQuotaService $quotas) {}
 
     /** @return list<array{uuid:string,code:string,name:string,selected:bool}> */
     public function carrierOptions(): array
@@ -115,6 +117,7 @@ final class CustomerShippingRates
             if ($active->count() !== count($uuids)) {
                 throw ValidationException::withMessages(['carriers' => 'Un transporteur sélectionné est devenu indisponible. Actualisez la page.']);
             }
+            $this->quotas->assertCanSelectCarriers(count($uuids));
 
             $db = DB::connection('tenant');
             $existing = $db->table('shop_carriers')->lockForUpdate()->get()->keyBy('carrier_uuid');

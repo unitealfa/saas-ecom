@@ -691,6 +691,7 @@ shipping_providers {
   json reference_configuration "?"
   datetime last_synced_at "?"
   boolean is_active
+  datetime quota_disabled_at "? ; hors quota sans effacer le livreur"
   timestamp created_at "?"
   timestamp updated_at "?"
   timestamp deleted_at "?"
@@ -2312,9 +2313,9 @@ Le détail de ce qui est attendu et constaté dans un retour. Exemple : sur troi
 | `created_at` | la date où cette ligne a été créée dans la base. |
 | `updated_at` | la date de la dernière modification de cette ligne. Exemple : si tu modifies l’élément aujourd’hui, cette date devient celle d’aujourd’hui. |
 
-### 25. `shipping_providers` — 14 champs
+### 25. `shipping_providers` — 15 champs
 
-Les personnes ou sociétés qui livrent pour la boutique. Exemple : un livreur interne ou EcoTrack, avec le suivi de l’argent qu’ils doivent reverser.
+Les transporteurs et livreurs associés à la boutique. Un livreur privé réutilise un compte tenant (`user_id`) et dispose d’un quota distinct des membres ; son nom et ses coordonnées courantes viennent de `users`, tandis que `shipment_events` conserve les libellés historiques. `quota_disabled_at` met un livreur hors quota sans le supprimer.
 
 | Champ | Explication très simple |
 |---|---|
@@ -2329,6 +2330,7 @@ Les personnes ou sociétés qui livrent pour la boutique. Exemple : un livreur i
 | `reference_configuration` | Les bureaux autorisés/masqués par le commerçant et les exceptions privées de codes de son compte, dans un format JSON limité. Aucun secret ni tarif global dupliqué. |
 | `last_synced_at` | la dernière fois où le SaaS a synchronisé ce compte avec le service externe. Ce champ peut rester vide quand cette information n’est pas nécessaire ou pas encore connue. |
 | `is_active` | indique si l’élément peut encore être utilisé. `true` = oui, `false` = non. |
+| `quota_disabled_at` | La date où le livreur a été mis hors quota sans suppression ; vide signifie qu’il reste dans le quota. |
 | `created_at` | la date où cette ligne a été créée dans la base. |
 | `updated_at` | la date de la dernière modification de cette ligne. Exemple : si tu modifies l’élément aujourd’hui, cette date devient celle d’aujourd’hui. |
 | `deleted_at` | la date où l’élément a été retiré sans effacer son ancienne ligne. Si ce champ est vide, l’élément n’est pas supprimé. |
@@ -2404,9 +2406,9 @@ Le colis envoyé pour une commande et les informations permettant de le suivre. 
 | `merchant_reference` | La référence de colis créée par cette boutique ; elle aide à retrouver ses colis dans le compte transporteur. |
 | `external_reference` | le numéro donné par un système extérieur. Exemple : référence d’un reversement chez le transporteur. Ce champ peut rester vide quand cette information n’est pas nécessaire ou pas encore connue. |
 | `cod_amount` | la somme d’argent correspondant à **COD**. Exemple : `1500` représente 1 500 DA au lancement. |
-| `estimated_cost` | le coût correspondant à **estime**, utilisé pour connaître ce que cela coûte réellement au commerçant. |
+| `estimated_cost` | coût estimé par un transporteur externe, nullable si la livraison privée ne produit pas ce coût. La migration additive `2026_12_29_090200_allow_unknown_private_shipment_cost` rend cette valeur inconnue explicite. |
 | `weight_kg` | le poids en kilogrammes. Ce champ peut rester vide quand cette information n’est pas nécessaire ou pas encore connue. |
-| `is_fragile` | indique si le produit ou la variante doit être traité comme fragile. |
+| `is_fragile` | indique si le produit ou la variante doit être traité comme fragile ; nullable lorsque ce renseignement ne s’applique pas ou n’est pas disponible. |
 | `shipped_at` | la date et l’heure liées à **expediee**. Elle permet de savoir exactement quand cette étape a eu lieu. Ce champ peut rester vide quand cette information n’est pas nécessaire ou pas encore connue. |
 | `carrier_validated_at` | la date et l’heure liées à **validee transporteur**. Elle permet de savoir exactement quand cette étape a eu lieu. Ce champ peut rester vide quand cette information n’est pas nécessaire ou pas encore connue. |
 | `delivered_at` | la date et l’heure liées à **livree**. Elle permet de savoir exactement quand cette étape a eu lieu. Ce champ peut rester vide quand cette information n’est pas nécessaire ou pas encore connue. |

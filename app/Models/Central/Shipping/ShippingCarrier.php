@@ -5,6 +5,7 @@ namespace App\Models\Central\Shipping;
 use App\Concerns\HasPublicUuid;
 use App\Services\Central\Shipping\PickupPointCatalog;
 use App\Services\Central\Shipping\ShippingCarrierCatalog;
+use App\Services\Central\Shipping\ShippingRateCatalog;
 use Carbon\CarbonImmutable;
 use Database\Factories\Central\ShippingCarrierFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;

@@ -1,0 +1,820 @@
+<!DOCTYPE html><html lang="fr"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Détail de la commande — Maison Nord</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'light-primary': '#000000',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#0E1A38',
+        'light-on-primary-container': '#7783A7',
+        'light-secondary': '#4C6079',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#CCE1FF',
+        'light-on-secondary-container': '#50647D',
+        'light-tertiary': '#000000',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#311303',
+        'light-on-tertiary-container': '#AA785F',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F2FBFD',
+        'light-on-background': '#151D1F',
+        'light-surface': '#F2FBFD',
+        'light-surface-dim': '#D3DCDE',
+        'light-surface-bright': '#F2FBFD',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#E7EFF1',
+        'light-surface-container': '#E7EFF1',
+        'light-surface-container-high': '#E1EAEC',
+        'light-surface-container-highest': '#DBE4E6',
+        'light-on-surface': '#151D1F',
+        'light-surface-variant': '#E2E2EB',
+        'light-on-surface-variant': '#45464E',
+        'light-outline': '#76777E',
+        'light-outline-variant': '#C6C6CE',
+        'light-inverse-surface': '#293234',
+        'light-inverse-on-surface': '#E9F2F4',
+        'light-inverse-primary': '#BAC6EC',
+        'light-shadow': '#000000',
+        'light-scrim': '#000000',
+        'dark-primary': '#BAC6EC',
+        'dark-on-primary': '#242F4E',
+        'dark-primary-container': '#051230',
+        'dark-on-primary-container': '#727DA1',
+        'dark-secondary': '#B3C8E5',
+        'dark-on-secondary': '#1D3249',
+        'dark-secondary-container': '#364B63',
+        'dark-on-secondary-container': '#A5BAD7',
+        'dark-tertiary': '#F4BA9D',
+        'dark-on-tertiary': '#4B2713',
+        'dark-tertiary-container': '#270B00',
+        'dark-on-tertiary-container': '#A4735A',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#0C1516',
+        'dark-on-background': '#DBE4E6',
+        'dark-surface': '#0C1516',
+        'dark-surface-dim': '#0C1516',
+        'dark-surface-bright': '#323B3C',
+        'dark-surface-container-lowest': '#071011',
+        'dark-surface-container-low': '#151D1F',
+        'dark-surface-container': '#192123',
+        'dark-surface-container-high': '#232B2D',
+        'dark-surface-container-highest': '#2E3638',
+        'dark-on-surface': '#DBE4E6',
+        'dark-surface-variant': '#45464E',
+        'dark-on-surface-variant': '#C6C6CE',
+        'dark-outline': '#8F9098',
+        'dark-outline-variant': '#45464E',
+        'dark-inverse-surface': '#DBE4E6',
+        'dark-inverse-on-surface': '#293234',
+        'dark-inverse-primary': '#525E7F',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '10px',
+        'lg': '14px',
+        'xl': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Mulish"', 'sans-serif'],
+        'headline': ['"Mulish"', 'sans-serif'],
+        'body': ['"Hanken Grotesk"', 'sans-serif'],
+        'label': ['"Hanken Grotesk"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'headline-sm': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&amp;family=Mulish:wght@600;700&amp;family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; } [hidden] { display: none !important; }</style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex bg-light-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Persistent Sidebar -->
+    <aside class="w-60 shrink-0 min-h-[1024px] bg-light-surface-container-lowest border-r border-light-outline-variant flex flex-col justify-between p-gutter-md" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      
+
+      <div class="pt-gutter-md border-t border-light-outline-variant">
+        
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="flex-1 min-w-0 flex flex-col">
+
+      <!-- Top Header: Order Identity, Statuses & Revision Selector -->
+      <header class="bg-light-surface-container-lowest border-b border-light-outline-variant px-gutter-lg py-gutter-md flex flex-col gap-gutter-md">
+        <div class="flex flex-wrap items-start justify-between gap-gutter-md">
+          <div class="flex flex-col gap-gutter-xs">
+            <div class="flex flex-wrap items-center gap-gutter-sm">
+              <a href="#" class="inline-flex items-center gap-gutter-xs font-label text-label-md text-light-on-surface-variant hover:text-light-on-surface transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_back</span>
+                <span data-design-text-token="label-md">Commandes</span>
+              </a>
+              
+              
+            </div>
+
+            <div class="flex flex-wrap items-center gap-gutter-sm">
+              <h1 data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-on-surface">Commande #2BBCA389</h1>
+              <!-- Computed Status Badge -->
+              <span data-component-id="badge-status" data-component-type="badge" data-component-variant="status" role="status" class="inline-flex items-center px-gutter-sm py-gutter-xs rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant font-label text-label-md">
+                <span data-design-text-token="label-md">En attente de validation</span>
+              </span>
+              <!-- Type & Channel Badges -->
+              
+              
+              
+            </div>
+          </div>
+
+          <!-- Revision Selector & Delivery Link -->
+          
+        </div>
+      </header>
+
+      <!-- Informative Non-Blocking Duplicate Alert & Historical Notice -->
+      
+
+      <!-- Read-only Banner for Older Revisions (Hidden by default) -->
+      <div id="readonly-banner" hidden="" class="bg-light-surface-container-high border-b border-light-outline-variant px-gutter-lg py-gutter-sm flex items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant" aria-hidden="true">lock</span>
+          <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">
+            Vous consultez une révision antérieure en lecture seule. Les formulaires de modification sont masqués.
+          </p>
+        </div>
+        <button id="btn-back-current" type="button" class="font-label text-label-md text-light-on-surface underline underline-offset-2">
+          Revenir à la révision courante
+        </button>
+      </div>
+
+      <!-- Main Grid -->
+      <main class="flex-1 p-gutter-lg max-w-7xl w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+
+        <!-- Left / Primary Column (8 cols) -->
+        <div class="lg:col-span-8 flex flex-col gap-gutter-lg min-w-0">
+
+          <!-- Articles & Inline Modification Forms -->
+          <section aria-label="Articles de la commande" class="rounded-md bg-light-surface-container-lowest border border-light-outline-variant flex flex-col">
+            <header class="px-gutter-lg py-gutter-md border-b border-light-outline-variant flex flex-wrap items-center justify-between gap-gutter-sm">
+              <div class="flex items-center gap-gutter-sm">
+                <h2 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-light-on-surface">Articles</h2>
+                <span class="inline-flex items-center px-gutter-sm py-gutter-xs rounded-full bg-light-surface-container-low text-light-on-surface-variant font-mono text-mono-sm">2 lignes</span>
+              </div>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Réservation de stock active</span>
+            </header>
+
+            <!-- Line Item 1 -->
+            <div class="p-gutter-lg border-b border-light-outline-variant flex flex-col gap-gutter-md">
+              <div class="flex flex-wrap items-start justify-between gap-gutter-md">
+                <div class="flex flex-col gap-gutter-xs">
+                  <div class="flex flex-wrap items-center gap-gutter-sm">
+                    <h3 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-light-on-surface">Pull col rond laine mérinos</h3>
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant bg-light-surface-container-low px-gutter-sm py-gutter-xs rounded">SKU: MN-PUL-042-M</span>
+                  </div>
+                  <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">
+                    Variante : <strong>Anthracite / Taille M</strong> · Options : Emballage cadeau
+                  </p>
+                  <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">
+                    Personnalisation : « Broderie discrète A.B. »
+                  </p>
+                </div>
+
+                <div class="flex items-center gap-gutter-lg text-right">
+                  <div class="flex flex-col">
+                    <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Qté × PU</span>
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface tabular-nums">1 × 5 200,00 DA</span>
+                  </div>
+                  <div class="flex flex-col">
+                    <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Total ligne</span>
+                    <span data-design-text-token="headline-sm" class="font-headline text-headline-sm text-light-on-surface tabular-nums">5 200,00 DA</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Per-line Action Triggers (Current Revision Only) -->
+              <div class="current-only-actions flex flex-wrap items-center gap-gutter-xs pt-gutter-xs">
+                <button type="button" data-toggle-panel="item1-variant" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-md hover:bg-light-surface-container-high transition-colors duration-state-change">
+                  <span class="material-symbols-outlined text-[15px]" aria-hidden="true">tune</span>
+                  <span>Changer la variante</span>
+                </button>
+                <button type="button" data-toggle-panel="item1-replace" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-md hover:bg-light-surface-container-high transition-colors duration-state-change">
+                  <span class="material-symbols-outlined text-[15px]" aria-hidden="true">swap_horiz</span>
+                  <span>Remplacer le produit</span>
+                </button>
+                <button type="button" data-toggle-panel="item1-qty" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-md hover:bg-light-surface-container-high transition-colors duration-state-change">
+                  <span class="material-symbols-outlined text-[15px]" aria-hidden="true">exposure</span>
+                  <span>Modifier la quantité</span>
+                </button>
+                <button type="button" data-toggle-panel="item1-price" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-md hover:bg-light-surface-container-high transition-colors duration-state-change">
+                  <span class="material-symbols-outlined text-[15px]" aria-hidden="true">sell</span>
+                  <span>Modifier le prix</span>
+                </button>
+              </div>
+
+              <!-- Inline Panel: Changer la variante -->
+              <form id="item1-variant" hidden="" class="current-only-panel rounded border border-light-outline-variant bg-light-surface-container-low p-gutter-md flex flex-col gap-gutter-md" onsubmit="return false;">
+                <input type="hidden" name="expected_version" value="3">
+                <input type="hidden" name="revision_uuid" value="rev-9b81-4a22">
+                <div class="flex items-center justify-between">
+                  <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface">Changer la variante</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Stock incluant la réservation actuelle</span>
+                </div>
+                <div class="flex flex-wrap items-end gap-gutter-sm">
+                  <label class="flex flex-col gap-gutter-xs flex-1 min-w-60">
+                    <span class="font-label text-label-md text-light-on-surface">Variante (variant_uuid)</span>
+                    <select name="variant_uuid" class="rounded border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary">
+                      <option selected="">Anthracite / M — SKU: MN-PUL-042-M (Stock dispo : 4)</option>
+                      <option>Anthracite / L — SKU: MN-PUL-042-L (Stock dispo : 7)</option>
+                      <option>Écru / M — SKU: MN-PUL-042-ECR-M (Stock dispo : 2)</option>
+                    </select>
+                  </label>
+                  <button type="submit" class="px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container">Appliquer</button>
+                </div>
+              </form>
+
+              <!-- Inline Panel: Remplacer le produit -->
+              <form id="item1-replace" hidden="" class="current-only-panel rounded border border-light-outline-variant bg-light-surface-container-low p-gutter-md flex flex-col gap-gutter-md" onsubmit="return false;">
+                <input type="hidden" name="expected_version" value="3">
+                <input type="hidden" name="revision_uuid" value="rev-9b81-4a22">
+                <div class="flex items-center justify-between">
+                  <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface">Remplacer le produit</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Le prix actuel est conservé ; catalogue inchangé</span>
+                </div>
+                <div class="flex flex-wrap items-end gap-gutter-sm">
+                  <label class="flex flex-col gap-gutter-xs flex-1 min-w-60">
+                    <span class="font-label text-label-md text-light-on-surface">Produit publié &amp; variante (variant_uuid)</span>
+                    <select name="variant_uuid" class="rounded border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary">
+                      <option>Cardigan maille fine — Beige / M — SKU: MN-CRD-019-M (Dispo : 6)</option>
+                      <option>Pull col roulé côtelé — Noir / L — SKU: MN-PUL-088-L (Dispo : 3)</option>
+                    </select>
+                  </label>
+                  <button type="submit" class="px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container">Remplacer</button>
+                </div>
+              </form>
+
+              <!-- Inline Panel: Modifier la quantité -->
+              <form id="item1-qty" hidden="" class="current-only-panel rounded border border-light-outline-variant bg-light-surface-container-low p-gutter-md flex flex-col gap-gutter-md" onsubmit="return false;">
+                <input type="hidden" name="expected_version" value="3">
+                <input type="hidden" name="revision_uuid" value="rev-9b81-4a22">
+                <div class="flex flex-wrap items-end gap-gutter-sm">
+                  <label class="flex flex-col gap-gutter-xs w-44">
+                    <span class="font-label text-label-md text-light-on-surface">Quantité (min 1 · max 4)</span>
+                    <input type="number" name="quantity" min="1" max="4" value="1" class="rounded border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-mono text-mono-sm text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary">
+                  </label>
+                  <button type="submit" class="px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container">Enregistrer</button>
+                </div>
+              </form>
+
+              <!-- Inline Panel: Négocier le prix -->
+              <form id="item1-price" hidden="" class="current-only-panel rounded border border-light-outline-variant bg-light-surface-container-low p-gutter-md flex flex-col gap-gutter-md" onsubmit="return false;">
+                <input type="hidden" name="expected_version" value="3">
+                <input type="hidden" name="revision_uuid" value="rev-9b81-4a22">
+                <div class="flex items-center justify-between">
+                  <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface">Négocier le prix unitaire</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Prix catalogue inchangé · journalisé dans l'historique</span>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-gutter-sm items-end">
+                  <label class="flex flex-col gap-gutter-xs">
+                    <span class="font-label text-label-md text-light-on-surface">Nouveau prix (0 – 999999,99)</span>
+                    <input type="number" name="unit_price" step="0.01" min="0" max="999999.99" value="5200.00" class="rounded border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-mono text-mono-sm text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary">
+                  </label>
+                  <label class="flex flex-col gap-gutter-xs md:col-span-2">
+                    <span class="font-label text-label-md text-light-on-surface">Motif obligatoire (max 500 car.)</span>
+                    <div class="flex gap-gutter-sm">
+                      <input type="text" name="reason" maxlength="500" placeholder="Ex. Remise fidélité accordée par téléphone" class="flex-1 rounded border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary">
+                      <button type="submit" class="px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container shrink-0">Appliquer</button>
+                    </div>
+                  </label>
+                </div>
+              </form>
+            </div>
+
+            <!-- Line Item 2 -->
+            <div class="p-gutter-lg flex flex-col gap-gutter-md">
+              <div class="flex flex-wrap items-start justify-between gap-gutter-md">
+                <div class="flex flex-col gap-gutter-xs">
+                  <div class="flex flex-wrap items-center gap-gutter-sm">
+                    <h3 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-light-on-surface">Bonnet côtelé coton bio</h3>
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant bg-light-surface-container-low px-gutter-sm py-gutter-xs rounded">SKU: MN-ACC-011-U</span>
+                  </div>
+                  <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">
+                    Variante : <strong>Marine / Taille unique</strong>
+                  </p>
+                </div>
+
+                <div class="flex items-center gap-gutter-lg text-right">
+                  <div class="flex flex-col">
+                    <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Qté × PU</span>
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface tabular-nums">2 × 1 600,00 DA</span>
+                  </div>
+                  <div class="flex flex-col">
+                    <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Total ligne</span>
+                    <span data-design-text-token="headline-sm" class="font-headline text-headline-sm text-light-on-surface tabular-nums">3 200,00 DA</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="current-only-actions flex flex-wrap items-center gap-gutter-xs pt-gutter-xs">
+                <button type="button" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-md hover:bg-light-surface-container-high">
+                  <span class="material-symbols-outlined text-[15px]" aria-hidden="true">tune</span>
+                  <span>Changer la variante</span>
+                </button>
+                <button type="button" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-md hover:bg-light-surface-container-high">
+                  <span class="material-symbols-outlined text-[15px]" aria-hidden="true">swap_horiz</span>
+                  <span>Remplacer le produit</span>
+                </button>
+                <button type="button" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-md hover:bg-light-surface-container-high">
+                  <span class="material-symbols-outlined text-[15px]" aria-hidden="true">exposure</span>
+                  <span>Modifier la quantité</span>
+                </button>
+                <button type="button" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-md hover:bg-light-surface-container-high">
+                  <span class="material-symbols-outlined text-[15px]" aria-hidden="true">sell</span>
+                  <span>Modifier le prix</span>
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Livraison, Validation & Annulation -->
+          <section id="section-livraison" aria-label="Configuration de la livraison" class="current-only-section rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg flex flex-col gap-gutter-lg">
+            <div class="flex flex-wrap items-center justify-between gap-gutter-sm border-b border-light-outline-variant pb-gutter-md">
+              <div class="flex flex-col gap-gutter-xs">
+                <h2 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-light-on-surface">Livraison</h2>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Enregistrer la livraison crée une nouvelle révision de la commande.</p>
+              </div>
+            </div>
+
+            <form class="grid grid-cols-1 md:grid-cols-2 gap-gutter-md" onsubmit="return false;">
+              <input type="hidden" name="expected_version" value="3">
+              <input type="hidden" name="revision_uuid" value="rev-9b81-4a22">
+
+              <label class="flex flex-col gap-gutter-xs">
+                <span class="font-label text-label-md text-light-on-surface">Source de livraison (delivery_source)</span>
+                <select id="delivery-source" name="delivery_source" class="rounded border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary">
+                  <option value="carrier" selected="">Transporteur</option>
+                  <option value="shop">Boutique (tarif disponible)</option>
+                  <option value="private">Livreur privé</option>
+                </select>
+              </label>
+
+              <label class="flex flex-col gap-gutter-xs">
+                <span class="font-label text-label-md text-light-on-surface">Mode de livraison (delivery_mode)</span>
+                <select id="delivery-mode" name="delivery_mode" class="rounded border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary">
+                  <option value="home" selected="">Domicile</option>
+                  <option value="office">Bureau (stop-desk)</option>
+                </select>
+              </label>
+
+              <label id="field-carrier" class="flex flex-col gap-gutter-xs">
+                <span class="font-label text-label-md text-light-on-surface">Transporteur (carrier_uuid)</span>
+                <select name="carrier_uuid" class="rounded border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary">
+                  <option selected="">Yalidine Express</option>
+                  <option>ZR Express</option>
+                </select>
+              </label>
+
+              <label id="field-private-courier" hidden="" class="flex flex-col gap-gutter-xs">
+                <span class="font-label text-label-md text-light-on-surface">Livreur privé (private_courier_uuid)</span>
+                <select name="private_courier_uuid" class="rounded border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary">
+                  <option>Karim Mansouri (Alger)</option>
+                  <option>Sofiane Haddad (Blida)</option>
+                </select>
+              </label>
+
+              <label id="field-shipping-fee" hidden="" class="flex flex-col gap-gutter-xs">
+                <span class="font-label text-label-md text-light-on-surface">Frais client (customer_shipping_fee)</span>
+                <input type="number" name="customer_shipping_fee" step="0.01" min="0" max="999999.99" placeholder="0.00" class="rounded border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-mono text-mono-sm text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary">
+              </label>
+
+              <label id="field-pickup" hidden="" class="flex flex-col gap-gutter-xs md:col-span-2">
+                <span class="font-label text-label-md text-light-on-surface">Bureau / Point de retrait (pickup_point_uuid)</span>
+                <select name="pickup_point_uuid" class="rounded border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary">
+                  <option>Agence Yalidine Hydra — Rue Yahia Mazouni</option>
+                  <option>Agence Yalidine Bab Ezzouar</option>
+                </select>
+              </label>
+
+              <label id="field-address" class="flex flex-col gap-gutter-xs md:col-span-2">
+                <span class="font-label text-label-md text-light-on-surface">Adresse complète (max 1000 car.)</span>
+                <textarea name="address" rows="2" maxlength="1000" class="rounded border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary">14 Rue des Frères Bouadou, Hydra, Alger</textarea>
+              </label>
+
+              <div class="md:col-span-2 flex justify-end pt-gutter-xs">
+                <button type="submit" class="inline-flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-label text-label-lg hover:bg-light-surface-container-low transition-colors duration-state-change">
+                  <span data-design-text-token="label-lg">Valider la livraison</span>
+                </button>
+              </div>
+            </form>
+          </section>
+
+          <!-- Expédition et Suivi (Single Transporteur row, no duplicate!) -->
+          <section aria-label="Expédition et suivi" class="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg flex flex-col gap-gutter-lg">
+            <header class="flex flex-wrap items-center justify-between gap-gutter-sm border-b border-light-outline-variant pb-gutter-md">
+              <div class="flex items-center gap-gutter-sm">
+                <h2 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-light-on-surface">Expédition et suivi</h2>
+                <span class="inline-flex items-center px-gutter-sm py-gutter-xs rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant font-label text-label-md">Prêt pour expédition</span>
+              </div>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">Suivi : YAL-8841209-DZ</span>
+            </header>
+
+            <!-- Shipment Metadata Grid (Transporteur shown ONCE) -->
+            <dl class="grid grid-cols-2 sm:grid-cols-4 gap-gutter-md">
+              <div class="flex flex-col gap-gutter-xs">
+                <dt class="font-label text-label-md text-light-on-surface-variant">Transporteur / Livreur</dt>
+                <dd class="font-body text-body-md text-light-on-surface">Yalidine Express</dd>
+              </div>
+              <div class="flex flex-col gap-gutter-xs">
+                <dt class="font-label text-label-md text-light-on-surface-variant">Réf. marchand</dt>
+                <dd class="font-mono text-mono-sm text-light-on-surface">CMD-2026-0891</dd>
+              </div>
+              <div class="flex flex-col gap-gutter-xs">
+                <dt class="font-label text-label-md text-light-on-surface-variant">Réf. externe</dt>
+                <dd class="font-mono text-mono-sm text-light-on-surface">EXT-441092</dd>
+              </div>
+              <div class="flex flex-col gap-gutter-xs">
+                <dt class="font-label text-label-md text-light-on-surface-variant">Poids / Fragile</dt>
+                <dd class="font-body text-body-md text-light-on-surface tabular-nums">0,85 kg · Non fragile</dd>
+              </div>
+              <div class="flex flex-col gap-gutter-xs">
+                <dt class="font-label text-label-md text-light-on-surface-variant">Date d'expédition</dt>
+                <dd class="font-body text-body-md text-light-on-surface">30/12/2026 09:40</dd>
+              </div>
+              <div class="flex flex-col gap-gutter-xs">
+                <dt class="font-label text-label-md text-light-on-surface-variant">Date de livraison</dt>
+                <dd class="font-body text-body-md text-light-on-surface-variant">À confirmer</dd>
+              </div>
+            </dl>
+
+            <!-- Shipment Actions (with hidden shipment_uuid, expected_state, expected_version) -->
+            <div class="rounded bg-light-surface-container-low border border-light-outline-variant p-gutter-md flex flex-col gap-gutter-md">
+              <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Actions d'expédition</span>
+                <button type="button" data-toggle-ship="ship-correct" class="px-gutter-sm py-gutter-xs rounded bg-light-surface-container-lowest border border-light-outline-variant font-label text-label-md text-light-on-surface hover:bg-light-surface-container-high transition-colors duration-state-change">Corriger l'état</button>
+              </div>
+
+              <!-- Exceptional State Correction Form -->
+              <form id="ship-correct" hidden="" class="flex flex-wrap items-end gap-gutter-sm pt-gutter-sm border-t border-light-outline-variant" onsubmit="return false;">
+                <input type="hidden" name="shipment_uuid" value="shp-7712-90ab">
+                <input type="hidden" name="expected_state" value="ready">
+                <input type="hidden" name="expected_version" value="3">
+                <label class="flex flex-col gap-gutter-xs w-40">
+                  <span class="font-label text-label-md text-light-on-surface">Nouvel état</span>
+                  <select class="rounded border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface">
+                    <option value="delivered">Livrée</option>
+                    <option value="failed">Échec</option>
+                  </select>
+                </label>
+                <label class="flex flex-col gap-gutter-xs flex-1 min-w-52">
+                  <span class="font-label text-label-md text-light-on-surface">Motif obligatoire</span>
+                  <input type="text" placeholder="Justifier la correction exceptionnelle..." class="rounded border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface">
+                </label>
+                <button type="submit" class="px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-lg">Appliquer</button>
+              </form>
+            </div>
+
+            <!-- 30 Latest Parcel Events -->
+            <div class="flex flex-col gap-gutter-sm">
+              <h3 data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface">Historique du colis (30 derniers événements)</h3>
+              <div class="rounded border border-light-outline-variant overflow-hidden">
+                <table class="w-full text-left border-collapse">
+                  <thead class="bg-light-surface-container-low border-b border-light-outline-variant">
+                    <tr>
+                      <th class="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant">Date</th>
+                      <th class="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant">Acteur</th>
+                      <th class="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant">Événement</th>
+                      <th class="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant">Motif</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-light-outline-variant font-body text-body-sm">
+                    <tr>
+                      <td class="px-gutter-md py-gutter-sm font-mono text-mono-sm text-light-on-surface-variant tabular-nums">30/12 09:40</td>
+                      <td class="px-gutter-md py-gutter-sm text-light-on-surface">Système</td>
+                      <td class="px-gutter-md py-gutter-sm text-light-on-surface">Bordereau généré</td>
+                      <td class="px-gutter-md py-gutter-sm text-light-on-surface-variant">—</td>
+                    </tr>
+                    <tr>
+                      <td class="px-gutter-md py-gutter-sm font-mono text-mono-sm text-light-on-surface-variant tabular-nums">30/12 09:15</td>
+                      <td class="px-gutter-md py-gutter-sm text-light-on-surface">Sarah K. (Admin)</td>
+                      <td class="px-gutter-md py-gutter-sm text-light-on-surface">Révision v3 créée</td>
+                      <td class="px-gutter-md py-gutter-sm text-light-on-surface-variant">Mise à jour adresse Hydra</td>
+                    </tr>
+                    <tr>
+                      <td class="px-gutter-md py-gutter-sm font-mono text-mono-sm text-light-on-surface-variant tabular-nums">29/12 18:02</td>
+                      <td class="px-gutter-md py-gutter-sm text-light-on-surface">Client (Boutique)</td>
+                      <td class="px-gutter-md py-gutter-sm text-light-on-surface">Commande créée</td>
+                      <td class="px-gutter-md py-gutter-sm text-light-on-surface-variant">Panier validé en ligne</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Right / Summary & Decision Column (4 cols) -->
+        <aside class="lg:col-span-4 flex flex-col gap-gutter-lg">
+
+          <!-- Client Card -->
+          <section aria-label="Informations client" class="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg flex flex-col gap-gutter-md">
+            <h2 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-light-on-surface">Client</h2>
+            <dl class="flex flex-col gap-gutter-sm font-body text-body-md">
+              <div class="flex justify-between gap-gutter-sm">
+                <dt class="text-light-on-surface-variant">Nom complet</dt>
+                <dd class="text-light-on-surface font-medium text-right">Amine Benali</dd>
+              </div>
+              <div class="flex justify-between gap-gutter-sm">
+                <dt class="text-light-on-surface-variant">Téléphone</dt>
+                <dd class="font-mono text-mono-sm text-light-on-surface text-right">0550 12 34 56</dd>
+              </div>
+              <div class="flex justify-between gap-gutter-sm">
+                <dt class="text-light-on-surface-variant">Tél. secondaire</dt>
+                <dd class="font-mono text-mono-sm text-light-on-surface text-right">0661 98 76 54</dd>
+              </div>
+              <div class="flex justify-between gap-gutter-sm">
+                <dt class="text-light-on-surface-variant">E-mail</dt>
+                <dd class="text-light-on-surface text-right">amine.benali@exemple.dz</dd>
+              </div>
+            </dl>
+          </section>
+
+          <!-- Adresse & Livraison Card (Empty fields omitted) -->
+          <section aria-label="Détails de livraison" class="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg flex flex-col gap-gutter-md">
+            <h2 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-light-on-surface">Adresse &amp; mode</h2>
+            <dl class="flex flex-col gap-gutter-sm font-body text-body-md">
+              <div class="flex justify-between gap-gutter-sm">
+                <dt class="text-light-on-surface-variant">Mode</dt>
+                <dd class="text-light-on-surface font-medium text-right">Domicile</dd>
+              </div>
+              <div class="flex justify-between gap-gutter-sm">
+                <dt class="text-light-on-surface-variant">Wilaya</dt>
+                <dd class="text-light-on-surface text-right">16 — Alger</dd>
+              </div>
+              <div class="flex justify-between gap-gutter-sm">
+                <dt class="text-light-on-surface-variant">Commune</dt>
+                <dd class="text-light-on-surface text-right">Hydra</dd>
+              </div>
+              <div class="flex flex-col gap-gutter-xs pt-gutter-xs border-t border-light-outline-variant">
+                <dt class="font-label text-label-md text-light-on-surface-variant">Adresse</dt>
+                <dd class="text-light-on-surface">14 Rue des Frères Bouadou</dd>
+              </div>
+              <div class="flex flex-col gap-gutter-xs pt-gutter-xs border-t border-light-outline-variant">
+                <dt class="font-label text-label-md text-light-on-surface-variant">Note du client</dt>
+                <dd class="text-light-on-surface-variant">Appeler 15 min avant la livraison</dd>
+              </div>
+            </dl>
+          </section>
+
+          <!-- Totaux Card -->
+          <section aria-label="Totaux de la commande" class="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg flex flex-col gap-gutter-md">
+            <h2 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-light-on-surface">Totaux</h2>
+            <dl class="flex flex-col gap-gutter-sm font-body text-body-md">
+              <div class="flex justify-between gap-gutter-sm">
+                <dt class="text-light-on-surface-variant">Transporteur choisi</dt>
+                <dd class="text-light-on-surface text-right">Yalidine Express</dd>
+              </div>
+              <div class="flex justify-between gap-gutter-sm">
+                <dt class="text-light-on-surface-variant">Tarif indicatif</dt>
+                <dd class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">600,00 DA</dd>
+              </div>
+              <div class="flex justify-between gap-gutter-sm pt-gutter-xs border-t border-light-outline-variant">
+                <dt class="text-light-on-surface-variant">Sous-total produits</dt>
+                <dd class="font-mono text-mono-sm text-light-on-surface tabular-nums">8 400,00 DA</dd>
+              </div>
+              <div class="flex justify-between gap-gutter-sm">
+                <dt class="text-light-on-surface-variant">Frais de livraison</dt>
+                <dd class="font-mono text-mono-sm text-light-on-surface tabular-nums">600,00 DA</dd>
+              </div>
+              <div class="flex justify-between gap-gutter-sm">
+                <dt class="text-light-on-surface-variant">Remise livraison</dt>
+                <dd class="font-mono text-mono-sm text-light-on-surface tabular-nums">0,00 DA</dd>
+              </div>
+              <div class="flex justify-between gap-gutter-sm pt-gutter-sm border-t border-light-outline-variant">
+                <dt class="font-headline text-headline-sm text-light-on-surface">Total commande</dt>
+                <dd class="font-headline text-headline-sm text-light-on-surface tabular-nums">9 000,00 DA</dd>
+              </div>
+              <div class="flex justify-between gap-gutter-sm">
+                <dt class="font-label text-label-lg text-light-on-surface">Montant à encaisser</dt>
+                <dd class="font-mono text-mono-sm text-light-on-surface font-medium tabular-nums">9 000,00 DA</dd>
+              </div>
+            </dl>
+          </section>
+
+          <!-- Validation & Annulation (Current Pending Order Only) -->
+          <section aria-label="Validation et annulation" class="current-only-section rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg flex flex-col gap-gutter-md">
+            <h2 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-light-on-surface">Décision</h2>
+
+            <form class="flex flex-col gap-gutter-md" onsubmit="return false;">
+              <label class="flex items-center gap-gutter-sm cursor-pointer">
+                <input type="checkbox" required="" class="rounded border-light-outline-variant text-light-primary focus:ring-light-primary">
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">
+                  Le client a confirmé les articles et le total après échange
+                </span>
+              </label>
+
+              <button type="submit" class="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container transition-colors duration-state-change">
+                <span data-design-text-token="label-lg">Valider la commande</span>
+              </button>
+            </form>
+
+            <hr class="border-light-outline-variant">
+
+            <div class="flex flex-col gap-gutter-sm">
+              <button id="btn-toggle-cancel" type="button" class="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-error font-label text-label-lg hover:bg-light-error-container hover:text-light-on-error-container transition-colors duration-state-change">
+                <span data-design-text-token="label-lg">Annuler la commande</span>
+              </button>
+
+              <form id="cancel-form" hidden="" class="flex flex-col gap-gutter-sm pt-gutter-xs" onsubmit="return false;">
+                <label class="flex flex-col gap-gutter-xs">
+                  <span class="font-label text-label-md text-light-on-surface">Motif d'annulation (obligatoire, max 4000 car.)</span>
+                  <textarea rows="3" maxlength="4000" required="" placeholder="Précisez la raison de l'annulation..." class="rounded border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface focus:border-light-error focus:ring-1 focus:ring-light-error"></textarea>
+                </label>
+                <p class="font-body text-body-sm text-light-on-surface-variant">L'annulation libère immédiatement la réservation de stock.</p>
+                <button type="submit" class="w-full px-gutter-md py-gutter-sm rounded bg-light-error text-light-on-error font-label text-label-lg">
+                  Confirmer l'annulation
+                </button>
+              </form>
+            </div>
+          </section>
+
+        </aside>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      // Revision selector read-only toggle
+      var revSelect = document.getElementById('revision-select');
+      var revBadge = document.getElementById('revision-badge');
+      var readonlyBanner = document.getElementById('readonly-banner');
+      var btnBackCurrent = document.getElementById('btn-back-current');
+      var linkEditDelivery = document.getElementById('link-edit-delivery');
+      var currentOnlySections = document.querySelectorAll('.current-only-section, .current-only-actions, .current-only-panel');
+
+      function setRevisionState(val) {
+        var isCurrent = val === 'current';
+        if (readonlyBanner) readonlyBanner.hidden = isCurrent;
+        if (linkEditDelivery) linkEditDelivery.hidden = !isCurrent;
+        if (revBadge) {
+          revBadge.querySelector('span').textContent = val === 'confirmed' ? 'Confirmée' : (isCurrent ? 'Courante' : 'Archivée');
+        }
+        currentOnlySections.forEach(function (el) {
+          if (el.classList.contains('current-only-panel')) {
+            if (!isCurrent) el.hidden = true;
+          } else {
+            el.hidden = !isCurrent;
+          }
+        });
+      }
+
+      if (revSelect) {
+        revSelect.addEventListener('change', function () {
+          setRevisionState(revSelect.value);
+        });
+      }
+      if (btnBackCurrent && revSelect) {
+        btnBackCurrent.addEventListener('click', function () {
+          revSelect.value = 'current';
+          setRevisionState('current');
+        });
+      }
+
+      // Per-item inline panels
+      document.querySelectorAll('[data-toggle-panel]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var targetId = btn.getAttribute('data-toggle-panel');
+          var target = document.getElementById(targetId);
+          if (!target) return;
+          var wasHidden = target.hidden;
+          document.querySelectorAll('.current-only-panel').forEach(function (p) { p.hidden = true; });
+          target.hidden = !wasHidden;
+        });
+      });
+
+      // Delivery source / mode conditional fields
+      var sourceSel = document.getElementById('delivery-source');
+      var modeSel = document.getElementById('delivery-mode');
+      var fieldCarrier = document.getElementById('field-carrier');
+      var fieldPrivate = document.getElementById('field-private-courier');
+      var fieldFee = document.getElementById('field-shipping-fee');
+      var fieldPickup = document.getElementById('field-pickup');
+      var fieldAddress = document.getElementById('field-address');
+
+      function updateDeliveryFields() {
+        var src = sourceSel ? sourceSel.value : 'carrier';
+        if (modeSel) {
+          var officeOpt = modeSel.querySelector('option[value="office"]');
+          if (src === 'shop') {
+            modeSel.value = 'home';
+            if (officeOpt) officeOpt.disabled = true;
+          } else {
+            if (officeOpt) officeOpt.disabled = false;
+          }
+        }
+        var mode = modeSel ? modeSel.value : 'home';
+        if (fieldCarrier) fieldCarrier.hidden = src !== 'carrier';
+        if (fieldPrivate) fieldPrivate.hidden = src !== 'private';
+        if (fieldFee) fieldFee.hidden = src !== 'private';
+        if (fieldAddress) fieldAddress.hidden = mode !== 'home';
+        if (fieldPickup) fieldPickup.hidden = mode !== 'office';
+      }
+
+      if (sourceSel) sourceSel.addEventListener('change', updateDeliveryFields);
+      if (modeSel) modeSel.addEventListener('change', updateDeliveryFields);
+
+      // Cancel form toggle
+      var btnCancel = document.getElementById('btn-toggle-cancel');
+      var cancelForm = document.getElementById('cancel-form');
+      if (btnCancel && cancelForm) {
+        btnCancel.addEventListener('click', function () {
+          cancelForm.hidden = !cancelForm.hidden;
+        });
+      }
+
+      // Shipment action forms
+      document.querySelectorAll('[data-toggle-ship]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var id = btn.getAttribute('data-toggle-ship');
+          var target = document.getElementById(id);
+          if (!target) return;
+          var wasHidden = target.hidden;
+          ['ship-assign', 'ship-correct'].forEach(function (otherId) {
+            var o = document.getElementById(otherId);
+            if (o) o.hidden = true;
+          });
+          target.hidden = !wasHidden;
+        });
+      });
+    })();
+  </script>
+
+
+<iframe data-snapdom-internal="" aria-hidden="true" style="position: absolute; left: -9999px; top: 0px; width: 0px; height: 0px; border: 0px; visibility: hidden; pointer-events: none;"></iframe><iframe data-snapdom-internal="" aria-hidden="true" style="position: absolute; left: -9999px; top: 0px; width: 0px; height: 0px; border: 0px; visibility: hidden; pointer-events: none;"></iframe></body></html>

@@ -4,7 +4,10 @@
     $actor = auth('tenant')->user();
     $access = \Illuminate\Support\Facades\Gate::forUser($actor);
     $catalog = [];
+    $privateCourierQuotaStateReady = \Illuminate\Support\Facades\Schema::connection('tenant')->hasColumn('shipping_providers', 'quota_disabled_at');
     if ($access->allows('viewAny', \App\Models\Tenant\Orders\Order::class)) $catalog[] = ['Commandes', 'shopping-bag', route('tenant.admin.orders.index', absolute: false), request()->routeIs('tenant.admin.orders.*')];
+    if ($actor && $privateCourierQuotaStateReady && \Illuminate\Support\Facades\DB::connection('tenant')->table('shipping_providers')->where('user_id', $actor->id)->whereIn('type', [2, 3])->where('is_active', true)->whereNull('quota_disabled_at')->whereNull('deleted_at')->exists()) $catalog[] = ['Mes colis', 'truck', route('tenant.courier.index', absolute: false), request()->routeIs('tenant.courier.*')];
+    if ($privateCourierQuotaStateReady && $access->allows('manage', \App\Models\Tenant\Shipping\ShippingProvider::class)) $catalog[] = ['Mes livreurs', 'truck', route('tenant.admin.shipping.couriers.index', absolute: false), request()->routeIs('tenant.admin.shipping.couriers.*')];
     if ($access->allows('viewAny', \App\Models\Tenant\Products\Product::class)) $catalog[] = ['Produits', 'cube', route('tenant.admin.products.index', absolute: false), request()->routeIs('tenant.admin.products.*')];
     elseif ($access->allows('create', \App\Models\Tenant\Products\Product::class)) $catalog[] = ['Créer un produit', 'cube', route('tenant.admin.products.create', absolute: false), request()->routeIs('tenant.admin.products.*')];
     if ($access->allows('viewAny', \App\Models\Tenant\Catalog\Category::class)) $catalog[] = ['Catégories', 'squares-2x2', route('tenant.admin.categories.index', absolute: false), request()->routeIs('tenant.admin.categories.*')];

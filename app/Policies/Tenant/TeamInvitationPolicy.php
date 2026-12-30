@@ -27,4 +27,11 @@ final class TeamInvitationPolicy
     {
         return TenantAccess::allows($actor, 'shop.team.invitations.resend') && $invite->accepted_at === null && $invite->revoked_at === null && $invite->quota_disabled_at === null;
     }
+
+    public function delete(User $actor, TeamInvitation $invite): bool
+    {
+        return TenantAccess::allows($actor, 'shop.team.invitations.revoke')
+            && $invite->accepted_at === null
+            && $invite->revoked_at !== null;
+    }
 }

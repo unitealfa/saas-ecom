@@ -22,6 +22,10 @@ final class OrderCancellation
             abort_unless($shop->tenant_uuid === tenant()->uuid, 403);
             $actor = User::whereKey($actor->id)->where('uuid', $actor->uuid)->lockForUpdate()->firstOrFail();
             Gate::forUser($actor)->authorize('cancel', Order::class);
+            $reason = trim((string) $reason);
+            if ($reason === '') {
+                throw ValidationException::withMessages(['reason' => 'Indiquez le motif de l’annulation.']);
+            }
             $db = DB::connection('tenant');
             $order = $db->table('orders')->where('uuid', $uuid)->lockForUpdate()->first();
             abort_if($order === null, 404);

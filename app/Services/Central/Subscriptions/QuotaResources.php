@@ -12,6 +12,7 @@ use App\Enums\Tenant\Users\MembershipStatusEnum;
 use App\Models\Central\Deployments\TenantSchemaDeployment;
 use App\Models\Central\Features\Feature;
 use App\Models\Central\Plans\PlanFeature;
+use App\Models\Central\Shipping\ShippingCarrier;
 use App\Models\Central\Tenants\Tenant;
 use App\Models\Central\Users\User;
 use Illuminate\Database\Connection;
@@ -32,6 +33,8 @@ class QuotaResources
         'shops' => Feature::SHOPS_CODE,
         'roles' => Feature::TEAM_CUSTOM_ROLES_CODE,
         'members' => Feature::TEAM_MEMBERS_CODE,
+        'carriers' => Feature::SHIPPING_CARRIERS_CODE,
+        'private_couriers' => Feature::SHIPPING_PRIVATE_COURIERS_CODE,
         'products' => 'products',
     ];
 
@@ -111,15 +114,25 @@ class QuotaResources
             foreach ($records as $uuid => $rows) {
                 $enabled = isset($kept[$uuid]);
                 foreach ($rows as $row) {
-                    if ($enabled !== ($row->quota_disabled_at === null)) {
+                    $wasEnabled = $stage === 'carriers' ? (bool) $row->is_active : $row->quota_disabled_at === null;
+                    if ($enabled !== $wasEnabled) {
+                        if ($stage === 'private_couriers' && ! $enabled
+                            && $connection->table($schema.'.shipments')->where('provider_id', $row->id)
+                                ->whereNotIn('status', [6, 8, 9, 10])->exists()) {
+                            throw ValidationException::withMessages([
+                                'selection' => 'Terminez ou réattribuez les colis actifs avant de mettre un livreur hors quota.',
+                            ]);
+                        }
                         $changes[$row->source][(int) $enabled][] = $row->uuid;
                     }
                 }
             }
             foreach ($changes as $table => $states) {
                 foreach ($states as $enabled => $uuids) {
-                    $connection->table($schema.'.'.$table)->whereIn('uuid', $uuids)
-                        ->update(['quota_disabled_at' => $enabled ? null : now(), 'updated_at' => now()]);
+                    $attributes = $stage === 'carriers'
+                        ? ['is_active' => (bool) $enabled, 'updated_at' => now()]
+                        : ['quota_disabled_at' => $enabled ? null : now(), 'updated_at' => now()];
+                    $connection->table($schema.'.'.$table)->whereIn('uuid', $uuids)->update($attributes);
                 }
             }
         }
@@ -147,6 +160,9 @@ class QuotaResources
         if ($feature === null && $code === 'products') {
             return null;
         }
+        if ($feature === null && in_array($code, [Feature::SHIPPING_CARRIERS_CODE, Feature::SHIPPING_PRIVATE_COURIERS_CODE], true)) {
+            return null;
+        }
         if ($feature === null || ! $feature->is_active) {
             return $code === Feature::CART_LIFETIME_CODE ? null : 0;
         }
@@ -156,6 +172,9 @@ class QuotaResources
         }
         $grant = PlanFeature::where('plan_id', $planId)->where('feature_id', $feature->id)
             ->when($lock, fn ($q) => $q->lockForUpdate())->first();
+        if ($grant === null && in_array($code, [Feature::SHIPPING_CARRIERS_CODE, Feature::SHIPPING_PRIVATE_COURIERS_CODE], true)) {
+            return null;
+        }
         if ($grant === null || ! $grant->is_active) {
             return $code === Feature::CART_LIFETIME_CODE ? null : 0;
         }
@@ -222,7 +241,7 @@ class QuotaResources
                 $local->disconnect();
             }
             $connection = $central;
-            $tables = ['shop', 'roles', 'users', 'team_invitations', 'products'];
+            $tables = ['shop', 'roles', 'users', 'team_invitations', 'products', 'shop_carriers', 'shipping_providers', 'shipments'];
             $transactional = $central->table('information_schema.tables')->where('table_schema', $schema)
                 ->whereIn('table_name', $tables)->where('engine', 'InnoDB')->count();
             if ($transactional !== count($tables)) {
@@ -260,8 +279,21 @@ class QuotaResources
                 'team_invitations' => $query('team_invitations')->whereNull('accepted_at')->whereNull('revoked_at')
                     ->where('expires_at', '>', now())->get(['uuid', 'email as label', 'quota_disabled_at']),
             ],
+            'carriers' => ['shop_carriers' => $query('shop_carriers')->get(['uuid', 'carrier_uuid', 'is_active'])],
+            'private_couriers' => ['shipping_providers' => $query('shipping_providers')->whereIn('type', [2, 3])
+                ->whereNull('deleted_at')->get(['id', 'uuid', 'name as label', 'quota_disabled_at'])],
             default => throw new LogicException('Unknown quota stage.'),
         };
+
+        if ($stage === 'carriers') {
+            $names = ShippingCarrier::withTrashed()
+                ->whereIn('uuid', collect($rows['shop_carriers'])->pluck('carrier_uuid'))
+                ->pluck('name', 'uuid');
+            foreach ($rows['shop_carriers'] as $row) {
+                $row->label = $names->get($row->carrier_uuid, 'Transporteur indisponible');
+                $row->quota_disabled_at = $row->is_active ? null : 'inactive';
+            }
+        }
 
         $result = [];
         $seats = [];

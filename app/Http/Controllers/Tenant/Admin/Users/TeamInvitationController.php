@@ -21,8 +21,11 @@ final class TeamInvitationController extends Controller
         Gate::forUser($request->user('tenant'))->authorize('viewAny', TeamInvitation::class);
 
         return view('tenant.pages.admin.users.invitations', [
-            'invitations' => TeamInvitation::with('initialRole')->latest()->paginate(20),
-            'roles' => Role::whereNull('quota_disabled_at')->orderBy('name')->get(), 'service' => $this->invitations,
+            'invitations' => TeamInvitation::with('initialRole')
+                ->orderByRaw('CASE WHEN accepted_at IS NULL AND revoked_at IS NULL AND quota_disabled_at IS NULL AND expires_at > ? THEN 0 ELSE 1 END', [now()])
+                ->orderByDesc('created_at')->orderByDesc('id')->paginate(20),
+            'roles' => Role::whereNull('quota_disabled_at')->orderBy('name')->get(),
+            'service' => $this->invitations,
         ]);
     }
 
@@ -48,6 +51,14 @@ final class TeamInvitationController extends Controller
         $request->validate(['expected_state' => ['required', 'string', 'size:64']]);
         $this->invitations->resend($request->user('tenant'), $invitation, $request->input('expected_state'));
 
-        return back()->with('status', 'Nouvelle invitation enregistrée.');
+        return back()->with('status', 'Nouvelle invitation créée. L’ancien lien est révoqué.');
+    }
+
+    public function destroy(Request $request, TeamInvitation $invitation): RedirectResponse
+    {
+        $request->validate(['expected_state' => ['required', 'string', 'size:64']]);
+        $this->invitations->deleteRevoked($request->user('tenant'), $invitation, $request->input('expected_state'));
+
+        return back()->with('status', 'Invitation révoquée supprimée.');
     }
 }

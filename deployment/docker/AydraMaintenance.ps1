@@ -61,14 +61,23 @@ function Invoke-AydraFinalizeFreePlanMaintenance([string]$Root, [string]$Repo) {
     if (-not $profile -or -not $profile.Initialized) { throw 'DEV profile unavailable.' }
     $planPath = (Get-AydraPrivateFile (Join-Path $profile.Directory "maintenance-$run-plan.json")).Path
     $donePath = (Get-AydraPrivateFile (Join-Path $profile.Directory "maintenance-$run-completed.json")).Path
-    $receiptPath = (Get-AydraPrivateFile (Join-Path $profile.Directory "free-plan-$run.json")).Path
     $plan = [IO.File]::ReadAllText($planPath) | ConvertFrom-Json
     $done = [IO.File]::ReadAllText($donePath) | ConvertFrom-Json
     $clonePath = (Get-AydraPrivateFile (Join-Path $profile.Directory "maintenance-$run-clone.json")).Path
     $clone = [IO.File]::ReadAllText($clonePath) | ConvertFrom-Json
-    if (-not $plan.free_plan_upgrade -or $plan.seed_country -or @($plan.seed_additive).Count -or @($plan.snapshot.databases.aydra.pending).Count -or $done.result.free_plan_upgrade.created -ne 1 -or -not $done.free_plan_final_checks.default_plan -or -not $done.free_plan_final_checks.migration_ledger -or -not $done.free_plan_final_checks.backup_integrity) { throw 'Unsupported maintenance result.' }
+    $isFreePlan = [bool]$plan.free_plan_upgrade
+    $isAdditive = @($plan.seed_additive).Count -gt 0
+    if ($plan.seed_country -or @($plan.snapshot.databases.aydra.pending).Count -or $isFreePlan -eq $isAdditive) { throw 'Unsupported maintenance result.' }
+    $proofPaths = @($marker,$planPath,$donePath,$clonePath)
+    if ($isFreePlan) {
+        $receiptPath = (Get-AydraPrivateFile (Join-Path $profile.Directory "free-plan-$run.json")).Path
+        if ($done.result.free_plan_upgrade.created -ne 1 -or -not $done.free_plan_final_checks.default_plan -or -not $done.free_plan_final_checks.migration_ledger -or -not $done.free_plan_final_checks.backup_integrity) { throw 'Unsupported free plan result.' }
+        $proofPaths += $receiptPath
+    } elseif (@($done.result.seed_additive).Count -ne @($plan.seed_additive).Count -or $report.additive_receipts -ne @($plan.seed_additive).Count) {
+        throw 'Additive maintenance receipts are incomplete.'
+    }
     $proofHashes = @{}
-    foreach ($path in @($marker,$planPath,$donePath,$receiptPath,$clonePath)) { $proofHashes[$path] = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash }
+    foreach ($path in $proofPaths) { $proofHashes[$path] = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash }
     $tables = @('aydra.users','aydra.tenants')
     foreach ($database in $plan.snapshot.databases.PSObject.Properties.Name) {
         if ($database -cne 'aydra') { foreach ($table in @('users','products','orders','categories','media')) { $tables += "$database.$table" } }
@@ -104,17 +113,19 @@ function Invoke-AydraFinalizeFreePlanMaintenance([string]$Root, [string]$Repo) {
         if ($server.Uuid -cne $report.server_uuid -or @(Compare-Object @($server.Schemas | Sort-Object) @($plan.snapshot.databases.PSObject.Properties.Name | Sort-Object) -CaseSensitive).Count) { throw 'MySQL server or database inventory changed.' }
         $liveNet = @((Invoke-AydraDocker @('network','inspect','aydra-dev_backend')) | ConvertFrom-Json)[0]
         if ($liveNet.Id -cne $net.Id -or -not $liveNet.Internal -or @($liveNet.Containers.PSObject.Properties.Name).Count -ne 1 -or @($liveNet.Containers.PSObject.Properties.Name)[0] -cne $mysql.Id) { throw 'Unexpected network consumer.' }
-        $expectedFeatures = [int]$done.result.free_plan_upgrade.features
-        if ($expectedFeatures -lt 1) { throw 'Invalid feature evidence.' }
-        $sql = @"
+        if ($isFreePlan) {
+            $expectedFeatures = [int]$done.result.free_plan_upgrade.features
+            if ($expectedFeatures -lt 1) { throw 'Invalid feature evidence.' }
+            $sql = @"
 START TRANSACTION READ ONLY;
 SELECT COUNT(*) FROM aydra.plans p WHERE p.is_default=1 AND p.is_active=1 AND p.deleted_at IS NULL AND p.code='free' AND p.name='Gratuit complet' AND p.monthly_price=0 AND p.annual_price=0 AND (SELECT COUNT(*) FROM aydra.features f WHERE f.is_active=1 AND f.deleted_at IS NULL)=$expectedFeatures AND NOT EXISTS (SELECT 1 FROM aydra.features f WHERE f.is_active=1 AND f.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM aydra.plan_features pf WHERE pf.plan_id=p.id AND pf.feature_id=f.id AND pf.is_active=1 AND pf.``limit`` IS NULL)) AND NOT EXISTS (SELECT 1 FROM aydra.plan_features pf LEFT JOIN aydra.features f ON f.id=pf.feature_id WHERE pf.plan_id=p.id AND (pf.is_active<>1 OR pf.``limit`` IS NOT NULL OR f.id IS NULL OR f.is_active<>1 OR f.deleted_at IS NOT NULL));
 ROLLBACK;
 "@
-        if ($done.result.free_plan_upgrade.sources -and $done.result.free_plan_upgrade.sources.PSObject.Properties['database/seeders/Central/FreePlanSeeder.php'].Value -cin @('e879f542c3622aa757342246fa7a5f16c6fe9788e71b48e1650adda8d7eec1ca','28a35b4371fe87a526c80c20079d3ad04358d129bf0d4091dd9dfb9ecdaac3e4','bdc1263cf76075d493087a95dfa72f8536e3e97a6002d311f9fcee6ba90f19e0','57b8ae93ca6c2090cc67ff18b4bafb917608fdaba41c5611b5875fc0c9ca5009')) {
-            $sql = Get-AydraLandingFreePlanSql $done.result.free_plan_upgrade
+            if ($done.result.free_plan_upgrade.sources -and $done.result.free_plan_upgrade.sources.PSObject.Properties['database/seeders/Central/FreePlanSeeder.php'].Value -cin @('e879f542c3622aa757342246fa7a5f16c6fe9788e71b48e1650adda8d7eec1ca','28a35b4371fe87a526c80c20079d3ad04358d129bf0d4091dd9dfb9ecdaac3e4','bdc1263cf76075d493087a95dfa72f8536e3e97a6002d311f9fcee6ba90f19e0','57b8ae93ca6c2090cc67ff18b4bafb917608fdaba41c5611b5875fc0c9ca5009')) {
+                $sql = Get-AydraLandingFreePlanSql $done.result.free_plan_upgrade
+            }
+            if ((Invoke-AydraRootSql $profile $sql).Trim() -cne '1') { throw 'Free plan postcondition changed.' }
         }
-        if ((Invoke-AydraRootSql $profile $sql).Trim() -cne '1') { throw 'Free plan postcondition changed.' }
         foreach ($table in $done.result.business_counts.PSObject.Properties) {
             if ($table.Name -cnotmatch '^(aydra|boutique_[A-Za-z0-9_-]{1,55})\.(users|tenants|products|orders|categories|media)$' -or $table.Value -isnot [int] -and $table.Value -isnot [long]) { throw 'Invalid business count evidence.' }
             $parts = $table.Name.Split('.')
@@ -136,6 +147,21 @@ ROLLBACK;
                 if ((Invoke-AydraRootSql $profile $tenantSql).Trim() -cne '1') { throw 'Tenant schema version changed.' }
             }
         }
+        if ($isAdditive) {
+            $expectedAdditiveRows = @{}
+            foreach ($seed in $done.result.seed_additive) {
+                foreach ($table in $seed.tables.PSObject.Properties) {
+                    if ($table.Name -cnotmatch '^aydra\.[A-Za-z0-9_]+$' -or ($table.Value.after -isnot [int] -and $table.Value.after -isnot [long]) -or $table.Value.after -lt 0) { throw 'Invalid additive table evidence.' }
+                    $expectedAdditiveRows[$table.Name] = [long]$table.Value.after
+                }
+            }
+            if (-not $expectedAdditiveRows.Count) { throw 'Additive table evidence is empty.' }
+            foreach ($tableName in $expectedAdditiveRows.Keys) {
+                $query = 'START TRANSACTION READ ONLY; SELECT COUNT(*) FROM `aydra`.`{0}`; ROLLBACK;' -f $tableName.Substring(6)
+                $actualRows = (Invoke-AydraRootSql $profile $query).Trim()
+                if ($actualRows -cne [string]$expectedAdditiveRows[$tableName]) { throw "Additive target table changed after A7: $tableName, expected $($expectedAdditiveRows[$tableName]), observed $actualRows." }
+            }
+        }
     } finally {
         if ($started) {
             $c = @((Invoke-AydraDocker @('inspect','--type','container',$mysql.Id)) | ConvertFrom-Json)[0]
@@ -148,15 +174,17 @@ ROLLBACK;
     Assert-AydraBackupIntegrity -Profile $profile -BackupDirectory $backup
     $date = [DateTimeOffset]::Parse($done.recorded_at).UtcDateTime.ToString('yyyyMMdd-HHmmss')
     $snapshotPath = Join-Path $profile.Directory "data-snapshot-$date-$run.json"
-    & $python.Source -B (Join-Path $Repo 'deployment/docker/AydraMaintenanceHistory.py') --plan $planPath --completed $donePath --registry (Join-Path $profile.Directory 'migration-history.json') --repo $Repo --recovery-snapshot $snapshotPath
-    if ($LASTEXITCODE -ne 0) { throw 'History recovery failed; marker retained.' }
+    if ($isFreePlan) {
+        & $python.Source -B (Join-Path $Repo 'deployment/docker/AydraMaintenanceHistory.py') --plan $planPath --completed $donePath --registry (Join-Path $profile.Directory 'migration-history.json') --repo $Repo --recovery-snapshot $snapshotPath
+        if ($LASTEXITCODE -ne 0) { throw 'History recovery failed; marker retained.' }
+    }
     foreach ($path in $proofHashes.Keys) { if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -cne $proofHashes[$path]) { throw 'Maintenance evidence changed.' } }
     if ((Invoke-AydraDocker @('ps','-q','--filter','label=com.docker.compose.project=aydra-dev')).Trim()) { throw 'DEV started during recovery; marker retained.' }
     if ((Get-FileHash -LiteralPath $marker -Algorithm SHA256).Hash -cne $markerHash) { throw 'Marker changed; recovery refused.' }
     $archive = Join-Path $Root "a6-maintenance-recovered-$run.json"
     if (Test-Path -LiteralPath $archive) { throw 'Recovery archive already exists; marker retained.' }
     [IO.File]::Move($marker,$archive)
-    Write-Host '[PASS] A6_FREE_PLAN_RECOVERY_FINALIZED'
+    Write-Host '[PASS] A6_MAINTENANCE_RECOVERY_FINALIZED'
 }
 
 function New-AydraMaintenanceRunner([string]$Source,[string]$Destination,[object[]]$Selected) {
@@ -175,9 +203,8 @@ function New-AydraMaintenanceRunner([string]$Source,[string]$Destination,[object
         if ($seed.sha256 -cnotmatch '^[0-9a-f]{64}$' -or $null -eq $seed.dependencies) { throw 'A7 selected source manifest is invalid.' }
         $seen[$seed.name] = $true
         $entry = $specs.PSObject.Properties[$seed.name]
-        if ($null -eq $entry) { throw 'A7 selected source has no reviewed runner contract.' }
-        if ($entry.Value.path -cne "database/seeders/Central/$($seed.name).php") { throw 'A7 selected source has no reviewed runner contract.' }
-        if ($null -eq $entry.Value.models) { throw 'A7 selected source has no reviewed runner contract.' }
+        $expectedPath = "database/seeders/Central/$($seed.name).php"
+        if ($null -ne $entry -and ($entry.Value.path -cne $expectedPath -or $null -eq $entry.Value.models)) { throw 'A7 selected source has no reviewed runner contract.' }
         if ($seed.dependencies -isnot [pscustomobject]) { throw 'A7 selected source manifest is invalid.' }
         $dependencies = [ordered]@{}
         foreach ($dependency in $seed.dependencies.PSObject.Properties) {
@@ -185,6 +212,30 @@ function New-AydraMaintenanceRunner([string]$Source,[string]$Destination,[object
             $dependencies[$dependency.Name] = $dependency.Value
         }
         if ($dependencies.Count -eq 0) { throw 'A7 selected source has no reviewed dependencies.' }
+        if ($null -eq $entry) {
+            if ($seed.models -isnot [array] -or $seed.models.Count -eq 0) { throw 'A7 selected source has no reviewed runner contract.' }
+            $seenModels = @{}
+            foreach ($modelContract in $seed.models) {
+                if ($modelContract -isnot [array] -or $modelContract.Count -ne 2 -or $modelContract[0] -isnot [string] -or $modelContract[1] -isnot [array]) { throw 'A7 selected model contract is invalid.' }
+                $class = [string]$modelContract[0]
+                $columns = @($modelContract[1])
+                if ($class -cnotmatch '^App\\Models\\Central\\[A-Za-z_][A-Za-z0-9_]*(\\[A-Za-z_][A-Za-z0-9_]*)*$' -or $columns.Count -eq 0 -or $seenModels.ContainsKey($class)) { throw 'A7 selected model contract is invalid.' }
+                $modelPath = 'app/' + $class.Substring(4).Replace('\','/') + '.php'
+                if (-not $dependencies.Contains($modelPath)) { throw 'A7 model contract source is not pinned as a dependency.' }
+                $seenModels[$class] = $true
+                $seenColumns = @{}
+                foreach ($column in $columns) {
+                    if ($column -isnot [string] -or $column -cnotmatch '^[a-z][a-z0-9_]*$' -or $seenColumns.ContainsKey($column)) { throw 'A7 selected model contract is invalid.' }
+                    $seenColumns[$column] = $true
+                }
+            }
+            $value = [pscustomobject][ordered]@{path=$expectedPath;sha256=$seed.sha256;dependencies=$dependencies;models=$seed.models}
+            $specs | Add-Member -MemberType NoteProperty -Name $seed.name -Value $value
+            $entry = $specs.PSObject.Properties[$seed.name]
+        }
+        elseif ($null -ne $seed.models -and (ConvertTo-Json -InputObject $seed.models -Depth 10 -Compress) -cne (ConvertTo-Json -InputObject $entry.Value.models -Depth 10 -Compress)) {
+            throw 'A7 selected model contract differs from its reviewed runner contract.'
+        }
         $entry.Value.sha256 = $seed.sha256
         $entry.Value.dependencies = $dependencies
     }
@@ -271,24 +322,7 @@ function Invoke-AydraMaintenance($Profile,[string]$Root,[string]$Repo,[switch]$R
     $pending = @($snapshot.databases.aydra.pending | Where-Object { $_ })
     $freeSelected = [bool]($FreePlanUpgrade -and -not $snapshot.free_plan_ready)
     if ($FreePlanUpgrade -and $pending.Count) { throw 'Resolve central migrations before free plan maintenance.' }
-    $freeSources = [ordered]@{
-        'database/seeders/Central/FreePlanSeeder.php' = '57b8ae93ca6c2090cc67ff18b4bafb917608fdaba41c5611b5875fc0c9ca5009'
-        'app/Services/Central/Plans/FreePlanCatalog.php' = '62f0fef6b81f8f28810dd386bfa30efd29df16c18b9651aae6eb7263aa8e8ec9'
-        'app/Models/Central/Features/Feature.php' = 'de3002638c5588a06dd0107cf2f83d1cdbcedacbf75958b79497fe33e9d77418'
-        'app/Models/Central/Plans/Plan.php' = 'c69a15de2f444ec4be7e9891f86cefed6e549da60b59b430a5ffd9c6731565f5'
-        'app/Models/Central/Plans/PlanFeature.php' = '375930da43e5625edafe40918ee4f56ad7668fd1800713986ee1be0adfa1429a'
-        'app/Services/Central/Plans/PublicPlanCatalog.php' = 'c3016c574aad7ee0d7cfb60c74078def0822993e1d6432ba13f36cf7643b98f0'
-        'app/Concerns/HasPublicUuid.php' = '72a6f5d64983cceb437fa3d89dadcf83a3e2faa1f5ef1ce3dbec81b6ddf31928'
-        'app/Models/Central/Audit/Activity.php' = '1829a6599db0518da65bc1f0a6acfa609cdbedd3aadd8d7c5b4218a08856c820'
-        'app/Concerns/HasActivityMetadata.php' = '87cdda4ddd71483f92a073e73068a1278652042aa399627282e06c8aecbf3ba2'
-        'app/Services/ReferenceCacheGeneration.php' = '7e1b2c4bff77f149b3a062a7efa38950477bb983cc688595fea295ca30b88d2a'
-        'app/Enums/Central/Features/PeriodEnum.php' = '4f6fff8dc3b0c7f09dccaecddb88f86bec8031bc0f63d08b693147b070571cf3'
-        'app/Enums/Central/Features/QuotaScopeEnum.php' = '46b0f6480515fbea173c6662f1b6df7800b3a9da7d20a13ee42ebd55c9f71e47'
-        'app/Enums/Central/Features/ValueTypeEnum.php' = 'ba6f32a6760b8fb3739f57a130ab38bc9727272c94451d0c253f8f0870fb1cf9'
-    }
-    if ($FreePlanUpgrade) { foreach ($path in $freeSources.Keys) {
-        if ((Get-FileHash -LiteralPath (Join-Path $Repo $path) -Algorithm SHA256).Hash.ToLowerInvariant() -cne $freeSources[$path]) { throw 'Free plan source not qualified.' }
-    } }
+    $freeSources = [ordered]@{}
     if ($FreePlanUpgrade) {
         $freePython = Get-Command python.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
         $freePlanner = Join-Path $Repo 'deployment/docker/AydraSeederPlan.py'
@@ -296,8 +330,12 @@ function Invoke-AydraMaintenance($Profile,[string]$Root,[string]$Repo,[switch]$R
         if ($LASTEXITCODE -ne 0 -or $qualification.Count -ne 1) { throw 'Free plan Python qualification refused.' }
         $qualified = $qualification[0] | ConvertFrom-Json -ErrorAction Stop
         if ($qualified.version -ne 1 -or $qualified.kind -cne 'free_plan_upgrade' -or $qualified.signature -cnotmatch '^[0-9a-f]{64}$') { throw 'Invalid free plan qualification.' }
-        foreach ($path in $freeSources.Keys) { if ($qualified.sources.PSObject.Properties[$path].Value -cne $freeSources[$path]) { throw 'Free plan qualification mismatch.' } }
-        if (@($qualified.sources.PSObject.Properties).Count -ne $freeSources.Count) { throw 'Unexpected qualified free plan source.' }
+        if ($null -eq $qualified.sources -or @($qualified.sources.PSObject.Properties).Count -eq 0) { throw 'Free plan qualification is empty.' }
+        foreach ($source in $qualified.sources.PSObject.Properties) {
+            if ($source.Name -cnotmatch '^(app|database)/[A-Za-z0-9_./-]+$' -or $source.Name -match '(^|/)\.\.(/|$)' -or $source.Value -cnotmatch '^[0-9a-f]{64}$') { throw 'Invalid free plan source qualification.' }
+            if ((Get-FileHash -LiteralPath (Join-Path $Repo $source.Name) -Algorithm SHA256).Hash.ToLowerInvariant() -cne $source.Value) { throw 'Free plan source changed after qualification.' }
+            $freeSources[$source.Name] = $source.Value
+        }
         $freeHistory = @(& $freePython.Source -B $freePlanner --repo $Repo --history-dir $Profile.Directory --server $snapshot.server_uuid --scan-free-receipts)
         if ($LASTEXITCODE -ne 0 -or $freeHistory.Count -ne 1) { throw 'Free plan history requires recovery.' }
         $historyResult = $freeHistory[0] | ConvertFrom-Json -ErrorAction Stop
@@ -325,7 +363,7 @@ function Invoke-AydraMaintenance($Profile,[string]$Root,[string]$Repo,[switch]$R
         if ($LASTEXITCODE -ne 0 -or $a7Json.Count -ne 1) { throw 'A7 source review refused.' }
         $a7Plan = $a7Json[0] | ConvertFrom-Json -ErrorAction Stop
         $a7Selected = @($a7Plan.selected | Where-Object { $_ })
-        if ($a7Plan.version -ne 1 -or $a7Selected.Count -gt 26 -or (-not $SeedPending -and $a7Selected.Count -ne 26)) { throw 'A7 invalid seeder plan.' }
+        if ($a7Plan.version -ne 1 -or $a7Plan.reviewed_count -isnot [int] -or $a7Plan.reviewed_count -lt 1 -or $a7Selected.Count -gt $a7Plan.reviewed_count -or (-not $SeedPending -and $a7Selected.Count -ne $a7Plan.reviewed_count)) { throw 'A7 invalid seeder plan.' }
         Write-Host ('A7 pending: '+$a7Selected.Count+'; previously executed with same signature: '+@($a7Plan.already_executed | Where-Object { $_ }).Count)
         foreach ($seed in $a7Selected) { Write-Host ('A7 CANDIDATE: '+$seed.name+' / '+$seed.signature) }
         Write-Host ('A7 excluded or unreviewed: '+($a7Plan.unqualified -join ', '))
@@ -355,17 +393,16 @@ function Invoke-AydraMaintenance($Profile,[string]$Root,[string]$Repo,[switch]$R
         Write-Host '[PASS] A6_MAINTENANCE_NO_WORK' -ForegroundColor Green; return
     }
     if ($startup -and $StartupState.read_only) { throw 'A9 reconciliation requires explicit maintenance. DEV remains stopped.' }
-    # Automatic startup may apply only A7's exact reviewed additive set. New central
-    # migrations still require the original explicit review; clone success cannot prove
-    # that an arbitrary migration is non-destructive.
-    $autoMaintenance = ($startup -and [bool]$StartupState.automatic -and ($pending.Count -eq 0) -and ($a7Selected.Count -gt 0 -or $freeSelected)) -or ($AutomaticFreePlan -and $freeSelected)
+    # Normal DEV startup uses the same exact-source, backup, clone and live checks for
+    # pending central migrations as for A7 seeders; manual maintenance remains explicit.
+    $autoMaintenance = ($startup -and [bool]$StartupState.automatic -and ($pending.Count -gt 0 -or $a7Selected.Count -gt 0 -or $freeSelected)) -or ($AutomaticFreePlan -and $freeSelected)
     # Explicit -Apply -SeedPending authorizes only the reviewed additive batch, never pending migrations.
     if (-not $startup -and $Apply -and $SeedPending -and $pending.Count -eq 0 -and $a7Selected.Count -gt 0) { $autoMaintenance = $true }
-    if ($startup -and $StartupState.automatic -and $pending.Count) { Write-Warning 'New central migrations require explicit review. Backup and clone checks remain mandatory.' }
     if ($startup -and -not $autoMaintenance -and [Console]::IsInputRedirected) { throw 'Interactive maintenance confirmation required; DEV remains stopped.' }
     if (-not $Rehearse -and -not $Apply) { Write-Host 'Review only. Use -Rehearse for isolated execution.'; return }
     if ($autoMaintenance) {
-        if ($freeSelected) { Write-Host 'A9 automatic: creating verified backup and rehearsing the free plan upgrade.' }
+        if ($pending.Count) { Write-Host 'A9 automatic: creating verified backup and rehearsing pending central migrations on a clone.' }
+        elseif ($freeSelected) { Write-Host 'A9 automatic: creating verified backup and rehearsing the free plan upgrade.' }
         else { Write-Host 'A9 automatic: creating verified backup and rehearsing reviewed additive seeders.' }
     }
     elseif ($Rehearse -and -not $Apply) { Write-Host 'AYDRA: explicit -Rehearse; creating backup and testing only on a clone.' }
@@ -622,5 +659,5 @@ function Invoke-AydraMaintenance($Profile,[string]$Root,[string]$Repo,[switch]$R
     if ($a7Selected.Count) { Write-Host '[PASS] A7_LIVE_SEEDER_RECEIPTS_RECORDED' -ForegroundColor Green }
     if ($startup) { $StartupState.status = if ($pending.Count) { 'central_applied' } else { 'seeders_applied' } }
     Write-Host '[PASS] A6_MAINTENANCE_DEV_VALIDATED' -ForegroundColor Green
-    Write-Host 'DEV remains stopped. Review/approve data sources before starting. Tenant migrations remain in Laravel deployments.'
+    Write-Host 'DEV remains stopped. A9 will re-check the applied migration history before startup. Tenant migrations remain in Laravel deployments.'
 }

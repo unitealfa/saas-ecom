@@ -21,4 +21,34 @@ final class OrderPolicy
     {
         return TenantAccess::allows($user, 'shop.orders.confirm');
     }
+
+    public function updateVariant(User $user): bool
+    {
+        return TenantAccess::allows($user, 'shop.orders.variants.update');
+    }
+
+    public function replaceProduct(User $user): bool
+    {
+        return TenantAccess::allows($user, 'shop.orders.products.replace');
+    }
+
+    public function updateQuantity(User $user): bool
+    {
+        return TenantAccess::allows($user, 'shop.orders.items.quantity.update');
+    }
+
+    public function updatePrice(User $user): bool
+    {
+        return TenantAccess::allows($user, 'shop.orders.items.price.update');
+    }
+
+    public function assignDelivery(User $user): bool
+    {
+        return TenantAccess::allows($user, 'shop.orders.delivery.assign');
+    }
+
+    public function correctDelivery(User $user): bool
+    {
+        return TenantAccess::allows($user, 'shop.orders.delivery.correct');
+    }
 }

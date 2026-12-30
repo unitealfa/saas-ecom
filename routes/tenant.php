@@ -80,6 +80,7 @@ Route::middleware([
                 Route::post('/', 'store')->name('store');
                 Route::put('carriers', 'updateCarriers')->name('carriers.update');
             });
+        require __DIR__.'/tenant/admin/shipping-providers.php';
         Route::controller(StockController::class)->prefix('admin/stock')->name('admin.stock.')->group(function (): void {
             Route::get('/', 'index')->name('index');
             Route::get('{variant}', 'show')->whereUuid('variant')->name('show');
